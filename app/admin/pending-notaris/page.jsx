@@ -1,78 +1,420 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   Plus,
-  Upload,
-  Download,
-  X,
   Pencil,
   Trash2,
-  FileSpreadsheet,
-  ChevronRight,
-  Loader2,
+  X,
   RefreshCw,
-  Filter,
-  AlertCircle,
   Database,
-  History,
+  Building2,
+  FileText,
+  CheckCircle2,
+  Clock3,
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
   Save,
+  UserRound,
+  Landmark,
+  Upload,
+  Download,
+  FileSpreadsheet,
+  Check,
 } from "lucide-react";
-
+import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
-import { useUnit } from "@/components/UnitContext";
+
+const UNITS = [
+  {
+    id: "e2b50285-3bd4-4f78-bbde-c299f92ae1e8",
+    kode: "JKK1",
+    nama: "Kuamang Kuning 1",
+    mbu: "Kuamang Kuning 1",
+    kode_mbu: "11081A",
+  },
+  {
+    id: "0baec32b-1845-45f3-bcc0-d2202b0b5976",
+    kode: "JKK2",
+    nama: "Kuamang Kuning 2",
+    mbu: "Kuamang Kuning 2",
+    kode_mbu: "11081B",
+  },
+];
 
 const PAGE_SIZE = 20;
 
-const PROSES = [
-  { value: "CO_PROSES_ORDER", label: "CO – Proses Order" },
-  { value: "CABANG_BELUM_DISERAHKAN", label: "Cabang – Belum Diserahkan" },
-  { value: "NOTARIS_PROSES_PENGIKATAN", label: "Notaris – Proses Pengikatan" },
-  {
-    value: "CABANG_SELESAI_SIAP_MIGRASI",
-    label: "Cabang – Selesai Pengikatan, Siap Migrasi",
-  },
-  { value: "CO_SELESAI_MIGRASI", label: "CO – Selesai Migrasi" },
-];
+const EMPTY_AGUNAN = () => ({
+  id: null,
+  pk_agunan_id: null,
+  jenis_agunan: "",
+  nomor_agunan: "",
+  lokasi_agunan: "",
+  nama_pemilik: "",
+  status_pengikatan: "PENDING",
+});
 
-const FISIK_AGUNAN = ["Debitur", "Cabang", "Notaris", "CO"];
-const STATUS_PENGIKATAN = [
-  { value: "PENDING", label: "Pending" },
-  { value: "SELESAI", label: "Selesai" },
-];
-
-const KOMITMEN_BULAN = [1, 2, 3, 4, 5];
-
-const EMPTY_FORM = {
-  pk_id: "",
-  limit_kredit: "",
-  region: "Region 2",
-  area: "Area Jambi",
-  cluster: "Cluster Jambi Bungo",
-  mbu: "",
-  kode_mbu: "",
-  cabang_reguler: "KCP Kuamang Kuning",
-  kode_cabang: "11081",
+const EMPTY_FORM = (unit) => ({
+  id: null,
+  unit_id: unit.id,
+  kode_unit: unit.kode,
+  pk_id: null,
+  mbu: unit.mbu,
+  kode_mbu: unit.kode_mbu,
   cif: "",
   norek: "",
   nama: "",
   produk: "",
+  status_pending_pengikatan: "PENDING",
   nomor_covernote: "",
   tanggal_covernote: "",
-  notaris_id: "",
-  nama_notaris_manual: "",
-  nominal_pengikatan: "",
-  komitmen_bulan: "3",
-  komitmen_penyelesaian: "",
   tahun_covernote: "",
-  penyebab_pending: "Proses Floating",
-  penyebab_pending_detail: "",
-  agunan: [],
+  notaris_id: "",
+  bulan_order_notaris: "",
+  nominal_pengikatan: "",
+  limit_kredit: "",
+  jenis_migrasi_legal: "",
+  nomor_rak: "",
+  nomor_folder: "",
+  nomor_notasi: "",
+  posisi_agunan: "",
+  migrasi_ulang: "",
+  agunan: [EMPTY_AGUNAN()],
+});
+
+const inputClass =
+  "w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+
+const selectClass = inputClass;
+
+const clean = (value) =>
+  value === null || value === undefined ? "" : String(value).trim();
+
+const normalize = (value) => clean(value).toLowerCase().replace(/\s+/g, "");
+
+const normalizeNotarisName = (value) =>
+  clean(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .sort()
+    .join(" ");
+
+const parseNumber = (value) => {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+
+  let text = String(value).trim();
+  if (!text) return null;
+
+  text = text.replace(/[^\d,.-]/g, "");
+
+  if (text.includes(".") && text.includes(",")) {
+    text = text.replace(/\./g, "").replace(",", ".");
+  } else if (text.includes(",")) {
+    text = text.replace(",", ".");
+  }
+
+  const result = Number(text);
+  return Number.isFinite(result) ? result : null;
 };
 
-const EXCEL_HEADERS = [
+const roundJuta = (num) => Number(Number(num).toFixed(4));
+
+/**
+ * Sinkronisasi dua arah Limit Kredit (Juta) <-> Nominal Pengikatan (125% dalam Juta)
+ */
+const syncLimitAndPengikatan = (limitRaw, pengikatanRaw, lastEdited = null) => {
+  const limNum = parseNumber(limitRaw);
+  const pengNum = parseNumber(pengikatanRaw);
+
+  if (lastEdited === "limit") {
+    if (limNum === null) return { limit_kredit: "", nominal_pengikatan: "" };
+    return {
+      limit_kredit: limitRaw,
+      nominal_pengikatan: String(roundJuta(limNum * 1.25)),
+    };
+  }
+
+  if (lastEdited === "pengikatan") {
+    if (pengNum === null) return { limit_kredit: "", nominal_pengikatan: "" };
+    return {
+      limit_kredit: String(roundJuta(pengNum / 1.25)),
+      nominal_pengikatan: pengikatanRaw,
+    };
+  }
+
+  if (limNum !== null && pengNum === null) {
+    return {
+      limit_kredit: String(roundJuta(limNum)),
+      nominal_pengikatan: String(roundJuta(limNum * 1.25)),
+    };
+  }
+
+  if (pengNum !== null && limNum === null) {
+    return {
+      limit_kredit: String(roundJuta(pengNum / 1.25)),
+      nominal_pengikatan: String(roundJuta(pengNum)),
+    };
+  }
+
+  if (limNum !== null && pengNum !== null) {
+    return {
+      limit_kredit: String(roundJuta(limNum)),
+      nominal_pengikatan: String(roundJuta(pengNum)),
+    };
+  }
+
+  return { limit_kredit: "", nominal_pengikatan: "" };
+};
+
+const moneyJuta = (value) => {
+  const num = parseNumber(value);
+  if (num === null) return "-";
+  return `${num.toLocaleString("id-ID", { maximumFractionDigits: 4 })} Jt`;
+};
+
+const moneyRupiah = (value) => {
+  if (value === null || value === undefined || value === "") return "-";
+  return `Rp ${Number(value).toLocaleString("id-ID")}`;
+};
+
+const dateID = (value) => {
+  if (!value) return "-";
+  const d = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  return Number.isNaN(d.getTime())
+    ? value
+    : d.toLocaleDateString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+};
+
+const mainStatus = (agunan = []) => {
+  if (!agunan.length) return "PENDING";
+
+  const done = agunan.filter((a) => a.status_pengikatan === "SELESAI").length;
+
+  if (done === agunan.length) return "SELESAI";
+  if (done > 0) return "SELESAI_SEBAGIAN";
+  return "PENDING";
+};
+
+const statusLabel = (value) =>
+  ({
+    PENDING: "Pending",
+    SELESAI_SEBAGIAN: "Selesai Sebagian",
+    SELESAI: "Selesai",
+    PROSES: "Proses",
+  })[value] ||
+  value ||
+  "-";
+
+function StatusPill({ value }) {
+  const cls =
+    value === "SELESAI"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : value === "SELESAI_SEBAGIAN" || value === "PROSES"
+        ? "border-amber-200 bg-amber-50 text-amber-700"
+        : "border-rose-200 bg-rose-50 text-rose-700";
+
+  const Icon =
+    value === "SELESAI"
+      ? CheckCircle2
+      : value === "PENDING"
+        ? Clock3
+        : AlertCircle;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${cls}`}
+    >
+      <Icon className="h-3.5 w-3.5" />
+      {statusLabel(value)}
+    </span>
+  );
+}
+
+function Field({ label, children, className = "" }) {
+  return (
+    <label className={`block min-w-0 ${className}`}>
+      <span className="mb-1.5 block text-xs font-semibold text-slate-600">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+const parseExcelDate = (value) => {
+  if (!value) return "";
+
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString().slice(0, 10);
+  }
+
+  if (typeof value === "number") {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    if (parsed) {
+      return `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(
+        parsed.d,
+      ).padStart(2, "0")}`;
+    }
+  }
+
+  const text = clean(value);
+  if (!text) return "";
+
+  if (/^\d{4}-\d{1,2}-\d{1,2}/.test(text)) {
+    const [y, m, d] = text.slice(0, 10).split("-");
+    return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+
+  const partsMatch = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (partsMatch) {
+    let [, first, second, y] = partsMatch;
+    if (y.length === 2) y = `20${y}`;
+
+    const a = Number(first);
+    const b = Number(second);
+
+    let month = a;
+    let day = b;
+
+    // Jika format MM/DD/YYYY (bulan <= 12 dan hari > 12), tukar posisi
+    if (a <= 12 && b > 12) {
+      month = b > 12 && a <= 12 ? a : b;
+      month = a;
+      day = b;
+    } else if (a > 12 && b <= 12) {
+      // Format DD/MM/YYYY
+      day = a;
+      month = b;
+    }
+
+    // Validasi rentang bulan & tanggal sebelum dikembalikan
+    if (month < 1 || month > 12 || day < 1 || day > 31) {
+      return "";
+    }
+
+    return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  return "";
+};
+
+const getUnitFromMBU = (value) => {
+  const text = clean(value).toLowerCase();
+
+  if (
+    text.includes("kuamang kuning 1") ||
+    text.includes("jkk 1") ||
+    text.includes("jkk1")
+  ) {
+    return UNITS[0];
+  }
+
+  if (
+    text.includes("kuamang kuning 2") ||
+    text.includes("jkk 2") ||
+    text.includes("jkk2")
+  ) {
+    return UNITS[1];
+  }
+
+  return null;
+};
+
+/*
+ * Memisahkan beberapa agunan dalam kolom P.
+ * Pemisah koma hanya dianggap sebagai agunan baru jika
+ * setelahnya diawali jenis dokumen/agunan yang dikenal.
+ * Koma dalam nama pemilik tetap dipertahankan.
+ */
+const parseAgunanColumnP = (value, statusExcel = "") => {
+  const text = clean(value);
+  if (!text) return [];
+
+  const boundary =
+    /,\s*(?=(?:(?:APHT|SKMHT|HT|ROYA)\s*\/\s*)?(?:SHM(?:\s*NIB)?|SHGB|HGB|AJB|SKT|BPKB|SERTIFIKAT)\b)/gi;
+
+  const parts = text
+    .split(boundary)
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+  const normalizedStatus = clean(statusExcel).toLowerCase();
+  const allDone =
+    normalizedStatus.includes("selesai") &&
+    !normalizedStatus.includes("sebagian");
+
+  return parts.map((part) => {
+    const typeMatch = part.match(
+      /\b(SHM\s*NIB|SHM|SHGB|HGB|AJB|SKT|BPKB|SERTIFIKAT)\b/i,
+    );
+
+    const jenis = typeMatch
+      ? typeMatch[1].toUpperCase().replace(/\s+/g, " ")
+      : "";
+
+    let nomor = "";
+    if (typeMatch) {
+      const afterType = part.slice(typeMatch.index + typeMatch[0].length);
+      const numberMatch = afterType.match(
+        /^\s*(?:N[O0]\.?\s*)?([A-Z0-9./-]+)/i,
+      );
+      if (numberMatch) nomor = numberMatch[1].replace(/[.,;]+$/, "");
+    }
+
+    const desaMatch = part.match(
+      /(?:\/\s*Desa|Desa|Kel(?:urahan)?\.?)\s*([^,]+?)(?=\s+(?:an|a\.n\.|atas nama)\s+|$)/i,
+    );
+
+    const ownerMatch = part.match(/(?:\ban\b|\ba\.n\.|\batas nama\b)\s*(.+)$/i);
+
+    const lokasi = desaMatch ? clean(desaMatch[1]) : "";
+    const pemilik = ownerMatch ? clean(ownerMatch[1]) : "";
+
+    return {
+      id: null,
+      pk_agunan_id: null,
+      jenis_agunan: jenis,
+      nomor_agunan: nomor,
+      lokasi_agunan: lokasi,
+      nama_pemilik: pemilik,
+      status_pengikatan: allDone ? "SELESAI" : "PENDING",
+    };
+  });
+};
+
+const serializeAgunanColumnP = (agunan = []) =>
+  agunan
+    .map((a) => {
+      const type = clean(a.jenis_agunan);
+      const number = clean(a.nomor_agunan);
+      const location = clean(a.lokasi_agunan);
+      const owner = clean(a.nama_pemilik);
+
+      return [
+        type,
+        number ? `No. ${number}` : "",
+        location ? `/Desa ${location}` : "",
+        owner ? `an ${owner}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    })
+    .filter(Boolean)
+    .join(", ");
+
+const getExcelHeaders = () => [
   "Region",
   "Area",
   "Cluster",
@@ -93,1049 +435,436 @@ const EXCEL_HEADERS = [
   "Komitmen Penyelesaian Notaris",
   "Tahun Covernote",
   "Penyebab Belum Selesai / Masih Pending",
+  "Apabila Lainya (Kolom T) Jelaskan",
+  "Limit Pinjaman (Juta)",
+  "Jenis Migrasi Legal",
+  "Nomor Rak",
+  "Nomor Folder",
+  "Nomor Notasi",
+  "Posisi Agunan",
+  "Migrasi Ulang",
 ];
 
-const inputClass =
-  "h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-gray-400 focus:ring-2 focus:ring-gray-100";
-
-const selectClass =
-  "h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-gray-400";
-
-function txt(value) {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
-
-function formatRupiah(value) {
-  if (value === null || value === undefined || value === "") return "-";
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(Number(value) || 0);
-}
-
-function formatTanggal(value) {
-  if (!value) return "-";
-  const d = new Date(`${value}`.slice(0, 10) + "T00:00:00");
-  if (Number.isNaN(d.getTime())) return "-";
-  return d.toLocaleDateString("id-ID", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-function getProsesLabel(value) {
-  return PROSES.find((x) => x.value === value)?.label || value || "-";
-}
-
-function getStatusLabel(value) {
-  return value === "SELESAI" ? "Selesai" : "Pending";
-}
-
-function getProgress(agunan = []) {
-  if (!agunan.length) return "PENDING";
-
-  const selesai = agunan.filter(
-    (a) => a.status_pengikatan === "SELESAI",
-  ).length;
-
-  if (selesai === agunan.length) return "SELESAI";
-  if (selesai > 0) return "SEBAGIAN";
-  return "PENDING";
-}
-
-function progressLabel(value) {
-  if (value === "SELESAI") return "Selesai";
-  if (value === "SEBAGIAN") return "Selesai Sebagian";
-  return "Pending";
-}
-
-function progressClass(value) {
-  if (value === "SELESAI") {
-    return "border-emerald-200 bg-emerald-50 text-emerald-700";
-  }
-  if (value === "SEBAGIAN") {
-    return "border-amber-200 bg-amber-50 text-amber-700";
-  }
-  return "border-rose-200 bg-rose-50 text-rose-700";
-}
-
-function excelDate(value) {
-  if (!value) return "";
-
-  if (typeof value === "number") {
-    const parsed = XLSX.SSF.parse_date_code(value);
-    if (!parsed) return "";
-    return `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(
-      parsed.d,
-    ).padStart(2, "0")}`;
-  }
-
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(
-      2,
-      "0",
-    )}-${String(value.getDate()).padStart(2, "0")}`;
-  }
-
-  const raw = txt(value);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toISOString().slice(0, 10);
-}
-
-function addMonths(dateValue, months) {
-  if (!dateValue || !months) return "";
-
-  const [year, month, day] = dateValue.split("-").map(Number);
-  if (!year || !month || !day) return "";
-
-  const targetMonth = month - 1 + Number(months);
-  const targetYear = year + Math.floor(targetMonth / 12);
-  const finalMonth = ((targetMonth % 12) + 12) % 12;
-
-  const lastDay = new Date(targetYear, finalMonth + 1, 0).getDate();
-  const finalDay = Math.min(day, lastDay);
-
-  return `${targetYear}-${String(finalMonth + 1).padStart(2, "0")}-${String(
-    finalDay,
-  ).padStart(2, "0")}`;
-}
-
-function calculateNominal(limit) {
-  if (limit === "" || limit === null || limit === undefined) return "";
-  const value = Number(limit);
-  if (!Number.isFinite(value) || value < 0) return "";
-  return Math.ceil(value * 1.25);
-}
-
-function parseRupiah(value) {
-  if (typeof value === "number") return value;
-  const raw = txt(value).replace(/[^\d,.-]/g, "");
-  if (!raw) return "";
-
-  // Format Excel Indonesia: 1.234.567,50
-  if (raw.includes(",")) {
-    return Number(raw.replace(/\./g, "").replace(",", "."));
-  }
-
-  return Number(raw);
-}
-
-function normalizeHeader(value) {
-  return txt(value).toLowerCase().replace(/\s+/g, " ");
-}
-
-function getCause(value) {
-  const raw = txt(value);
-  if (!raw) return { type: "Proses Floating", detail: "" };
-
-  if (raw.toLowerCase() === "proses floating") {
-    return { type: "Proses Floating", detail: "" };
-  }
-
-  if (raw.toLowerCase().startsWith("lainnya:")) {
-    return { type: "Lainnya", detail: raw.slice(8).trim() };
-  }
-
-  return { type: "Lainnya", detail: raw };
-}
-
-function Field({ label, children, className = "" }) {
-  return (
-    <div className={className}>
-      <label className="mb-1.5 block text-xs font-medium text-gray-600">
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
-
 export default function PendingNotarisPage() {
-  const { activeUnit } = useUnit();
-  const [cabangFilter, setCabangFilter] = useState("");
-  const [cabangList, setCabangList] = useState([]);
-
-  const currentUnit =
-    activeUnit?.value || activeUnit?.kode_unit || activeUnit?.kode || "JKK1";
-
-  const currentUnitCode = activeUnit?.code || "";
-
-  const unitDefaults = useMemo(() => {
-    const isJKK2 = currentUnit === "JKK2" || currentUnit === "11081B";
-    return {
-      region: "Region 2",
-      area: "Area Jambi",
-      cluster: "Cluster Jambi Bungo",
-      mbu: isJKK2 ? "Kuamang Kuning 2" : "Kuamang Kuning 1",
-      kode_mbu: isJKK2 ? "11081B" : "11081A",
-      cabang_reguler: "KCP Kuamang Kuning",
-      kode_cabang: "11081",
-    };
-  }, [currentUnit]);
-
-  const [unitId, setUnitId] = useState("");
-  const [unitLoading, setUnitLoading] = useState(true);
-
-  const [rows, setRows] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
-
+  const [unit, setUnit] = useState(UNITS[0]);
+  const [records, setRecords] = useState([]);
+  const [notaris, setNotaris] = useState([]);
+  const [pkOptions, setPkOptions] = useState([]);
   const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [notarisFilter, setNotarisFilter] = useState("");
-  const [monthFilter, setMonthFilter] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [fisikFilter, setFisikFilter] = useState("");
-  const [processFilter, setProcessFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-
-  const [notarisList, setNotarisList] = useState([]);
-
-  const [showForm, setShowForm] = useState(false);
-  const [showDetail, setShowDetail] = useState(false);
-  const [showPicker, setShowPicker] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [selected, setSelected] = useState(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [filterStatus, setFilterStatus] = useState("SEMUA");
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
-
-  const [pkSearch, setPkSearch] = useState("");
-  const [pkResults, setPkResults] = useState([]);
-  const [pkLoading, setPkLoading] = useState(false);
-
-  const [showImport, setShowImport] = useState(false);
-  const [importFile, setImportFile] = useState(null);
-  const [importPreview, setImportPreview] = useState([]);
   const [importing, setImporting] = useState(false);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+  const [modal, setModal] = useState(false);
+  const [pkModal, setPkModal] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [form, setForm] = useState(() => EMPTY_FORM(UNITS[0]));
+  const [importPreview, setImportPreview] = useState(null);
+  const fileInputRef = useRef(null);
 
-  const [showExport, setShowExport] = useState(false);
-  const [exportMode, setExportMode] = useState("FILTERED");
-  const [exportMonth, setExportMonth] = useState("");
-  const [exporting, setExporting] = useState(false);
+  const notify = (message) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 3500);
+  };
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 350);
-    return () => clearTimeout(timer);
-  }, [search]);
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
 
-  useEffect(() => {
-    let alive = true;
-
-    async function loadCabang() {
-      if (!unitId) {
-        setCabangList([]);
-        return;
-      }
-
-      const { data, error: err } = await supabase
+    const [dataRes, notarisRes, pkRes] = await Promise.all([
+      supabase
         .from("pending_notaris")
-        .select("cabang_reguler,kode_cabang")
-        .eq("unit_id", unitId)
-        .limit(2000);
+        .select("*, pending_notaris_agunan(*)")
+        .eq("unit_id", unit.id)
+        .order("urutan_tampil", { ascending: false }),
+      supabase
+        .from("notaris")
+        .select("id,nama_notaris,jabatan,jenis_rekanan")
+        .order("nama_notaris", { ascending: true }),
+      supabase
+        .from("pk")
+        .select(
+          "id,unit_id,cif,nama_debitur,nomor_pk,rekening_kredit,limit_kredit,status_pk,notaris_id",
+        )
+        .eq("unit_id", unit.id)
+        .eq("status_pk", "AKTIF")
+        .gt("limit_kredit", 200000000)
+        .order("nama_debitur", { ascending: true }),
+    ]);
 
-      if (!alive) return;
-
-      if (err) {
-        console.error("Gagal memuat daftar cabang:", err);
-        setCabangList([]);
-        return;
-      }
-
-      const unique = new Map();
-
-      (data || []).forEach((item) => {
-        const nama = txt(item.cabang_reguler);
-        const kode = txt(item.kode_cabang);
-
-        if (!nama && !kode) return;
-
-        const key = nama;
-        if (!unique.has(key)) {
-          unique.set(key, {
-            nama,
-            kode,
-          });
-        }
-      });
-
-      setCabangList(
-        [...unique.values()].sort((a, b) => a.nama.localeCompare(b.nama, "id")),
+    if (dataRes.error) {
+      setError(`Gagal memuat Pending Notaris: ${dataRes.error.message}`);
+    } else {
+      setRecords(
+        (dataRes.data || []).map((row) => ({
+          ...row,
+          notaris:
+            (notarisRes.data || []).find((n) => n.id === row.notaris_id) ||
+            null,
+          agunan: row.pending_notaris_agunan || [],
+        })),
       );
     }
 
-    loadCabang();
+    if (notarisRes.error) {
+      setError((prev) => prev || `Master notaris: ${notarisRes.error.message}`);
+    } else {
+      setNotaris(notarisRes.data || []);
+    }
 
-    return () => {
-      alive = false;
-    };
-  }, [unitId]);
+    if (pkRes.error) {
+      setError((prev) => prev || `Database PK: ${pkRes.error.message}`);
+    } else {
+      setPkOptions(pkRes.data || []);
+    }
+
+    setLoading(false);
+  }, [unit.id]);
 
   useEffect(() => {
-    let alive = true;
-
-    async function loadUnit() {
-      setUnitLoading(true);
-      setUnitId("");
-      setRows([]);
-      setTotal(0);
-      setPage(0);
-
-      try {
-        // Utamakan kode unit JKK1 / JKK2.
-        let { data, error: err } = await supabase
-          .from("unit")
-          .select("id,kode_unit,kode_legacy")
-          .eq("kode_unit", currentUnit)
-          .maybeSingle();
-
-        // Jika tidak ditemukan, coba kode legacy 11081A / 11081B.
-        if (!data?.id && currentUnitCode) {
-          const fallback = await supabase
-            .from("unit")
-            .select("id,kode_unit,kode_legacy")
-            .eq("kode_legacy", currentUnitCode)
-            .maybeSingle();
-
-          data = fallback.data;
-          err = fallback.error;
-        }
-
-        if (!alive) return;
-
-        if (err || !data?.id) {
-          setError(
-            err?.message ||
-              `Unit ${currentUnit} (${currentUnitCode}) tidak ditemukan di tabel unit.`,
-          );
-          setUnitLoading(false);
-          return;
-        }
-
-        setUnitId(data.id);
-        setError("");
-      } catch (err) {
-        if (!alive) return;
-        setError(err.message || "Gagal memuat unit aktif.");
-      } finally {
-        if (alive) setUnitLoading(false);
-      }
-    }
-
-    loadUnit();
-    return () => {
-      alive = false;
-    };
-  }, [currentUnit]);
+    loadData();
+  }, [loadData]);
 
   useEffect(() => {
-    let alive = true;
+    setPage(1);
+  }, [unit, search, filterStatus]);
 
-    async function loadNotaris() {
-      const { data, error: err } = await supabase
-        .from("notaris")
-        .select("id,nama_notaris,kabupaten")
-        .order("nama_notaris", { ascending: true });
-
-      if (alive && !err) setNotarisList(data || []);
-    }
-
-    loadNotaris();
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const activeFilterCount = [
-    cabangFilter,
-    notarisFilter,
-    monthFilter,
-    dateFrom,
-    dateTo,
-    fisikFilter,
-    processFilter,
-    statusFilter,
-  ].filter(Boolean).length;
-
-  const clearFilters = () => {
-    setSearch("");
-    setDebouncedSearch("");
-    setNotarisFilter("");
-    setMonthFilter("");
-    setDateFrom("");
-    setDateTo("");
-    setFisikFilter("");
-    setProcessFilter("");
-    setStatusFilter("");
-    setCabangFilter("");
-    setPage(0);
-  };
-
-  const getParentIdsByChildFilter = useCallback(async () => {
-    if (!fisikFilter && !processFilter && !statusFilter) return null;
-
-    let query = supabase
-      .from("pending_notaris_agunan")
-      .select("pending_id,lokasi_agunan,proses,status_pengikatan")
-      .limit(10000);
-
-    if (fisikFilter) query = query.eq("lokasi_agunan", fisikFilter);
-    if (processFilter) query = query.eq("proses", processFilter);
-    if (statusFilter === "PENDING" || statusFilter === "SELESAI") {
-      query = query.eq("status_pengikatan", statusFilter);
-    }
-
-    const { data, error: queryError } = await query;
-    if (queryError) throw queryError;
-
-    let childRows = data || [];
-
-    // Status keseluruhan debitur dihitung dari semua agunannya.
-    if (statusFilter === "SEBAGIAN" || statusFilter === "SEMUA_PENDING") {
-      const { data: allChildren, error: allError } = await supabase
-        .from("pending_notaris_agunan")
-        .select("pending_id,status_pengikatan")
-        .limit(10000);
-
-      if (allError) throw allError;
-
-      const grouped = new Map();
-      (allChildren || []).forEach((item) => {
-        const list = grouped.get(item.pending_id) || [];
-        list.push(item.status_pengikatan);
-        grouped.set(item.pending_id, list);
-      });
-
-      const ids = [];
-
-      grouped.forEach((statuses, id) => {
-        const done = statuses.filter((x) => x === "SELESAI").length;
-        const progress =
-          done === statuses.length
-            ? "SELESAI"
-            : done > 0
-              ? "SEBAGIAN"
-              : "PENDING";
-
-        if (progress === statusFilter) ids.push(id);
-      });
-
-      const childFilteredIds = new Set(childRows.map((x) => x.pending_id));
-      return fisikFilter || processFilter
-        ? ids.filter((id) => childFilteredIds.has(id))
-        : ids;
-    }
-
-    return [...new Set(childRows.map((x) => x.pending_id))];
-  }, [fisikFilter, processFilter, statusFilter]);
-
-  const loadData = useCallback(
-    async (targetPage = 0, showRefresh = false) => {
-      if (!unitId) return;
-
-      setLoading(true);
-      setRefreshing(showRefresh);
-      setError("");
-
-      try {
-        const matchingIds = await getParentIdsByChildFilter();
-
-        if (matchingIds && matchingIds.length === 0) {
-          setRows([]);
-          setTotal(0);
-          setPage(0);
-          return;
-        }
-
-        let query = supabase
-          .from("pending_notaris")
-          .select(
-            "id,unit_id,pk_id,nama,cif,norek,produk,limit_kredit,nomor_covernote,tanggal_covernote,notaris_id,nama_notaris_manual,dokumen_pengikatan,nominal_pengikatan,komitmen_bulan,komitmen_penyelesaian,tahun_covernote,penyebab_pending,created_at,notaris(id,nama_notaris)",
-            { count: "exact" },
-          )
-          .eq("unit_id", unitId);
-
-        if (debouncedSearch) {
-          const safe = debouncedSearch.replace(/[%,_]/g, " ").trim();
-          if (safe) {
-            query = query.or(
-              `nama.ilike.%${safe}%,cif.ilike.%${safe}%,norek.ilike.%${safe}%,nomor_covernote.ilike.%${safe}%,nama_notaris_manual.ilike.%${safe}%`,
-            );
-          }
-        }
-
-        if (cabangFilter) {
-          query = query.eq("cabang_reguler", cabangFilter);
-        }
-
-        if (notarisFilter) {
-          query = query.eq("notaris_id", notarisFilter);
-        }
-        if (dateFrom) query = query.gte("tanggal_covernote", dateFrom);
-        if (dateTo) query = query.lte("tanggal_covernote", dateTo);
-
-        if (monthFilter) {
-          const [year, month] = monthFilter.split("-");
-          const last = new Date(Number(year), Number(month), 0).getDate();
-          query = query
-            .gte("tanggal_covernote", `${year}-${month}-01`)
-            .lte("tanggal_covernote", `${year}-${month}-${last}`);
-        }
-
-        if (matchingIds) query = query.in("id", matchingIds);
-
-        const from = targetPage * PAGE_SIZE;
-        const to = from + PAGE_SIZE - 1;
-
-        const {
-          data,
-          count,
-          error: queryError,
-        } = await query
-          .order("tanggal_covernote", { ascending: false, nullsFirst: false })
-          .order("created_at", { ascending: false })
-          .range(from, to);
-
-        if (queryError) throw queryError;
-
-        const parentRows = data || [];
-        let children = [];
-
-        if (parentRows.length) {
-          const { data: childData, error: childError } = await supabase
-            .from("pending_notaris_agunan")
-            .select(
-              "id,pending_id,jenis_agunan,nomor_agunan,lokasi_agunan,lokasi_detail,proses,status_pengikatan,catatan,created_at",
-            )
-            .in(
-              "pending_id",
-              parentRows.map((x) => x.id),
-            );
-
-          if (childError) throw childError;
-          children = childData || [];
-        }
-
-        const mapped = parentRows.map((item) => {
-          const agunan = children.filter((a) => a.pending_id === item.id);
-          return {
-            ...item,
-            agunan,
-            progress: getProgress(agunan),
-            notaris_nama:
-              item.notaris?.nama_notaris || item.nama_notaris_manual || "-",
-          };
-        });
-
-        setRows(mapped);
-        setTotal(count || 0);
-        setPage(targetPage);
-      } catch (err) {
-        console.error("Pending Notaris:", err);
-        setError(err.message || "Gagal memuat data.");
-        setRows([]);
-        setTotal(0);
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [
-      unitId,
-      debouncedSearch,
-      cabangFilter,
-      notarisFilter,
-      dateFrom,
-      dateTo,
-      monthFilter,
-      getParentIdsByChildFilter,
-    ],
+  const summary = useMemo(
+    () => ({
+      semua: records.length,
+      pending: records.filter((r) => r.status_pending_pengikatan === "PENDING")
+        .length,
+      sebagian: records.filter(
+        (r) => r.status_pending_pengikatan === "SELESAI_SEBAGIAN",
+      ).length,
+      selesai: records.filter((r) => r.status_pending_pengikatan === "SELESAI")
+        .length,
+    }),
+    [records],
   );
 
-  useEffect(() => {
-    if (!unitId) return;
-    setPage(0);
-    loadData(0);
-  }, [unitId, loadData]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
 
-  function updateForm(key, value) {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  }
-
-  function openAdd() {
-    setEditingId(null);
-    setForm({
-      ...EMPTY_FORM,
-      ...unitDefaults,
-      agunan: [],
-      nominal_pengikatan: "",
-    });
-    setShowForm(true);
-  }
-
-  async function openEdit(item) {
-    const { data: parent, error: parentError } = await supabase
-      .from("pending_notaris")
-      .select("*")
-      .eq("id", item.id)
-      .eq("unit_id", unitId)
-      .single();
-
-    if (parentError) {
-      alert(parentError.message);
-      return;
-    }
-
-    const { data: children, error: childError } = await supabase
-      .from("pending_notaris_agunan")
-      .select("*")
-      .eq("pending_id", item.id)
-      .order("created_at", { ascending: true });
-
-    if (childError) {
-      alert(childError.message);
-      return;
-    }
-
-    const cause = getCause(parent.penyebab_pending);
-
-    setEditingId(item.id);
-    setForm({
-      ...EMPTY_FORM,
-      ...unitDefaults,
-      ...parent,
-      tanggal_covernote: parent.tanggal_covernote || "",
-      komitmen_bulan: parent.komitmen_bulan
-        ? String(parent.komitmen_bulan)
-        : "3",
-      nominal_pengikatan: parent.nominal_pengikatan ?? "",
-      limit_kredit: parent.limit_kredit ?? "",
-      penyebab_pending: cause.type,
-      penyebab_pending_detail: cause.detail,
-      dokumen_pengikatan: "APHT",
-      agunan: (children || []).map((x) => ({
-        ...x,
-        status_pengikatan: x.status_pengikatan || "PENDING",
-        lokasi_agunan: x.lokasi_agunan || "Cabang",
-        proses: x.proses || "CO_PROSES_ORDER",
-      })),
-    });
-
-    setShowForm(true);
-  }
-
-  async function openDetail(item) {
-    setDetailLoading(true);
-    setSelected(null);
-    setShowDetail(true);
-
-    const { data: parent, error: parentError } = await supabase
-      .from("pending_notaris")
-      .select("*,notaris(id,nama_notaris,kabupaten)")
-      .eq("id", item.id)
-      .eq("unit_id", unitId)
-      .single();
-
-    if (parentError) {
-      alert(parentError.message);
-      setShowDetail(false);
-      setDetailLoading(false);
-      return;
-    }
-
-    const { data: children, error: childError } = await supabase
-      .from("pending_notaris_agunan")
-      .select("*")
-      .eq("pending_id", item.id)
-      .order("created_at", { ascending: true });
-
-    if (childError) {
-      alert(childError.message);
-      setShowDetail(false);
-      setDetailLoading(false);
-      return;
-    }
-
-    const { data: history } = await supabase
-      .from("pending_notaris_riwayat")
-      .select("*")
-      .eq("pending_id", item.id)
-      .order("created_at", { ascending: false })
-      .limit(50);
-
-    const agunan = children || [];
-    setSelected({
-      ...parent,
-      agunan,
-      history: history || [],
-      progress: getProgress(agunan),
-      notaris_nama:
-        parent.notaris?.nama_notaris || parent.nama_notaris_manual || "-",
-    });
-
-    setDetailLoading(false);
-  }
-
-  function addAgunan() {
-    setForm((prev) => ({
-      ...prev,
-      agunan: [
-        ...prev.agunan,
-        {
-          id: null,
-          pk_agunan_id: null,
-          jenis_agunan: "",
-          nomor_agunan: "",
-          lokasi_agunan: "Cabang",
-          lokasi_detail: "",
-          proses: "CO_PROSES_ORDER",
-          status_pengikatan: "PENDING",
-          catatan: "",
-        },
-      ],
-    }));
-  }
-
-  function updateAgunan(index, key, value) {
-    setForm((prev) => ({
-      ...prev,
-      agunan: prev.agunan.map((item, i) =>
-        i === index ? { ...item, [key]: value } : item,
-      ),
-    }));
-  }
-
-  function removeAgunan(index) {
-    setForm((prev) => ({
-      ...prev,
-      agunan: prev.agunan.filter((_, i) => i !== index),
-    }));
-  }
-
-  async function saveForm(event) {
-    event.preventDefault();
-
-    if (!unitId) {
-      alert("Unit aktif belum teridentifikasi.");
-      return;
-    }
-
-    if (!txt(form.nama)) {
-      alert("Nama debitur wajib diisi.");
-      return;
-    }
-
-    if (!form.tanggal_covernote) {
-      alert("Tanggal Covernote wajib diisi.");
-      return;
-    }
-
-    if (!form.agunan.length) {
-      alert("Tambahkan minimal satu detail agunan.");
-      return;
-    }
-
-    if (
-      form.penyebab_pending === "Lainnya" &&
-      !txt(form.penyebab_pending_detail)
-    ) {
-      alert("Isi keterangan untuk penyebab Lainnya.");
-      return;
-    }
-
-    setSaving(true);
-
-    try {
-      const nominal = calculateNominal(form.limit_kredit);
-      const komitmenBulan = Number(form.komitmen_bulan || 3);
-      const targetDate = addMonths(form.tanggal_covernote, komitmenBulan);
-      const notaris = notarisList.find((x) => x.id === form.notaris_id);
-
-      const cause =
-        form.penyebab_pending === "Lainnya"
-          ? `Lainnya: ${txt(form.penyebab_pending_detail)}`
-          : "Proses Floating";
-
-      const payload = {
-        unit_id: unitId,
-        pk_id: form.pk_id || null,
-        region: txt(form.region) || null,
-        area: txt(form.area) || null,
-        cluster: txt(form.cluster) || null,
-        mbu: txt(form.mbu) || null,
-        kode_mbu: txt(form.kode_mbu) || null,
-        cabang_reguler: txt(form.cabang_reguler) || null,
-        kode_cabang: txt(form.kode_cabang) || null,
-        cif: txt(form.cif) || null,
-        norek: txt(form.norek) || null,
-        nama: txt(form.nama),
-        produk: txt(form.produk) || null,
-        limit_kredit:
-          form.limit_kredit === "" ? null : Number(form.limit_kredit),
-        status_pending_pengikatan: "PENDING",
-        nomor_covernote: txt(form.nomor_covernote) || null,
-        tanggal_covernote: form.tanggal_covernote,
-        notaris_id: form.notaris_id || null,
-        nama_notaris_manual: notaris
-          ? null
-          : txt(form.nama_notaris_manual) || null,
-        dokumen_pengikatan: "APHT",
-        nominal_pengikatan: nominal === "" ? null : nominal,
-        komitmen_bulan: komitmenBulan,
-        komitmen_penyelesaian: targetDate || null,
-        tahun_covernote: Number(
-          form.tahun_covernote || form.tanggal_covernote.slice(0, 4),
-        ),
-        penyebab_pending: cause,
-      };
-
-      let parentId = editingId;
-
-      if (editingId) {
-        const { error: updateError } = await supabase
-          .from("pending_notaris")
-          .update(payload)
-          .eq("id", editingId)
-          .eq("unit_id", unitId);
-
-        if (updateError) throw updateError;
-      } else {
-        const { data: inserted, error: insertError } = await supabase
-          .from("pending_notaris")
-          .insert(payload)
-          .select("id")
-          .single();
-
-        if (insertError) throw insertError;
-        parentId = inserted.id;
+    return records.filter((r) => {
+      if (
+        filterStatus !== "SEMUA" &&
+        r.status_pending_pengikatan !== filterStatus
+      ) {
+        return false;
       }
 
-      const { data: oldChildren, error: oldError } = await supabase
-        .from("pending_notaris_agunan")
-        .select("*")
-        .eq("pending_id", parentId);
+      if (!q) return true;
 
-      if (oldError) throw oldError;
-
-      const oldList = oldChildren || [];
-      const keepIds = form.agunan.map((x) => x.id).filter(Boolean);
-      const removed = oldList.filter((x) => !keepIds.includes(x.id));
-
-      if (removed.length) {
-        const { error: deleteError } = await supabase
-          .from("pending_notaris_agunan")
-          .delete()
-          .in(
-            "id",
-            removed.map((x) => x.id),
-          )
-          .eq("pending_id", parentId);
-
-        if (deleteError) throw deleteError;
-      }
-
-      for (const a of form.agunan) {
-        const childPayload = {
-          pending_id: parentId,
-          pk_agunan_id: a.pk_agunan_id || null,
-          jenis_agunan: txt(a.jenis_agunan) || null,
-          nomor_agunan: txt(a.nomor_agunan) || null,
-          lokasi_agunan: a.lokasi_agunan || "Cabang",
-          lokasi_detail: txt(a.lokasi_detail) || null,
-          proses: a.proses || "CO_PROSES_ORDER",
-          status_pengikatan: a.status_pengikatan || "PENDING",
-          catatan: txt(a.catatan) || null,
-        };
-
-        if (a.id) {
-          const old = oldList.find((x) => x.id === a.id);
-
-          const { error: updateError } = await supabase
-            .from("pending_notaris_agunan")
-            .update(childPayload)
-            .eq("id", a.id)
-            .eq("pending_id", parentId);
-
-          if (updateError) throw updateError;
-
-          if (
-            old &&
-            (old.proses !== childPayload.proses ||
-              old.status_pengikatan !== childPayload.status_pengikatan)
-          ) {
-            const historyNote = [
-              old.proses !== childPayload.proses
-                ? `Proses: ${getProsesLabel(old.proses)} → ${getProsesLabel(childPayload.proses)}`
-                : "",
-              old.status_pengikatan !== childPayload.status_pengikatan
-                ? `Status Pengikatan: ${getStatusLabel(old.status_pengikatan)} → ${getStatusLabel(childPayload.status_pengikatan)}`
-                : "",
-            ]
-              .filter(Boolean)
-              .join("; ");
-
-            const { error: historyError } = await supabase
-              .from("pending_notaris_riwayat")
-              .insert({
-                pending_id: parentId,
-                pending_agunan_id: a.id,
-                proses_sebelumnya: old.proses,
-                proses_baru: childPayload.proses,
-                catatan: historyNote || childPayload.catatan,
-              });
-
-            if (historyError) throw historyError;
-          }
-        } else {
-          const { data: insertedChild, error: childError } = await supabase
-            .from("pending_notaris_agunan")
-            .insert(childPayload)
-            .select("id")
-            .single();
-
-          if (childError) throw childError;
-
-          const { error: historyError } = await supabase
-            .from("pending_notaris_riwayat")
-            .insert({
-              pending_id: parentId,
-              pending_agunan_id: insertedChild.id,
-              proses_sebelumnya: null,
-              proses_baru: childPayload.proses,
-              catatan: `Agunan ditambahkan. Status pengikatan: ${getStatusLabel(childPayload.status_pengikatan)}`,
-            });
-
-          if (historyError) throw historyError;
-        }
-      }
-
-      setShowForm(false);
-      setEditingId(null);
-      await loadData(0);
-    } catch (err) {
-      console.error(err);
-      alert(`Gagal menyimpan data: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function deleteItem(item) {
-    const yes = window.confirm(
-      `Hapus monitoring Pending Notaris untuk ${item.nama}?\n\nDetail agunan dan riwayatnya juga akan dihapus.`,
-    );
-    if (!yes) return;
-
-    const { error: deleteError } = await supabase
-      .from("pending_notaris")
-      .delete()
-      .eq("id", item.id)
-      .eq("unit_id", unitId);
-
-    if (deleteError) {
-      alert(`Gagal menghapus: ${deleteError.message}`);
-      return;
-    }
-
-    setShowDetail(false);
-    setShowForm(false);
-    await loadData(0);
-  }
-
-  async function searchPK() {
-    if (!unitId) return;
-    setPkLoading(true);
-
-    try {
-      let query = supabase
-        .from("pk")
-        .select(
-          "id,unit_id,cif,nama_debitur,nomor_pk,tanggal_pk,limit_kredit,rekening_kredit,jenis_pengajuan_kredit,notaris_id",
+      const agunanText = (r.agunan || [])
+        .map((a) =>
+          [
+            a.jenis_agunan,
+            a.nomor_agunan,
+            a.lokasi_agunan,
+            a.nama_pemilik,
+          ].join(" "),
         )
-        .eq("unit_id", unitId)
-        .gt("limit_kredit", 200000000)
-        .order("tanggal_pk", { ascending: false })
-        .limit(30);
+        .join(" ");
 
-      if (pkSearch.trim()) {
-        const safe = pkSearch.trim().replace(/[%,_]/g, " ");
-        query = query.or(
-          `nama_debitur.ilike.%${safe}%,cif.ilike.%${safe}%,rekening_kredit.ilike.%${safe}%,nomor_pk.ilike.%${safe}%`,
-        );
-      }
+      return [
+        r.nama,
+        r.cif,
+        r.norek,
+        r.nomor_covernote,
+        r.notaris?.nama_notaris,
+        agunanText,
+      ].some((v) =>
+        String(v || "")
+          .toLowerCase()
+          .includes(q),
+      );
+    });
+  }, [records, search, filterStatus]);
 
-      const { data, error: queryError } = await query;
-      if (queryError) throw queryError;
-      setPkResults(data || []);
-    } catch (err) {
-      alert(`Gagal mencari PK: ${err.message}`);
-    } finally {
-      setPkLoading(false);
-    }
-  }
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const visible = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  async function choosePK(pk) {
+  const openCreate = () => {
+    setForm(EMPTY_FORM(unit));
+    setDetail(null);
+    setModal(true);
+  };
+
+  const openEdit = (row) => {
+    const synced = syncLimitAndPengikatan(
+      row.limit_kredit,
+      row.nominal_pengikatan,
+    );
+    setForm({
+      ...EMPTY_FORM(unit),
+      ...row,
+      limit_kredit: synced.limit_kredit,
+      nominal_pengikatan: synced.nominal_pengikatan,
+      notaris_id: row.notaris_id || "",
+      agunan: row.agunan?.length
+        ? row.agunan.map((a) => ({ ...a }))
+        : [EMPTY_AGUNAN()],
+    });
+    setDetail(null);
+    setModal(true);
+  };
+
+  const choosePK = async (pk) => {
     const { data: collateral, error: collateralError } = await supabase
       .from("pk_agunan")
       .select(
-        "id,jenis_agunan,nomor_sertifikat,nomor_bpkb,lokasi_fisik,lokasi_keterangan,alamat_agunan,desa_kelurahan,kecamatan,kabupaten",
+        "id,jenis_agunan,nomor_sertifikat,alamat_agunan,desa_kelurahan,nama_pemilik,status_pengikatan",
       )
-      .eq("pk_id", pk.id)
-      .order("urutan", { ascending: true });
+      .eq("pk_id", pk.id);
 
     if (collateralError) {
-      alert(collateralError.message);
+      notify(`Gagal mengambil agunan PK: ${collateralError.message}`);
       return;
     }
 
-    const mapped = (collateral || []).map((a) => ({
-      id: null,
-      pk_agunan_id: a.id,
-      jenis_agunan: a.jenis_agunan || "",
-      nomor_agunan: a.nomor_sertifikat || a.nomor_bpkb || "",
-      lokasi_agunan:
-        a.lokasi_fisik === "NOTARIS"
-          ? "Notaris"
-          : a.lokasi_fisik === "DEBITUR"
-            ? "Debitur"
-            : "Cabang",
-      lokasi_detail:
-        a.lokasi_keterangan ||
-        [a.alamat_agunan, a.desa_kelurahan, a.kecamatan, a.kabupaten]
-          .filter(Boolean)
-          .join(", "),
-      proses: "CO_PROSES_ORDER",
-      status_pengikatan: "PENDING",
-      catatan: "",
-    }));
+    const limitJuta =
+      pk.limit_kredit === null || pk.limit_kredit === undefined
+        ? ""
+        : String(roundJuta(Number(pk.limit_kredit) / 1000000));
+    const synced = syncLimitAndPengikatan(limitJuta, "", "limit");
 
     setForm((prev) => ({
       ...prev,
       pk_id: pk.id,
+      unit_id: unit.id,
+      kode_unit: unit.kode,
       cif: pk.cif || "",
-      nama: pk.nama_debitur || "",
       norek: pk.rekening_kredit || "",
-      produk: pk.jenis_pengajuan_kredit || "",
-      limit_kredit: pk.limit_kredit ?? "",
-      nominal_pengikatan: calculateNominal(pk.limit_kredit),
+      nama: pk.nama_debitur || "",
+      limit_kredit: synced.limit_kredit,
+      nominal_pengikatan: synced.nominal_pengikatan,
       notaris_id: pk.notaris_id || prev.notaris_id,
-      agunan: mapped.length ? mapped : prev.agunan,
+      agunan: collateral?.length
+        ? collateral.map((a) => ({
+            id: null,
+            pk_agunan_id: a.id,
+            jenis_agunan: a.jenis_agunan || "",
+            nomor_agunan: a.nomor_sertifikat || "",
+            lokasi_agunan: [a.alamat_agunan, a.desa_kelurahan]
+              .filter(Boolean)
+              .join(", "),
+            nama_pemilik: a.nama_pemilik || "",
+            status_pengikatan:
+              a.status_pengikatan === "SELESAI" ? "SELESAI" : "PENDING",
+          }))
+        : [EMPTY_AGUNAN()],
     }));
 
-    setShowPicker(false);
-    setShowForm(true);
-  }
+    setPkModal(false);
+    setModal(true);
+  };
 
-  async function handleExcelFile(file) {
+  const updateAgunan = (index, key, value) => {
+    setForm((prev) => ({
+      ...prev,
+      agunan: prev.agunan.map((a, i) =>
+        i === index ? { ...a, [key]: value } : a,
+      ),
+    }));
+  };
+
+  const saveRecord = async (event) => {
+    event.preventDefault();
+
+    if (!form.nama.trim()) return notify("Nama debitur wajib diisi.");
+    if (!form.unit_id) return notify("Unit wajib dipilih.");
+
+    setSaving(true);
+
+    const status = mainStatus(form.agunan);
+    const synced = syncLimitAndPengikatan(
+      form.limit_kredit,
+      form.nominal_pengikatan,
+    );
+
+    const payload = {
+      unit_id: unit.id,
+      kode_unit: unit.kode,
+      pk_id: form.pk_id || null,
+
+      mbu: form.mbu || unit.mbu,
+      kode_mbu: form.kode_mbu || unit.kode_mbu,
+
+      cif: form.cif || null,
+      norek: form.norek || null,
+      nama: form.nama.trim(),
+      produk: form.produk || null,
+
+      status_pending_pengikatan: status,
+      nomor_covernote: form.nomor_covernote || null,
+      tanggal_covernote: form.tanggal_covernote || null,
+      tahun_covernote: form.tahun_covernote
+        ? Number(form.tahun_covernote)
+        : null,
+
+      notaris_id: form.notaris_id || null,
+      bulan_order_notaris: form.bulan_order_notaris || null,
+
+      nominal_pengikatan:
+        synced.nominal_pengikatan === ""
+          ? null
+          : Number(synced.nominal_pengikatan),
+
+      limit_kredit:
+        synced.limit_kredit === "" ? null : Number(synced.limit_kredit),
+
+      jenis_migrasi_legal: form.jenis_migrasi_legal || null,
+
+      nomor_rak:
+        form.jenis_migrasi_legal === "DMS" ? form.nomor_rak || null : null,
+
+      nomor_folder:
+        form.jenis_migrasi_legal === "DMS" ? form.nomor_folder || null : null,
+
+      nomor_notasi:
+        form.jenis_migrasi_legal === "NON DMS"
+          ? form.nomor_notasi || null
+          : null,
+
+      posisi_agunan: form.posisi_agunan || null,
+
+      migrasi_ulang:
+        form.posisi_agunan === "Di Cabang" && status === "SELESAI"
+          ? form.migrasi_ulang || null
+          : null,
+    };
+
+    let parentId = form.id;
+    let parentError = null;
+
+    if (form.id) {
+      const result = await supabase
+        .from("pending_notaris")
+        .update(payload)
+        .eq("id", form.id)
+        .select("id")
+        .single();
+
+      parentError = result.error;
+    } else {
+      const result = await supabase
+        .from("pending_notaris")
+        .insert(payload)
+        .select("id")
+        .single();
+
+      parentError = result.error;
+      parentId = result.data?.id;
+    }
+
+    if (parentError || !parentId) {
+      notify(
+        `Gagal menyimpan data: ${parentError?.message || "ID data tidak ditemukan"}`,
+      );
+      setSaving(false);
+      return;
+    }
+
+    const { error: deleteAgunanError } = await supabase
+      .from("pending_notaris_agunan")
+      .delete()
+      .eq("pending_id", parentId);
+
+    if (deleteAgunanError) {
+      notify(
+        `Data utama tersimpan, agunan gagal diperbarui: ${deleteAgunanError.message}`,
+      );
+      setSaving(false);
+      await loadData();
+      return;
+    }
+
+    const children = form.agunan
+      .filter(
+        (a) =>
+          a.jenis_agunan ||
+          a.nomor_agunan ||
+          a.lokasi_agunan ||
+          a.nama_pemilik ||
+          a.pk_agunan_id,
+      )
+      .map((a) => ({
+        pending_id: parentId,
+        pk_agunan_id: a.pk_agunan_id || null,
+        jenis_agunan: a.jenis_agunan || null,
+        nomor_agunan: a.nomor_agunan || null,
+        lokasi_agunan: a.lokasi_agunan || null,
+        nama_pemilik: a.nama_pemilik || null,
+        status_pengikatan: a.status_pengikatan || "PENDING",
+      }));
+
+    if (children.length) {
+      const { error: childError } = await supabase
+        .from("pending_notaris_agunan")
+        .insert(children);
+
+      if (childError) {
+        notify(
+          `Data utama tersimpan, agunan gagal disimpan: ${childError.message}`,
+        );
+        setSaving(false);
+        await loadData();
+        return;
+      }
+    }
+
+    setSaving(false);
+    setModal(false);
+    notify(
+      form.id
+        ? "Data Pending Notaris berhasil diperbarui."
+        : "Data Pending Notaris berhasil ditambahkan.",
+    );
+
+    await loadData();
+  };
+
+  const deleteRecord = async () => {
+    if (!deleteTarget) return;
+
+    const { error: childError } = await supabase
+      .from("pending_notaris_agunan")
+      .delete()
+      .eq("pending_id", deleteTarget.id);
+
+    if (childError) {
+      notify(`Gagal menghapus rincian agunan: ${childError.message}`);
+      return;
+    }
+
+    const { error: deleteError } = await supabase
+      .from("pending_notaris")
+      .delete()
+      .eq("id", deleteTarget.id);
+
+    if (deleteError) {
+      notify(`Gagal menghapus data: ${deleteError.message}`);
+    } else {
+      notify("Data Pending Notaris berhasil dihapus.");
+      if (detail?.id === deleteTarget.id) setDetail(null);
+      await loadData();
+    }
+
+    setDeleteTarget(null);
+  };
+
+  // ---------------------------------------------------------
+  // IMPORT EXCEL
+  // ---------------------------------------------------------
+
+  const handleExcelSelect = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file) return;
 
     try {
@@ -1144,1716 +873,1679 @@ export default function PendingNotarisPage() {
         type: "array",
         cellDates: true,
       });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
 
-      const raw = XLSX.utils.sheet_to_json(sheet, {
+      const sheet =
+        workbook.Sheets["Notaris Update"] ||
+        workbook.Sheets[workbook.SheetNames[0]];
+
+      if (!sheet) {
+        notify("Sheet Excel tidak ditemukan.");
+        return;
+      }
+
+      const rows = XLSX.utils.sheet_to_json(sheet, {
+        header: "A",
         defval: "",
         raw: true,
       });
 
-      if (!raw.length) {
-        alert("File Excel tidak memiliki data.");
-        return;
-      }
+      let headerIndex = rows.findIndex((row, index) => {
+        if (index > 9) return false;
 
-      const parsed = raw.map((row) => {
-        const normalized = {};
-        Object.keys(row).forEach((key) => {
-          normalized[normalizeHeader(key)] = row[key];
-        });
+        const values = Object.values(row).map((v) => clean(v).toLowerCase());
 
-        const get = (header) => normalized[normalizeHeader(header)] ?? "";
-        const notarisName = txt(get("Nama Notaris"));
-        const foundNotaris = notarisList.find(
-          (x) =>
-            txt(x.nama_notaris).toLowerCase() === notarisName.toLowerCase(),
+        return (
+          values.some((v) => v.includes("cifno")) ||
+          values.some((v) => v === "norek") ||
+          values.some((v) => v.includes("nama notaris"))
         );
-
-        const coverDate = excelDate(get("Tanggal Covernote"));
-        const commitmentRaw = get("Komitmen Penyelesaian Notaris");
-        const months = Number(commitmentRaw);
-
-        const cause = getCause(get("Penyebab Belum Selesai / Masih Pending"));
-
-        return {
-          region: txt(get("Region")),
-          area: txt(get("Area")),
-          cluster: txt(get("Cluster")),
-          mbu: txt(get("Mbu")),
-          kode_mbu: txt(get("Kode Mbu")),
-          cabang_reguler: txt(get("Cabang Reguler")),
-          kode_cabang: txt(get("Kode Cabang")),
-          cif: txt(get("CIFNO")),
-          norek: txt(get("NOREK")),
-          nama: txt(get("Nama")),
-          produk: txt(get("Produk")),
-          nomor_covernote: txt(get("Nomor Covernote")),
-          tanggal_covernote: coverDate,
-          notaris_id: foundNotaris?.id || "",
-          nama_notaris_manual: foundNotaris ? "" : notarisName,
-          nominal_pengikatan: parseRupiah(get("Nominal Pengikatan")),
-          komitmen_bulan:
-            months >= 1 && months <= 5 && Number.isInteger(months) ? months : 3,
-          komitmen_penyelesaian: addMonths(
-            coverDate,
-            months >= 1 && months <= 5 ? months : 3,
-          ),
-          tahun_covernote:
-            Number(get("Tahun Covernote")) ||
-            (coverDate ? Number(coverDate.slice(0, 4)) : null),
-          penyebab_pending:
-            cause.type === "Lainnya"
-              ? `Lainnya: ${cause.detail}`
-              : "Proses Floating",
-        };
       });
 
-      const valid = parsed.filter((x) => x.nama);
-      if (!valid.length) {
-        alert("Kolom Nama tidak ditemukan atau seluruhnya kosong.");
+      if (headerIndex < 0) headerIndex = 1;
+
+      const dataRows = rows.slice(headerIndex + 1);
+
+      const prepared = [];
+      const skipped = [];
+
+      dataRows.forEach((row, index) => {
+        const mbu = clean(row.D);
+        const targetUnit = getUnitFromMBU(mbu);
+
+        if (!targetUnit) {
+          if (clean(row.H) || clean(row.I) || clean(row.J)) {
+            skipped.push({
+              row: headerIndex + index + 2,
+              reason: `MBU tidak dikenali: ${mbu || "(kosong)"}`,
+            });
+          }
+          return;
+        }
+
+        const nama = clean(row.J);
+        const cif = clean(row.H);
+        const norek = clean(row.I);
+
+        if (!nama && !cif && !norek) return;
+
+        if (!nama) {
+          skipped.push({
+            row: headerIndex + index + 2,
+            reason: "Nama debitur kosong",
+          });
+          return;
+        }
+
+        const tanggalCovernote = parseExcelDate(row.N);
+        const parsedAgunan = parseAgunanColumnP(row.P, row.L);
+        const statusRow = mainStatus(parsedAgunan);
+
+        const synced = syncLimitAndPengikatan(row.V, row.Q);
+        const limitKredit =
+          synced.limit_kredit === "" ? null : Number(synced.limit_kredit);
+        const nominalPengikatan =
+          synced.nominal_pengikatan === ""
+            ? null
+            : Number(synced.nominal_pengikatan);
+
+        const notarisName = clean(row.O);
+        const matchedNotaris = notaris.find(
+          (n) =>
+            normalizeNotarisName(n.nama_notaris) ===
+            normalizeNotarisName(notarisName),
+        );
+
+        prepared.push({
+          unit: targetUnit,
+          excelRow: headerIndex + index + 2,
+
+          payload: {
+            unit_id: targetUnit.id,
+            kode_unit: targetUnit.kode,
+
+            mbu: mbu || targetUnit.mbu,
+            kode_mbu: clean(row.E) || targetUnit.kode_mbu,
+
+            cif: cif || null,
+            norek: norek || null,
+            nama,
+            produk: clean(row.K) || null,
+
+            status_pending_pengikatan: statusRow,
+
+            nomor_covernote: clean(row.M) || null,
+            tanggal_covernote: tanggalCovernote || null,
+            tahun_covernote:
+              parseNumber(row.S) ||
+              (tanggalCovernote ? Number(tanggalCovernote.slice(0, 4)) : null),
+
+            notaris_id: matchedNotaris?.id || null,
+            bulan_order_notaris: null,
+
+            nominal_pengikatan: nominalPengikatan,
+            limit_kredit: limitKredit,
+
+            jenis_migrasi_legal: ["DMS", "NON DMS"].includes(
+              clean(row.W).toUpperCase(),
+            )
+              ? clean(row.W).toUpperCase()
+              : null,
+
+            // Kolom yang tidak ada di template Excel tetap kosong (null)
+            nomor_rak: clean(row.X) || null,
+            nomor_folder: clean(row.Y) || null,
+            nomor_notasi: clean(row.Z) || null,
+            posisi_agunan: clean(row.AA) || null,
+            migrasi_ulang: clean(row.AB) || null,
+          },
+
+          agunan: parsedAgunan,
+        });
+      });
+
+      if (!prepared.length) {
+        notify("Tidak ada baris data valid untuk diimpor.");
         return;
       }
 
-      setImportFile(file);
-      setImportPreview(valid);
-      setShowImport(true);
+      setImportPreview({
+        fileName: file.name,
+        total: prepared.length,
+        skipped,
+        rows: prepared,
+      });
     } catch (err) {
-      alert(`File tidak dapat dibaca: ${err.message}`);
+      notify(`Gagal membaca Excel: ${err.message}`);
     }
-  }
+  };
 
-  async function confirmImport() {
-    if (!importPreview.length || !unitId) return;
-
-    const yes = window.confirm(
-      `Impor ${importPreview.length} baris ke unit ${currentUnit}?`,
-    );
-    if (!yes) return;
+  const confirmImport = async () => {
+    if (!importPreview?.rows?.length) return;
 
     setImporting(true);
 
     try {
+      const { data: existing, error: existingError } = await supabase
+        .from("pending_notaris")
+        .select("unit_id,cif,norek");
+
+      if (existingError) throw existingError;
+
+      const duplicateKeys = new Set();
+      const makeDuplicateKey = (row) => {
+        const cif = normalize(row.cif);
+        const norek = normalize(row.norek);
+        return cif && norek ? `${row.unit_id}|${cif}|${norek}` : null;
+      };
+
+      (existing || []).forEach((row) => {
+        const key = makeDuplicateKey(row);
+        if (key) duplicateKeys.add(key);
+      });
+
       let inserted = 0;
-      let skipped = 0;
+      let duplicates = 0;
+      let failed = 0;
+      const errors = [];
 
-      for (const item of importPreview) {
-        let duplicateQuery = supabase
-          .from("pending_notaris")
-          .select("id")
-          .eq("unit_id", unitId)
-          .eq("nama", item.nama)
-          .limit(1);
+      // Balik urutan agar nomor baris besar di Excel menjadi urutan terbaru (#1)
+      const orderedForInsert = [...importPreview.rows].reverse();
 
-        if (item.norek) {
-          duplicateQuery = duplicateQuery.eq("norek", item.norek);
-        } else if (item.cif) {
-          duplicateQuery = duplicateQuery.eq("cif", item.cif);
-        }
+      for (const item of orderedForInsert) {
+        const p = item.payload;
 
-        if (item.nomor_covernote) {
-          duplicateQuery = duplicateQuery.eq(
-            "nomor_covernote",
-            item.nomor_covernote,
-          );
-        }
+        const duplicateKey = makeDuplicateKey(p);
 
-        const { data: duplicate, error: duplicateError } = await duplicateQuery;
-
-        if (duplicateError) throw duplicateError;
-
-        if (duplicate?.length) {
-          skipped++;
+        if (duplicateKey && duplicateKeys.has(duplicateKey)) {
+          duplicates++;
           continue;
         }
 
-        const parentPayload = {
-          ...item,
-          unit_id: unitId,
-          pk_id: null,
-          limit_kredit: null,
-          region: item.region || unitDefaults.region,
-          area: item.area || unitDefaults.area,
-          cluster: item.cluster || unitDefaults.cluster,
-          mbu: item.mbu || unitDefaults.mbu,
-          kode_mbu: item.kode_mbu || unitDefaults.kode_mbu,
-          cabang_reguler: item.cabang_reguler || unitDefaults.cabang_reguler,
-          kode_cabang: item.kode_cabang || unitDefaults.kode_cabang,
-          dokumen_pengikatan: "APHT",
-          status_pending_pengikatan: "PENDING",
-          nominal_pengikatan:
-            item.nominal_pengikatan === "" ? null : item.nominal_pengikatan,
-          komitmen_bulan: Number(item.komitmen_bulan || 3),
-          tahun_covernote: item.tahun_covernote || null,
-        };
-
         const { data: parent, error: parentError } = await supabase
           .from("pending_notaris")
-          .insert(parentPayload)
+          .insert(p)
           .select("id")
           .single();
 
-        if (parentError) throw parentError;
+        if (parentError || !parent?.id) {
+          failed++;
+          errors.push(
+            `Baris ${item.excelRow}: ${parentError?.message || "Gagal membuat data utama"}`,
+          );
+          continue;
+        }
 
-        const { data: child, error: childError } = await supabase
-          .from("pending_notaris_agunan")
-          .insert({
+        if (item.agunan.length) {
+          const children = item.agunan.map((a) => ({
             pending_id: parent.id,
-            jenis_agunan: null,
-            nomor_agunan: null,
-            lokasi_agunan: "Cabang",
-            lokasi_detail: null,
-            proses: "CO_PROSES_ORDER",
-            status_pengikatan: "PENDING",
-            catatan: "Data hasil impor Excel. Lengkapi detail agunan.",
-          })
-          .select("id")
-          .single();
+            pk_agunan_id: null,
+            jenis_agunan: a.jenis_agunan || null,
+            nomor_agunan: a.nomor_agunan || null,
+            lokasi_agunan: a.lokasi_agunan || null,
+            nama_pemilik: a.nama_pemilik || null,
+            status_pengikatan: a.status_pengikatan || "PENDING",
+          }));
 
-        if (childError) throw childError;
+          const { error: childError } = await supabase
+            .from("pending_notaris_agunan")
+            .insert(children);
 
-        const { error: historyError } = await supabase
-          .from("pending_notaris_riwayat")
-          .insert({
-            pending_id: parent.id,
-            pending_agunan_id: child.id,
-            proses_sebelumnya: null,
-            proses_baru: "CO_PROSES_ORDER",
-            catatan: "Data diimpor dari Excel",
-          });
-
-        if (historyError) throw historyError;
+          if (childError) {
+            failed++;
+            errors.push(
+              `Baris ${item.excelRow}: data utama masuk, agunan gagal: ${childError.message}`,
+            );
+            continue;
+          }
+        }
 
         inserted++;
+
+        if (duplicateKey) duplicateKeys.add(duplicateKey);
       }
 
-      alert(
-        `Impor selesai.\nBerhasil: ${inserted}\nDilewati karena duplikat: ${skipped}`,
+      setImportPreview(null);
+      await loadData();
+
+      notify(
+        `Import selesai. Berhasil: ${inserted}, duplikat dilewati: ${duplicates}, gagal: ${failed}.`,
       );
 
-      setShowImport(false);
-      setImportPreview([]);
-      setImportFile(null);
-      await loadData(0);
+      if (errors.length > 0) {
+        console.error("Detail kesalahan import Pending Notaris:", errors);
+
+        setError(
+          "Sebagian data gagal diimpor:\n" + errors.slice(0, 5).join("\n"),
+        );
+      }
     } catch (err) {
-      console.error(err);
-      alert(
-        `Impor terhenti: ${err.message}\nData yang sudah berhasil dimasukkan tidak otomatis dibatalkan.`,
-      );
+      console.error("Import Pending Notaris gagal:", err);
+      notify(`Import gagal: ${err.message}`);
     } finally {
       setImporting(false);
     }
-  }
+  };
 
-  async function getAllExportRows() {
-    const output = [];
-    let start = 0;
+  // ---------------------------------------------------------
+  // EXPORT EXCEL
+  // ---------------------------------------------------------
 
-    while (true) {
-      let query = supabase
-        .from("pending_notaris")
-        .select("*,notaris(nama_notaris)")
-        .eq("unit_id", unitId)
-        .order("tanggal_covernote", {
-          ascending: false,
-          nullsFirst: false,
-        })
-        .order("created_at", { ascending: false })
-        .range(start, start + 499);
-
-      if (notarisFilter) query = query.eq("notaris_id", notarisFilter);
-      if (dateFrom) query = query.gte("tanggal_covernote", dateFrom);
-      if (dateTo) query = query.lte("tanggal_covernote", dateTo);
-
-      if (monthFilter) {
-        const [year, month] = monthFilter.split("-");
-        const last = new Date(Number(year), Number(month), 0).getDate();
-        query = query
-          .gte("tanggal_covernote", `${year}-${month}-01`)
-          .lte("tanggal_covernote", `${year}-${month}-${last}`);
-      }
-      if (cabangFilter) {
-        query = query.eq("cabang_reguler", cabangFilter);
-      }
-
-      if (debouncedSearch) {
-        const safe = debouncedSearch.replace(/[%,_]/g, " ").trim();
-        query = query.or(
-          `nama.ilike.%${safe}%,cif.ilike.%${safe}%,norek.ilike.%${safe}%,nomor_covernote.ilike.%${safe}%,nama_notaris_manual.ilike.%${safe}%`,
-        );
-      }
-
-      const { data, error: queryError } = await query;
-      if (queryError) throw queryError;
-
-      output.push(...(data || []));
-      if (!data || data.length < 500) break;
-      start += 500;
-    }
-
-    return output;
-  }
-
-  async function handleExport() {
-    if (!unitId) return;
-    setExporting(true);
-
+  const exportExcel = () => {
     try {
-      let parents = await getAllExportRows();
+      const headers = getExcelHeaders();
 
-      if (exportMode === "MONTH") {
-        if (!exportMonth) {
-          alert("Pilih bulan ekspor terlebih dahulu.");
-          return;
-        }
-        parents = parents.filter(
-          (x) => x.tanggal_covernote?.slice(0, 7) === exportMonth,
+      const instructionRow = [
+        "Region 2",
+        "Jambi",
+        "Cluster Jambi Bungo",
+        unit.mbu,
+        unit.kode_mbu,
+        "Branch Jambi Kuamang Kuning",
+        "11081",
+        "CIF",
+        "Nomor Rekening",
+        "Nama Debitur",
+        "KUR/KUM",
+        "Pending/Selesai Sebagian/Selesai",
+        "Nomor Covernote",
+        "Tanggal Covernote",
+        "Nama Notaris",
+        "Contoh: APHT/SHM No. 123/Desa ... an ...",
+        "Dalam Juta (125%)",
+        "Contoh: 1 Bulan",
+        "Tahun",
+        "Penyebab pending",
+        "Penjelasan",
+        "Dalam Juta",
+        "DMS/NON DMS",
+        "",
+        "",
+        "",
+        "",
+        "",
+      ];
+
+      const dataRows = records.map((row) => {
+        const notarisName = row.notaris?.nama_notaris || "";
+        const synced = syncLimitAndPengikatan(
+          row.limit_kredit,
+          row.nominal_pengikatan,
         );
-      }
 
-      if (!parents.length) {
-        alert("Tidak ada data untuk diekspor.");
-        return;
-      }
-
-      const ids = parents.map((x) => x.id);
-      const { data: children, error: childError } = await supabase
-        .from("pending_notaris_agunan")
-        .select("*")
-        .in("pending_id", ids);
-
-      if (childError) throw childError;
-
-      const filteredParents = parents.filter((parent) => {
-        const childList = (children || []).filter(
-          (a) => a.pending_id === parent.id,
-        );
-
-        if (
-          fisikFilter &&
-          !childList.some((a) => a.lokasi_agunan === fisikFilter)
-        )
-          return false;
-
-        if (processFilter && !childList.some((a) => a.proses === processFilter))
-          return false;
-
-        if (statusFilter && getProgress(childList) !== statusFilter) {
-          return false;
-        }
-
-        return true;
+        return [
+          "",
+          "",
+          "",
+          row.mbu || unit.mbu,
+          row.kode_mbu || unit.kode_mbu,
+          "",
+          "",
+          row.cif || "",
+          row.norek || "",
+          row.nama || "",
+          row.produk || "",
+          row.status_pending_pengikatan || "PENDING",
+          row.nomor_covernote || "",
+          row.tanggal_covernote || "",
+          notarisName,
+          serializeAgunanColumnP(row.agunan || []),
+          synced.nominal_pengikatan === ""
+            ? ""
+            : Number(synced.nominal_pengikatan),
+          "",
+          row.tahun_covernote || "",
+          "",
+          "",
+          synced.limit_kredit === "" ? "" : Number(synced.limit_kredit),
+          row.jenis_migrasi_legal || "",
+          row.nomor_rak || "",
+          row.nomor_folder || "",
+          row.nomor_notasi || "",
+          row.posisi_agunan || "",
+          row.migrasi_ulang || "",
+        ];
       });
 
-      if (!filteredParents.length) {
-        alert("Tidak ada data sesuai filter untuk diekspor.");
-        return;
-      }
+      const worksheet = XLSX.utils.aoa_to_sheet([
+        instructionRow,
+        headers,
+        ...dataRows,
+      ]);
 
-      const mainRows = [];
-      const collateralRows = [];
+      worksheet["!cols"] = [
+        { wch: 14 },
+        { wch: 14 },
+        { wch: 22 },
+        { wch: 22 },
+        { wch: 14 },
+        { wch: 32 },
+        { wch: 14 },
+        { wch: 18 },
+        { wch: 20 },
+        { wch: 28 },
+        { wch: 14 },
+        { wch: 25 },
+        { wch: 25 },
+        { wch: 18 },
+        { wch: 28 },
+        { wch: 65 },
+        { wch: 20 },
+        { wch: 28 },
+        { wch: 16 },
+        { wch: 35 },
+        { wch: 35 },
+        { wch: 20 },
+        { wch: 22 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 20 },
+        { wch: 18 },
+      ];
 
-      filteredParents.forEach((item) => {
-        const childList = (children || []).filter(
-          (a) => a.pending_id === item.id,
-        );
-
-        const progress = getProgress(childList);
-        const cause = getCause(item.penyebab_pending);
-
-        mainRows.push({
-          Region: item.region,
-          Area: item.area,
-          Cluster: item.cluster,
-          Mbu: item.mbu,
-          "Kode Mbu": item.kode_mbu,
-          "Cabang Reguler": item.cabang_reguler,
-          "Kode Cabang": item.kode_cabang,
-          CIFNO: item.cif,
-          NOREK: item.norek,
-          Nama: item.nama,
-          Produk: item.produk,
-          "Status Pending Pengikatan": progressLabel(progress),
-          "Nomor Covernote": item.nomor_covernote,
-          "Tanggal Covernote": item.tanggal_covernote,
-          "Nama Notaris":
-            item.notaris?.nama_notaris || item.nama_notaris_manual,
-          "Dokumen Pengikatan": "APHT",
-          "Nominal Pengikatan": item.nominal_pengikatan,
-          "Komitmen Penyelesaian Notaris": item.komitmen_bulan
-            ? `${item.komitmen_bulan} bulan`
-            : "",
-          "Tahun Covernote": item.tahun_covernote,
-          "Penyebab Belum Selesai / Masih Pending":
-            cause.type === "Lainnya"
-              ? `Lainnya: ${cause.detail}`
-              : "Proses Floating",
-        });
-
-        childList.forEach((a) => {
-          collateralRows.push({
-            Debitur: item.nama,
-            CIF: item.cif,
-            Rekening: item.norek,
-            "Jenis Agunan": a.jenis_agunan,
-            "Nomor Agunan": a.nomor_agunan,
-            "Fisik Agunan": a.lokasi_agunan,
-            "Detail Fisik Agunan": a.lokasi_detail,
-            "Proses yang Harus Dilakukan": getProsesLabel(a.proses),
-            "Status Pengikatan": getStatusLabel(a.status_pengikatan),
-            Catatan: a.catatan,
-          });
-        });
-      });
+      worksheet["!autofilter"] = {
+        ref: `A2:AB${Math.max(2, dataRows.length + 2)}`,
+      };
 
       const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Notaris Update");
 
-      const mainSheet = XLSX.utils.json_to_sheet(mainRows, {
-        header: EXCEL_HEADERS,
-      });
-
-      XLSX.utils.book_append_sheet(workbook, mainSheet, "Data Pending");
-      XLSX.utils.book_append_sheet(
+      const today = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(
         workbook,
-        XLSX.utils.json_to_sheet(collateralRows),
-        "Detail Agunan",
+        `Update_Pending_Notaris_${unit.kode}_${today}.xlsx`,
       );
 
-      const suffix = exportMode === "MONTH" ? exportMonth : "Semua-Data";
-
-      XLSX.writeFile(workbook, `Pending-Notaris-${currentUnit}-${suffix}.xlsx`);
-
-      setShowExport(false);
+      notify(`Export ${records.length} data ${unit.kode} berhasil.`);
     } catch (err) {
-      alert(`Gagal ekspor: ${err.message}`);
-    } finally {
-      setExporting(false);
+      notify(`Gagal export Excel: ${err.message}`);
     }
-  }
-
-  const summary = useMemo(
-    () =>
-      rows.reduce(
-        (acc, item) => {
-          acc.total++;
-          if (item.progress === "SELESAI") acc.selesai++;
-          else if (item.progress === "SEBAGIAN") acc.sebagian++;
-          else acc.pending++;
-          return acc;
-        },
-        { total: 0, pending: 0, sebagian: 0, selesai: 0 },
-      ),
-    [rows],
-  );
-
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const startNumber = total ? page * PAGE_SIZE + 1 : 0;
-  const endNumber = Math.min((page + 1) * PAGE_SIZE, total);
+  };
 
   return (
-    <div className="w-full space-y-4 px-3 py-4 sm:px-5 lg:px-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg font-semibold text-gray-900 sm:text-xl">
-              Pending Notaris
+    <div className="min-h-screen bg-slate-50 pb-12 text-slate-800">
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-[100] max-w-[90vw] rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-xl">
+          {toast}
+        </div>
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xlsx,.xls,.xlsm"
+        className="hidden"
+        onChange={handleExcelSelect}
+      />
+
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-700">
+              <Building2 className="h-4 w-4" />
+              Legal & Agunan
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 normal-case text-emerald-700">
+                <Database className="mr-1 inline h-3 w-3" />
+                Supabase
+              </span>
+            </div>
+            <h1 className="mt-1 text-xl font-bold text-slate-900 sm:text-2xl">
+              Monitoring Pending Notaris
             </h1>
-            <span className="rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[10px] font-semibold text-gray-600">
-              {currentUnit}
-            </span>
+            <p className="mt-1 text-xs text-slate-500">
+              Monitoring pengikatan agunan dan data notaris per unit.
+            </p>
           </div>
-          <p className="mt-1 text-xs text-gray-500">
-            Monitoring pengikatan dan fisik agunan.
-          </p>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={loadData}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+              />
+              Refresh
+            </button>
+
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+            >
+              <Upload className="h-4 w-4" />
+              Import Excel
+            </button>
+
+            <button
+              onClick={exportExcel}
+              disabled={!records.length}
+              className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" />
+              Export Excel
+            </button>
+
+            <button
+              onClick={() => {
+                setForm(EMPTY_FORM(unit));
+                setPkModal(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"
+            >
+              <Database className="h-4 w-4" />
+              Ambil dari PK
+            </button>
+
+            <button
+              onClick={openCreate}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+            >
+              <Plus className="h-4 w-4" />
+              Input Manual
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-5 px-4 pt-6 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {UNITS.map((u) => {
+            const active = unit.kode === u.kode;
+            const total = records.filter((r) => r.kode_unit === u.kode).length;
+
+            return (
+              <button
+                key={u.kode}
+                onClick={() => setUnit(u)}
+                className={`flex items-center justify-between rounded-xl border p-4 text-left transition ${
+                  active
+                    ? "border-blue-700 bg-blue-700 text-white shadow-sm"
+                    : "border-slate-200 bg-white hover:border-blue-300"
+                }`}
+              >
+                <span>
+                  <span
+                    className={`block text-xs ${
+                      active ? "text-blue-100" : "text-slate-500"
+                    }`}
+                  >
+                    {u.kode}
+                  </span>
+                  <strong className="mt-1 block text-base">{u.nama}</strong>
+                </span>
+                <span
+                  className={`rounded-full px-3 py-1 text-sm font-bold ${
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-100 text-slate-700"
+                  }`}
+                >
+                  {total} Data
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <button
-            onClick={() => setShowPicker(true)}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700"
-          >
-            <Database size={15} /> Dari Database
-          </button>
-          <button
-            onClick={openAdd}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 text-xs font-medium text-white"
-          >
-            <Plus size={15} /> Tambah Manual
-          </button>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            ["SEMUA", "Semua", summary.semua],
+            ["PENDING", "Pending", summary.pending],
+            ["SELESAI_SEBAGIAN", "Selesai Sebagian", summary.sebagian],
+            ["SELESAI", "Selesai", summary.selesai],
+          ].map(([key, label, count]) => (
+            <button
+              key={key}
+              onClick={() => setFilterStatus(key)}
+              className={`rounded-xl border p-3 text-left ${
+                filterStatus === key
+                  ? "border-slate-800 bg-slate-900 text-white"
+                  : "border-slate-200 bg-white text-slate-700"
+              }`}
+            >
+              <span className="block text-xs opacity-75">{label}</span>
+              <strong className="mt-1 block text-xl">{count}</strong>
+            </button>
+          ))}
         </div>
-      </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        {[
-          ["Pending", summary.pending, "text-rose-600"],
-          ["Sebagian", summary.sebagian, "text-amber-600"],
-          ["Selesai", summary.selesai, "text-emerald-600"],
-        ].map(([label, value, color]) => (
-          <div
-            key={label}
-            className="rounded-xl border border-gray-200 bg-white p-3"
-          >
-            <div className="text-[10px] text-gray-500">{label}</div>
-            <div className={`mt-1 text-xl font-semibold ${color}`}>{value}</div>
-          </div>
-        ))}
-      </div>
-
-      <section className="rounded-xl border border-gray-200 bg-white p-3">
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search
-              size={16}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(0);
-              }}
-              placeholder="Cari nama, CIF, rekening, covernote..."
-              className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 pl-9 pr-3 text-sm outline-none focus:border-gray-400 focus:bg-white"
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nama, CIF, rekening, notaris, nomor agunan..."
+              className={`${inputClass} pl-9`}
             />
           </div>
-          <button
-            onClick={() => loadData(0, true)}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 text-xs font-medium text-gray-600"
-          >
-            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
-            Muat ulang
-          </button>
+          <span className="text-xs text-slate-500">
+            {filtered.length} data ditemukan
+          </span>
         </div>
 
-        <div className="mt-3 flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-            <Filter size={14} /> Filter data
-            {activeFilterCount > 0 && (
-              <span className="rounded-full bg-gray-900 px-1.5 py-0.5 text-[10px] text-white">
-                {activeFilterCount}
-              </span>
-            )}
+        {error && (
+          <div className="whitespace-pre-line rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+            {error}
           </div>
-          {activeFilterCount > 0 && (
-            <button
-              onClick={clearFilters}
-              className="text-[11px] text-gray-500"
-            >
-              Reset filter
-            </button>
-          )}
-        </div>
+        )}
 
-        <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
-          <select
-            value={cabangFilter}
-            onChange={(e) => {
-              setCabangFilter(e.target.value);
-              setPage(0);
-            }}
-            className={selectClass}
-          >
-            <option value="">Semua Cabang</option>
-            {cabangList.map((cabang) => (
-              <option key={cabang.nama} value={cabang.nama}>
-                {cabang.nama}
-                {cabang.kode ? ` (${cabang.kode})` : ""}
-              </option>
-            ))}
-          </select>
-          <select
-            value={notarisFilter}
-            onChange={(e) => {
-              setNotarisFilter(e.target.value);
-              setPage(0);
-            }}
-            className={selectClass}
-          >
-            <option value="">Semua Notaris</option>
-            {notarisList.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.nama_notaris}
-              </option>
-            ))}
-          </select>
-
-          <input
-            type="month"
-            value={monthFilter}
-            onChange={(e) => {
-              setMonthFilter(e.target.value);
-              setDateFrom("");
-              setDateTo("");
-              setPage(0);
-            }}
-            className={inputClass}
-            aria-label="Filter bulan covernote"
-          />
-
-          <select
-            value={fisikFilter}
-            onChange={(e) => {
-              setFisikFilter(e.target.value);
-              setPage(0);
-            }}
-            className={selectClass}
-          >
-            <option value="">Semua Fisik Agunan</option>
-            {FISIK_AGUNAN.map((x) => (
-              <option key={x} value={x}>
-                {x}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={processFilter}
-            onChange={(e) => {
-              setProcessFilter(e.target.value);
-              setPage(0);
-            }}
-            className={selectClass}
-          >
-            <option value="">Semua Proses</option>
-            {PROSES.map((x) => (
-              <option key={x.value} value={x.value}>
-                {x.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
-          <Field label="Tanggal dari">
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
-                setMonthFilter("");
-                setPage(0);
-              }}
-              className={inputClass}
-            />
-          </Field>
-          <Field label="Tanggal sampai">
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value);
-                setMonthFilter("");
-                setPage(0);
-              }}
-              className={inputClass}
-            />
-          </Field>
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(0);
-            }}
-            className={selectClass + " self-end"}
-          >
-            <option value="">Semua Status Pengikatan</option>
-            <option value="PENDING">Pending</option>
-            <option value="SEBAGIAN">Selesai Sebagian</option>
-            <option value="SELESAI">Selesai</option>
-          </select>
-          <div className="flex items-end text-[11px] text-gray-400">
-            Data unit {currentUnit}.
-          </div>
-        </div>
-      </section>
-
-      {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-          <AlertCircle size={16} className="mt-0.5 shrink-0" />
-          {error}
-        </div>
-      )}
-
-      {/* TABEL DESKTOP */}
-      <div className="hidden overflow-hidden rounded-xl border border-gray-200 bg-white md:block">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs">
-            <thead className="bg-gray-50 text-left text-[11px] font-semibold text-gray-500">
-              <tr>
-                <th className="px-4 py-3">Debitur</th>
-                <th className="px-4 py-3">No. Rekening</th>
-                <th className="px-4 py-3">Covernote</th>
-                <th className="px-4 py-3">Notaris</th>
-                <th className="px-4 py-3">Agunan</th>
-                <th className="px-4 py-3">Status Pengikatan</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-gray-400">
-                    <Loader2 size={20} className="mx-auto mb-2 animate-spin" />
-                    Memuat data...
-                  </td>
-                </tr>
-              ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-gray-400">
-                    Belum ada data yang sesuai.
-                  </td>
-                </tr>
-              ) : (
-                rows.map((item) => (
-                  <tr
-                    key={item.id}
-                    onClick={() => openDetail(item)}
-                    className="cursor-pointer border-t border-gray-100 hover:bg-gray-50"
-                  >
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-gray-900">
-                        {item.nama}
-                      </div>
-                      <div className="mt-1 text-[10px] text-gray-400">
-                        CIF: {item.cif || "-"}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-gray-600">
-                      {item.norek || "-"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-gray-700">
-                        {item.nomor_covernote || "-"}
-                      </div>
-                      <div className="mt-1 text-[10px] text-gray-400">
-                        {formatTanggal(item.tanggal_covernote)}
-                      </div>
-                    </td>
-                    <td className="max-w-[180px] px-4 py-3 text-gray-600">
-                      <div className="truncate">
-                        {item.notaris_nama ||
-                          item.notaris?.nama_notaris ||
-                          item.nama_notaris_manual ||
-                          "-"}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">
-                      {item.agunan?.length || 0} agunan
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold ${progressClass(item.progress)}`}
-                      >
-                        {progressLabel(item.progress)}
-                      </span>
-                    </td>
-                    <td
-                      className="px-4 py-3"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="flex justify-end gap-1">
-                        <button
-                          onClick={() => openEdit(item)}
-                          className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
-                          title="Edit"
-                        >
-                          <Pencil size={14} />
-                        </button>
-                        <button
-                          onClick={() => deleteItem(item)}
-                          className="rounded-lg p-2 text-gray-500 hover:bg-rose-50 hover:text-rose-600"
-                          title="Hapus"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* KARTU MOBILE */}
-      <div className="space-y-2 md:hidden">
         {loading ? (
-          <div className="rounded-xl border border-gray-200 bg-white py-12 text-center text-xs text-gray-400">
-            <Loader2 size={20} className="mx-auto mb-2 animate-spin" />
+          <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
+            <RefreshCw className="mx-auto mb-2 h-5 w-5 animate-spin" />
             Memuat data...
           </div>
-        ) : rows.length === 0 ? (
-          <div className="rounded-xl border border-gray-200 bg-white py-12 text-center text-xs text-gray-400">
-            Belum ada data yang sesuai.
+        ) : visible.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-12 text-center">
+            <FileText className="mx-auto h-9 w-9 text-slate-300" />
+            <h3 className="mt-3 font-semibold text-slate-900">
+              Belum ada data di {unit.nama}
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Gunakan Import Excel, Ambil dari PK, atau Input Manual.
+            </p>
           </div>
         ) : (
-          rows.map((item) => (
-            <div
-              key={item.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => openDetail(item)}
-              onKeyDown={(e) => e.key === "Enter" && openDetail(item)}
-              className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm active:bg-gray-50"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-gray-900">
-                    {item.nama}
-                  </div>
-                  <div className="mt-1 text-[11px] text-gray-500">
-                    {item.norek || "Rekening belum diisi"}
-                  </div>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-semibold ${progressClass(item.progress)}`}
-                >
-                  {progressLabel(item.progress)}
-                </span>
-              </div>
-
-              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-gray-100 pt-2.5">
-                <div>
-                  <div className="text-[10px] text-gray-400">
-                    Tanggal Covernote
-                  </div>
-                  <div className="mt-0.5 text-xs font-medium text-gray-700">
-                    {formatTanggal(item.tanggal_covernote)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-gray-400">Jumlah Agunan</div>
-                  <div className="mt-0.5 text-xs font-medium text-gray-700">
-                    {item.agunan?.length || 0} agunan
-                  </div>
-                </div>
-                <div className="col-span-2">
-                  <div className="text-[10px] text-gray-400">Notaris</div>
-                  <div className="mt-0.5 truncate text-xs text-gray-700">
-                    {item.notaris_nama || item.nama_notaris_manual || "-"}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-2 flex items-center justify-between border-t border-gray-100 pt-2">
-                <span className="inline-flex items-center gap-1 text-[11px] text-gray-500">
-                  Lihat detail <ChevronRight size={13} />
-                </span>
-                <div
-                  className="flex gap-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    onClick={() => openEdit(item)}
-                    className="rounded-lg border border-gray-200 p-2 text-gray-600"
-                    aria-label="Edit"
+          <>
+            <div className="grid gap-3 md:hidden">
+              {visible.map((row) => {
+                const synced = syncLimitAndPengikatan(
+                  row.limit_kredit,
+                  row.nominal_pengikatan,
+                );
+                return (
+                  <div
+                    key={row.id}
+                    className="rounded-xl border border-slate-200 bg-white p-4"
                   >
-                    <Pencil size={14} />
-                  </button>
-                  <button
-                    onClick={() => deleteItem(item)}
-                    className="rounded-lg border border-gray-200 p-2 text-gray-600"
-                    aria-label="Hapus"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
+                    <button
+                      onClick={() => setDetail(row)}
+                      className="block w-full text-left"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-blue-700">
+                            {row.produk || "Kredit"}
+                          </div>
+                          <div className="mt-1 truncate font-bold text-slate-900">
+                            {row.nama}
+                          </div>
+                          <div className="mt-1 text-xs text-slate-500">
+                            CIF {row.cif || "-"} · {row.norek || "-"}
+                          </div>
+                        </div>
+                        <StatusPill value={row.status_pending_pengikatan} />
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
+                        <div>
+                          <span className="text-slate-400">Notaris</span>
+                          <strong className="mt-1 block break-words">
+                            {row.notaris?.nama_notaris || "-"}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400">
+                            Limit / Pengikatan
+                          </span>
+                          <strong className="mt-1 block">
+                            {moneyJuta(synced.limit_kredit)} /{" "}
+                            {moneyJuta(synced.nominal_pengikatan)}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400">Agunan</span>
+                          <strong className="mt-1 block">
+                            {row.agunan?.length || 0} item
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400">Covernote</span>
+                          <strong className="mt-1 block break-words">
+                            {row.nomor_covernote || "-"}
+                          </strong>
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="mt-3 flex justify-end gap-2 border-t border-slate-100 pt-3">
+                      <button
+                        onClick={() => openEdit(row)}
+                        className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-blue-50"
+                        aria-label="Edit"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => setDeleteTarget(row)}
+                        className="rounded-lg border border-slate-200 p-2 text-rose-600 hover:bg-rose-50"
+                        aria-label="Hapus"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white md:block">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Debitur</th>
+                      <th className="px-4 py-3">Notaris / Covernote</th>
+                      <th className="px-4 py-3">Agunan</th>
+                      <th className="px-4 py-3">Limit & Pengikatan</th>
+                      <th className="px-4 py-3">Pengikatan</th>
+                      <th className="px-4 py-3">Migrasi Legal</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {visible.map((row) => {
+                      const synced = syncLimitAndPengikatan(
+                        row.limit_kredit,
+                        row.nominal_pengikatan,
+                      );
+                      return (
+                        <tr
+                          key={row.id}
+                          onClick={() => setDetail(row)}
+                          className="cursor-pointer align-top hover:bg-blue-50/40"
+                        >
+                          <td className="px-4 py-3">
+                            <strong className="text-slate-900">
+                              {row.nama}
+                            </strong>
+                            <div className="mt-1 text-xs text-slate-500">
+                              CIF {row.cif || "-"} · Rek {row.norek || "-"}
+                            </div>
+                            <div className="mt-1 text-xs text-blue-700">
+                              {row.produk || "-"}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-medium">
+                              {row.notaris?.nama_notaris || "-"}
+                            </div>
+                            <div className="mt-1 text-xs text-slate-500">
+                              {row.nomor_covernote || "Belum ada covernote"}
+                            </div>
+                            <div className="text-xs text-slate-400">
+                              {dateID(row.tanggal_covernote)}
+                            </div>
+                          </td>
+                          <td className="max-w-xs px-4 py-3">
+                            {(row.agunan || []).map((a, idx) => (
+                              <div
+                                key={a.id || idx}
+                                className="mb-1 rounded-lg bg-slate-50 p-2 text-xs"
+                              >
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <strong>
+                                    {a.jenis_agunan || "-"}{" "}
+                                    {a.nomor_agunan || ""}
+                                  </strong>
+                                  <StatusPill value={a.status_pengikatan} />
+                                </div>
+                                <div className="text-slate-500">
+                                  {a.lokasi_agunan || "-"}
+                                </div>
+                              </div>
+                            ))}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <div className="text-xs text-slate-500">
+                              Limit:{" "}
+                              <strong className="text-slate-900">
+                                {moneyJuta(synced.limit_kredit)}
+                              </strong>
+                            </div>
+                            <div className="mt-1 text-xs text-slate-500">
+                              Pengikatan (125%):{" "}
+                              <strong className="text-blue-700">
+                                {moneyJuta(synced.nominal_pengikatan)}
+                              </strong>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusPill value={row.status_pending_pengikatan} />
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="text-xs font-semibold">
+                              {row.jenis_migrasi_legal || "-"}
+                            </div>
+                            <div className="mt-1 text-xs text-slate-500">
+                              {row.posisi_agunan || "Posisi belum diisi"}
+                            </div>
+                          </td>
+                          <td
+                            className="whitespace-nowrap px-4 py-3 text-right"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              onClick={() => openEdit(row)}
+                              className="mr-1 rounded-lg border border-slate-200 p-2 hover:bg-blue-50"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={() => setDeleteTarget(row)}
+                              className="rounded-lg border border-slate-200 p-2 text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
-          ))
+
+            <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm sm:flex-row">
+              <span className="text-slate-500">
+                Halaman {page} dari {totalPages} · {filtered.length} data
+              </span>
+              <div className="flex gap-2">
+                <button
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => p - 1)}
+                  className="rounded-lg border px-3 py-2 disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="rounded-lg border px-3 py-2 disabled:opacity-40"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </>
         )}
-      </div>
-
-      {/* PAGINATION */}
-      <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-[11px] text-gray-500">
-          Menampilkan {startNumber}–{endNumber} dari {total} data
-          <span className="ml-1 text-gray-400">(20 data per halaman)</span>
-        </div>
-        <div className="flex items-center justify-between gap-2 sm:justify-end">
-          <button
-            disabled={page <= 0 || loading}
-            onClick={() => loadData(page - 1)}
-            className="h-9 rounded-lg border border-gray-200 px-3 text-xs font-medium text-gray-700 disabled:opacity-40"
-          >
-            Sebelumnya
-          </button>
-          <span className="min-w-16 text-center text-xs text-gray-600">
-            {page + 1} / {pageCount}
-          </span>
-          <button
-            disabled={page + 1 >= pageCount || loading}
-            onClick={() => loadData(page + 1)}
-            className="h-9 rounded-lg border border-gray-200 px-3 text-xs font-medium text-gray-700 disabled:opacity-40"
-          >
-            Berikutnya
-          </button>
-        </div>
-      </div>
-
-      {/* TOMBOL IMPORT EXPORT */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-        <label className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700">
-          <Upload size={15} /> Import Excel
-          <input
-            type="file"
-            accept=".xlsx,.xls"
-            className="hidden"
-            onChange={(e) => {
-              handleExcelFile(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-        </label>
-        <button
-          onClick={() => setShowExport(true)}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700"
-        >
-          <Download size={15} /> Export Excel
-        </button>
-      </div>
+      </main>
 
       {/* FORM TAMBAH / EDIT */}
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-          <div className="flex max-h-[95dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-3xl sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3.5">
+      {modal && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-3 sm:p-6">
+          <form
+            onSubmit={saveRecord}
+            className="my-4 w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
               <div>
-                <h2 className="text-sm font-semibold text-gray-900">
-                  {editingId
-                    ? "Edit Pending Notaris"
-                    : "Tambah Pending Notaris"}
+                <h2 className="font-bold text-slate-900">
+                  {form.id ? "Edit Pending Notaris" : "Input Pending Notaris"}
                 </h2>
-                <p className="mt-0.5 text-[11px] text-gray-500">
-                  Unit {currentUnit}
+                <p className="text-xs text-slate-500">
+                  {unit.kode} · {unit.nama}
                 </p>
               </div>
               <button
-                onClick={() => setShowForm(false)}
-                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+                type="button"
+                onClick={() => setModal(false)}
+                className="rounded-lg p-2 hover:bg-slate-200"
               >
-                <X size={18} />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form
-              onSubmit={saveForm}
-              className="min-h-0 flex-1 overflow-y-auto"
-            >
-              <div className="space-y-5 p-4 sm:p-5">
-                {!editingId && (
+            <div className="max-h-[75vh] space-y-5 overflow-y-auto p-4 sm:p-5">
+              <section>
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-bold">
+                  <UserRound className="h-4 w-4 text-blue-700" />
+                  Identitas Debitur
+                </h3>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <Field label="MBU">
+                    <select
+                      value={form.unit_id}
+                      onChange={(e) => {
+                        const selected = UNITS.find(
+                          (u) => u.id === e.target.value,
+                        );
+                        if (!selected) return;
+                        setForm({
+                          ...form,
+                          unit_id: selected.id,
+                          kode_unit: selected.kode,
+                          mbu: selected.mbu,
+                          kode_mbu: selected.kode_mbu,
+                        });
+                      }}
+                      className={selectClass}
+                    >
+                      {UNITS.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.mbu}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <Field label="Kode MBU">
+                    <input
+                      value={form.kode_mbu || ""}
+                      onChange={(e) =>
+                        setForm({ ...form, kode_mbu: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field label="Nama Debitur *">
+                    <input
+                      required
+                      value={form.nama}
+                      onChange={(e) =>
+                        setForm({ ...form, nama: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field label="CIF">
+                    <input
+                      value={form.cif || ""}
+                      onChange={(e) =>
+                        setForm({ ...form, cif: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field label="Nomor Rekening">
+                    <input
+                      value={form.norek || ""}
+                      onChange={(e) =>
+                        setForm({ ...form, norek: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field label="Produk">
+                    <select
+                      value={form.produk || ""}
+                      onChange={(e) =>
+                        setForm({ ...form, produk: e.target.value })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="">Pilih produk</option>
+                      {["KUR", "KUM", "KPP", "KPR", "Lainnya"].map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <Field label="Limit Pinjaman (Juta)">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={form.limit_kredit ?? ""}
+                      onChange={(e) => {
+                        const synced = syncLimitAndPengikatan(
+                          e.target.value,
+                          form.nominal_pengikatan,
+                          "limit",
+                        );
+                        setForm({
+                          ...form,
+                          limit_kredit: synced.limit_kredit,
+                          nominal_pengikatan: synced.nominal_pengikatan,
+                        });
+                      }}
+                      className={inputClass}
+                    />
+                  </Field>
+                </div>
+              </section>
+
+              <section>
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-bold">
+                  <Landmark className="h-4 w-4 text-blue-700" />
+                  Covernote & Pengikatan
+                </h3>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <Field label="Notaris">
+                    <select
+                      value={form.notaris_id || ""}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          notaris_id: e.target.value,
+                        })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="">Pilih dari master notaris</option>
+                      {notaris.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.nama_notaris}
+                          {n.jabatan ? ` — ${n.jabatan}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <Field label="Bulan Order Notaris">
+                    <select
+                      value={form.bulan_order_notaris || ""}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          bulan_order_notaris: e.target.value,
+                        })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="">Belum ditentukan</option>
+                      {[
+                        "Januari",
+                        "Februari",
+                        "Maret",
+                        "April",
+                        "Mei",
+                        "Juni",
+                        "Juli",
+                        "Agustus",
+                        "September",
+                        "Oktober",
+                        "November",
+                        "Desember",
+                      ].map((bulan) => (
+                        <option key={bulan} value={bulan}>
+                          {bulan}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <Field label="Nomor Covernote">
+                    <input
+                      value={form.nomor_covernote || ""}
+                      onChange={(e) =>
+                        setForm({ ...form, nomor_covernote: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field label="Tanggal Covernote">
+                    <input
+                      type="date"
+                      value={form.tanggal_covernote || ""}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          tanggal_covernote: e.target.value,
+                          tahun_covernote: e.target.value?.slice(0, 4) || "",
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field label="Tahun Covernote">
+                    <input
+                      type="number"
+                      value={form.tahun_covernote || ""}
+                      onChange={(e) =>
+                        setForm({ ...form, tahun_covernote: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field label="Nominal Pengikatan (Juta — 125% Limit)">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={form.nominal_pengikatan ?? ""}
+                      onChange={(e) => {
+                        const synced = syncLimitAndPengikatan(
+                          form.limit_kredit,
+                          e.target.value,
+                          "pengikatan",
+                        );
+                        setForm({
+                          ...form,
+                          nominal_pengikatan: synced.nominal_pengikatan,
+                          limit_kredit: synced.limit_kredit,
+                        });
+                      }}
+                      className={inputClass}
+                    />
+                  </Field>
+                </div>
+              </section>
+
+              <section>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold">Daftar Agunan</h3>
                   <button
                     type="button"
-                    onClick={() => setShowPicker(true)}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 text-xs font-medium text-gray-600 hover:bg-gray-50"
+                    onClick={() =>
+                      setForm((p) => ({
+                        ...p,
+                        agunan: [...p.agunan, EMPTY_AGUNAN()],
+                      }))
+                    }
+                    className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
                   >
-                    <Database size={15} /> Ambil data debitur dari database
-                    JOSJIS
+                    <Plus className="mr-1 inline h-3.5 w-3.5" />
+                    Tambah Agunan
                   </button>
-                )}
+                </div>
 
-                <section>
-                  <h3 className="mb-3 text-xs font-semibold text-gray-900">
-                    Informasi debitur
-                  </h3>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field label="Nama Debitur *" className="sm:col-span-2">
-                      <input
-                        required
-                        value={form.nama}
-                        onChange={(e) => updateForm("nama", e.target.value)}
-                        className={inputClass}
-                        placeholder="Nama lengkap debitur"
-                      />
-                    </Field>
-                    <Field label="CIF">
-                      <input
-                        value={form.cif || ""}
-                        onChange={(e) => updateForm("cif", e.target.value)}
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Nomor Rekening Pinjaman">
-                      <input
-                        value={form.norek || ""}
-                        onChange={(e) => updateForm("norek", e.target.value)}
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Produk">
-                      <input
-                        value={form.produk || ""}
-                        onChange={(e) => updateForm("produk", e.target.value)}
-                        className={inputClass}
-                        placeholder="KUR / KUM / lainnya"
-                      />
-                    </Field>
-                    <Field label="Limit Kredit">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={form.limit_kredit ?? ""}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          updateForm("limit_kredit", value);
-                          updateForm(
-                            "nominal_pengikatan",
-                            calculateNominal(value),
-                          );
-                        }}
-                        className={inputClass}
-                      />
-                    </Field>
-                  </div>
-                </section>
-
-                <section className="border-t border-gray-100 pt-4">
-                  <h3 className="mb-3 text-xs font-semibold text-gray-900">
-                    Informasi Covernote dan Notaris
-                  </h3>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field label="Nomor Covernote">
-                      <input
-                        value={form.nomor_covernote || ""}
-                        onChange={(e) =>
-                          updateForm("nomor_covernote", e.target.value)
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Tanggal Covernote *">
-                      <input
-                        required
-                        type="date"
-                        value={form.tanggal_covernote || ""}
-                        onChange={(e) => {
-                          const date = e.target.value;
-                          updateForm("tanggal_covernote", date);
-                          updateForm("tahun_covernote", date.slice(0, 4));
-                          updateForm(
-                            "komitmen_penyelesaian",
-                            addMonths(date, Number(form.komitmen_bulan || 3)),
-                          );
-                        }}
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Nama Notaris">
-                      <select
-                        value={form.notaris_id || ""}
-                        onChange={(e) => {
-                          updateForm("notaris_id", e.target.value);
-                          if (e.target.value)
-                            updateForm("nama_notaris_manual", "");
-                        }}
-                        className={selectClass}
-                      >
-                        <option value="">Pilih notaris</option>
-                        {notarisList.map((n) => (
-                          <option key={n.id} value={n.id}>
-                            {n.nama_notaris}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Nama Notaris Manual (jika belum terdaftar)">
-                      <input
-                        value={form.nama_notaris_manual || ""}
-                        onChange={(e) => {
-                          updateForm("nama_notaris_manual", e.target.value);
-                          if (e.target.value) updateForm("notaris_id", "");
-                        }}
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Dokumen Pengikatan">
-                      <input
-                        value="APHT"
-                        readOnly
-                        className={`${inputClass} bg-gray-50 font-semibold`}
-                      />
-                    </Field>
-                    <Field label="Nominal Pengikatan (otomatis)">
-                      <input
-                        value={
-                          form.nominal_pengikatan === ""
-                            ? ""
-                            : formatRupiah(form.nominal_pengikatan)
-                        }
-                        readOnly
-                        className={`${inputClass} bg-gray-50 font-semibold`}
-                      />
-                      <p className="mt-1 text-[10px] text-gray-400">
-                        Limit kredit × 125%, dibulatkan ke atas.
-                      </p>
-                    </Field>
-                    <Field label="Komitmen Penyelesaian Notaris">
-                      <select
-                        value={form.komitmen_bulan || "3"}
-                        onChange={(e) => {
-                          const months = Number(e.target.value);
-                          updateForm("komitmen_bulan", String(months));
-                          updateForm(
-                            "komitmen_penyelesaian",
-                            addMonths(form.tanggal_covernote, months),
-                          );
-                        }}
-                        className={selectClass}
-                      >
-                        {KOMITMEN_BULAN.map((n) => (
-                          <option key={n} value={n}>
-                            {n} bulan
-                          </option>
-                        ))}
-                      </select>
-                      <p className="mt-1 text-[10px] text-gray-400">
-                        Target: {formatTanggal(form.komitmen_penyelesaian)}
-                      </p>
-                    </Field>
-                    <Field label="Tahun Covernote">
-                      <input
-                        type="number"
-                        value={form.tahun_covernote || ""}
-                        onChange={(e) =>
-                          updateForm("tahun_covernote", e.target.value)
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field
-                      label="Penyebab Belum Selesai"
-                      className="sm:col-span-2"
+                <div className="space-y-3">
+                  {form.agunan.map((a, i) => (
+                    <div
+                      key={a.id || a.pk_agunan_id || i}
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-3"
                     >
-                      <select
-                        value={form.penyebab_pending || "Proses Floating"}
-                        onChange={(e) =>
-                          updateForm("penyebab_pending", e.target.value)
-                        }
-                        className={selectClass}
-                      >
-                        <option value="Proses Floating">Proses Floating</option>
-                        <option value="Lainnya">Lainnya</option>
-                      </select>
-                    </Field>
-                    {form.penyebab_pending === "Lainnya" && (
-                      <Field
-                        label="Keterangan Penyebab"
-                        className="sm:col-span-2"
-                      >
-                        <textarea
-                          rows={3}
-                          value={form.penyebab_pending_detail || ""}
-                          onChange={(e) =>
-                            updateForm(
-                              "penyebab_pending_detail",
-                              e.target.value,
-                            )
-                          }
-                          className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400"
-                          placeholder="Tuliskan penyebab lainnya..."
-                        />
-                      </Field>
-                    )}
-                  </div>
-                </section>
-
-                <section className="border-t border-gray-100 pt-4">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-xs font-semibold text-gray-900">
-                        Detail Agunan
-                      </h3>
-                      <p className="mt-0.5 text-[11px] text-gray-500">
-                        Status dan proses dicatat untuk setiap agunan.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={addAgunan}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-medium text-gray-700"
-                    >
-                      <Plus size={14} /> Tambah Agunan
-                    </button>
-                  </div>
-
-                  {form.agunan.length === 0 && (
-                    <div className="rounded-lg border border-dashed border-gray-300 p-5 text-center text-xs text-gray-400">
-                      Belum ada detail agunan.
-                    </div>
-                  )}
-
-                  <div className="space-y-3">
-                    {form.agunan.map((a, index) => (
-                      <div
-                        key={a.id || `new-${index}`}
-                        className="rounded-xl border border-gray-200 bg-gray-50/70 p-3"
-                      >
-                        <div className="mb-3 flex items-center justify-between">
-                          <span className="text-xs font-semibold text-gray-700">
-                            Agunan {index + 1}
-                          </span>
+                      <div className="mb-2 flex items-center justify-between">
+                        <strong className="text-xs text-slate-700">
+                          Agunan {i + 1}
+                        </strong>
+                        {form.agunan.length > 1 && (
                           <button
                             type="button"
-                            onClick={() => removeAgunan(index)}
-                            className="rounded-md p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600"
+                            onClick={() =>
+                              setForm((p) => ({
+                                ...p,
+                                agunan: p.agunan.filter((_, idx) => idx !== i),
+                              }))
+                            }
+                            className="text-xs font-semibold text-rose-600"
                           >
-                            <Trash2 size={14} />
+                            Hapus
                           </button>
-                        </div>
+                        )}
+                      </div>
 
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <Field label="Jenis Agunan">
-                            <input
-                              value={a.jenis_agunan || ""}
-                              onChange={(e) =>
-                                updateAgunan(
-                                  index,
-                                  "jenis_agunan",
-                                  e.target.value,
-                                )
-                              }
-                              className={inputClass}
-                              placeholder="SHM / BPKB / lainnya"
-                            />
-                          </Field>
-                          <Field label="Nomor Agunan">
-                            <input
-                              value={a.nomor_agunan || ""}
-                              onChange={(e) =>
-                                updateAgunan(
-                                  index,
-                                  "nomor_agunan",
-                                  e.target.value,
-                                )
-                              }
-                              className={inputClass}
-                            />
-                          </Field>
-                          <Field label="Fisik Agunan">
-                            <select
-                              value={a.lokasi_agunan || "Cabang"}
-                              onChange={(e) =>
-                                updateAgunan(
-                                  index,
-                                  "lokasi_agunan",
-                                  e.target.value,
-                                )
-                              }
-                              className={selectClass}
-                            >
-                              {FISIK_AGUNAN.map((x) => (
-                                <option key={x} value={x}>
-                                  {x}
-                                </option>
-                              ))}
-                            </select>
-                          </Field>
-                          <Field label="Status Pengikatan">
-                            <select
-                              value={a.status_pengikatan || "PENDING"}
-                              onChange={(e) =>
-                                updateAgunan(
-                                  index,
-                                  "status_pengikatan",
-                                  e.target.value,
-                                )
-                              }
-                              className={selectClass}
-                            >
-                              {STATUS_PENGIKATAN.map((x) => (
-                                <option key={x.value} value={x.value}>
-                                  {x.label}
-                                </option>
-                              ))}
-                            </select>
-                          </Field>
-                          <Field
-                            label="Proses yang Harus Dilakukan"
-                            className="sm:col-span-2"
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        <Field label="Jenis Agunan">
+                          <select
+                            value={a.jenis_agunan || ""}
+                            onChange={(e) =>
+                              updateAgunan(i, "jenis_agunan", e.target.value)
+                            }
+                            className={selectClass}
                           >
-                            <select
-                              value={a.proses || "CO_PROSES_ORDER"}
-                              onChange={(e) =>
-                                updateAgunan(index, "proses", e.target.value)
-                              }
-                              className={selectClass}
-                            >
-                              {PROSES.map((x) => (
-                                <option key={x.value} value={x.value}>
-                                  {x.label}
-                                </option>
-                              ))}
-                            </select>
-                          </Field>
-                          <Field
-                            label="Detail Fisik Agunan"
-                            className="sm:col-span-2"
+                            <option value="">Pilih</option>
+                            {[
+                              "SHM",
+                              "SHM NIB",
+                              "SHGB",
+                              "AJB",
+                              "SKT",
+                              "BPKB",
+                              "Lainnya",
+                            ].map((v) => (
+                              <option key={v} value={v}>
+                                {v}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+
+                        <Field label="Nomor Agunan">
+                          <input
+                            value={a.nomor_agunan || ""}
+                            onChange={(e) =>
+                              updateAgunan(i, "nomor_agunan", e.target.value)
+                            }
+                            className={inputClass}
+                          />
+                        </Field>
+
+                        <Field label="Nama Pemilik">
+                          <input
+                            value={a.nama_pemilik || ""}
+                            onChange={(e) =>
+                              updateAgunan(i, "nama_pemilik", e.target.value)
+                            }
+                            className={inputClass}
+                          />
+                        </Field>
+
+                        <Field label="Lokasi Agunan">
+                          <input
+                            value={a.lokasi_agunan || ""}
+                            onChange={(e) =>
+                              updateAgunan(i, "lokasi_agunan", e.target.value)
+                            }
+                            className={inputClass}
+                          />
+                        </Field>
+
+                        <Field label="Status Pengikatan">
+                          <select
+                            value={a.status_pengikatan || "PENDING"}
+                            onChange={(e) =>
+                              updateAgunan(
+                                i,
+                                "status_pengikatan",
+                                e.target.value,
+                              )
+                            }
+                            className={selectClass}
                           >
-                            <input
-                              value={a.lokasi_detail || ""}
-                              onChange={(e) =>
-                                updateAgunan(
-                                  index,
-                                  "lokasi_detail",
-                                  e.target.value,
-                                )
-                              }
-                              className={inputClass}
-                              placeholder="Keterangan lokasi fisik agunan"
-                            />
-                          </Field>
-                          <Field label="Catatan" className="sm:col-span-2">
-                            <textarea
-                              rows={2}
-                              value={a.catatan || ""}
-                              onChange={(e) =>
-                                updateAgunan(index, "catatan", e.target.value)
-                              }
-                              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-400"
-                            />
-                          </Field>
-                        </div>
+                            <option value="PENDING">Pending</option>
+                            <option value="SELESAI">Selesai</option>
+                          </select>
+                        </Field>
                       </div>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="border-t border-gray-100 pt-4">
-                  <h3 className="mb-2 text-xs font-semibold text-gray-900">
-                    Informasi Wilayah
-                  </h3>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    {[
-                      ["region", "Region"],
-                      ["area", "Area"],
-                      ["cluster", "Cluster"],
-                      ["mbu", "Mbu"],
-                      ["kode_mbu", "Kode Mbu"],
-                      ["cabang_reguler", "Cabang Reguler"],
-                      ["kode_cabang", "Kode Cabang"],
-                    ].map(([key, label]) => (
-                      <Field key={key} label={label}>
-                        <input
-                          value={form[key] || ""}
-                          readOnly
-                          className={`${inputClass} bg-gray-50 text-gray-600`}
-                        />
-                      </Field>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-[10px] text-gray-400">
-                    Informasi wilayah mengikuti unit aktif dan tidak dapat
-                    diubah dari form.
-                  </p>
-                </section>
-              </div>
-
-              <div className="sticky bottom-0 flex gap-2 border-t border-gray-200 bg-white p-3 sm:px-5">
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="h-10 flex-1 rounded-lg border border-gray-200 text-xs font-medium text-gray-700"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 text-xs font-semibold text-white disabled:opacity-50"
-                >
-                  {saving ? (
-                    <Loader2 size={15} className="animate-spin" />
-                  ) : (
-                    <Save size={15} />
-                  )}
-                  {saving ? "Menyimpan..." : "Simpan Data"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* DETAIL MODAL */}
-      {showDetail && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-          <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-2xl sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3.5">
-              <div>
-                <h2 className="text-sm font-semibold text-gray-900">
-                  Detail Pending Notaris
-                </h2>
-                <p className="text-[11px] text-gray-500">
-                  {selected?.nama || "Memuat detail..."}
-                </p>
-              </div>
-              <button
-                onClick={() => setShowDetail(false)}
-                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              {detailLoading || !selected ? (
-                <div className="py-12 text-center text-xs text-gray-400">
-                  <Loader2 size={20} className="mx-auto mb-2 animate-spin" />{" "}
-                  Memuat detail...
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-base font-semibold text-gray-900">
-                        {selected.nama}
-                      </h3>
-                      <p className="mt-1 text-xs text-gray-500">
-                        CIF {selected.cif || "-"} · Rekening{" "}
-                        {selected.norek || "-"}
-                      </p>
                     </div>
-                    <span
-                      className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${progressClass(selected.progress)}`}
-                    >
-                      {progressLabel(selected.progress)}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 rounded-xl bg-gray-50 p-3 sm:grid-cols-3">
-                    {[
-                      ["Nomor Covernote", selected.nomor_covernote],
-                      [
-                        "Tanggal Covernote",
-                        formatTanggal(selected.tanggal_covernote),
-                      ],
-                      [
-                        "Notaris",
-                        selected.notaris?.nama_notaris ||
-                          selected.nama_notaris_manual,
-                      ],
-                      ["Dokumen Pengikatan", "APHT"],
-                      ["Limit Kredit", formatRupiah(selected.limit_kredit)],
-                      [
-                        "Nominal Pengikatan",
-                        formatRupiah(selected.nominal_pengikatan),
-                      ],
-                      [
-                        "Komitmen",
-                        selected.komitmen_bulan
-                          ? `${selected.komitmen_bulan} bulan`
-                          : "-",
-                      ],
-                      [
-                        "Target Penyelesaian",
-                        formatTanggal(selected.komitmen_penyelesaian),
-                      ],
-                      ["Produk", selected.produk],
-                      ["Tahun", selected.tahun_covernote],
-                    ].map(([label, value]) => (
-                      <div key={label} className="min-w-0">
-                        <div className="text-[10px] text-gray-400">{label}</div>
-                        <div className="mt-1 break-words text-xs font-medium text-gray-700">
-                          {value || "-"}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <section>
-                    <h4 className="mb-2 text-xs font-semibold text-gray-900">
-                      Detail Agunan ({selected.agunan.length})
-                    </h4>
-                    <div className="space-y-2">
-                      {selected.agunan.map((a, i) => (
-                        <div
-                          key={a.id}
-                          className="rounded-xl border border-gray-200 p-3"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="text-xs font-semibold text-gray-800">
-                                {i + 1}. {a.jenis_agunan || "Agunan"}
-                              </div>
-                              <div className="mt-1 text-[11px] text-gray-500">
-                                Nomor: {a.nomor_agunan || "-"}
-                              </div>
-                            </div>
-                            <span
-                              className={`rounded-full px-2 py-1 text-[10px] font-semibold ${a.status_pengikatan === "SELESAI" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
-                            >
-                              {getStatusLabel(a.status_pengikatan)}
-                            </span>
-                          </div>
-                          <div className="mt-2 space-y-2 border-t border-gray-100 pt-2">
-                            <div>
-                              <div className="text-[10px] text-gray-400">
-                                Fisik Agunan
-                              </div>
-                              <div className="text-xs text-gray-700">
-                                {a.lokasi_agunan || "-"}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-[10px] text-gray-400">
-                                Detail Fisik Agunan
-                              </div>
-                              <div className="text-xs text-gray-700">
-                                {a.lokasi_detail || "-"}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-[10px] text-gray-400">
-                                Proses yang Harus Dilakukan
-                              </div>
-                              <div className="text-xs font-medium text-gray-700">
-                                {getProsesLabel(a.proses)}
-                              </div>
-                            </div>
-                            {a.catatan && (
-                              <p className="text-[11px] text-gray-500">
-                                {a.catatan}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-
-                  <section className="border-t border-gray-100 pt-3">
-                    <h4 className="mb-2 flex items-center gap-2 text-xs font-semibold text-gray-900">
-                      <History size={14} /> Riwayat Proses
-                    </h4>
-                    {!selected.history?.length ? (
-                      <p className="text-xs text-gray-400">
-                        Belum ada riwayat perubahan.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {selected.history.map((h) => (
-                          <div
-                            key={h.id}
-                            className="border-l-2 border-gray-200 pl-3"
-                          >
-                            <div className="text-xs font-medium text-gray-700">
-                              {getProsesLabel(h.proses_baru)}
-                            </div>
-                            <div className="text-[10px] text-gray-400">
-                              {new Date(h.created_at).toLocaleString("id-ID")}
-                            </div>
-                            {h.catatan && (
-                              <div className="text-[11px] text-gray-500">
-                                {h.catatan}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-
-                  {selected.penyebab_pending && (
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                      <div className="text-[11px] font-semibold text-amber-800">
-                        Penyebab Belum Selesai
-                      </div>
-                      <p className="mt-1 text-xs leading-5 text-amber-900">
-                        {selected.penyebab_pending}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {selected && (
-              <div className="flex gap-2 border-t border-gray-200 p-3">
-                <button
-                  onClick={() => deleteItem(selected)}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-rose-200 px-3 text-xs font-medium text-rose-600"
-                >
-                  <Trash2 size={14} /> Hapus
-                </button>
-                <button
-                  onClick={() => {
-                    setShowDetail(false);
-                    openEdit(selected);
-                  }}
-                  className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 text-xs font-semibold text-white"
-                >
-                  <Pencil size={14} /> Edit Data
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* PILIH DATA PK */}
-      {showPicker && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-          <div className="flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-xl sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-              <div>
-                <h2 className="text-sm font-semibold text-gray-900">
-                  Pilih Data PK
-                </h2>
-                <p className="text-[11px] text-gray-500">
-                  Hanya data unit {currentUnit}.
-                </p>
-              </div>
-              <button
-                onClick={() => setShowPicker(false)}
-                className="rounded-lg p-2 text-gray-500"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="border-b border-gray-100 p-3">
-              <div className="flex gap-2">
-                <input
-                  value={pkSearch}
-                  onChange={(e) => setPkSearch(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && searchPK()}
-                  placeholder="Cari nama / CIF / rekening / nomor PK..."
-                  className={inputClass}
-                />
-                <button
-                  onClick={searchPK}
-                  className="h-10 rounded-lg bg-gray-900 px-4 text-xs font-medium text-white"
-                >
-                  Cari
-                </button>
-              </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
-              {pkLoading ? (
-                <div className="py-10 text-center text-xs text-gray-400">
-                  <Loader2 size={18} className="mx-auto mb-2 animate-spin" />
-                  Mencari data...
-                </div>
-              ) : pkResults.length === 0 ? (
-                <div className="py-10 text-center text-xs text-gray-400">
-                  Masukkan kata kunci lalu tekan Cari.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {pkResults.map((pk) => (
-                    <button
-                      key={pk.id}
-                      onClick={() => choosePK(pk)}
-                      className="w-full rounded-xl border border-gray-200 p-3 text-left hover:bg-gray-50"
-                    >
-                      <div className="text-sm font-semibold text-gray-900">
-                        {pk.nama_debitur}
-                      </div>
-                      <div className="mt-1 text-[11px] text-gray-500">
-                        CIF {pk.cif || "-"} · Rekening{" "}
-                        {pk.rekening_kredit || "-"}
-                      </div>
-                      <div className="mt-1 flex justify-between gap-2 text-[11px] text-gray-500">
-                        <span>PK: {pk.nomor_pk || "-"}</span>
-                        <span>{formatTanggal(pk.tanggal_pk)}</span>
-                      </div>
-                      <div className="mt-1 text-[11px] font-medium text-gray-700">
-                        Limit: {formatRupiah(pk.limit_kredit)}
-                      </div>
-                    </button>
                   ))}
                 </div>
+
+                <p className="mt-2 text-xs text-slate-500">
+                  Status utama Pending Notaris dihitung otomatis dari status
+                  masing-masing agunan.
+                </p>
+              </section>
+
+              <section>
+                <h3 className="mb-3 text-sm font-bold">
+                  Informasi Migrasi Legal
+                </h3>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <Field label="Jenis Migrasi Legal">
+                    <select
+                      value={form.jenis_migrasi_legal || ""}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          jenis_migrasi_legal: e.target.value,
+                          nomor_rak: "",
+                          nomor_folder: "",
+                          nomor_notasi: "",
+                        })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="">Pilih</option>
+                      <option value="DMS">DMS</option>
+                      <option value="NON DMS">NON DMS</option>
+                    </select>
+                  </Field>
+
+                  {form.jenis_migrasi_legal === "DMS" && (
+                    <>
+                      <Field label="Nomor Rak">
+                        <input
+                          value={form.nomor_rak || ""}
+                          onChange={(e) =>
+                            setForm({ ...form, nomor_rak: e.target.value })
+                          }
+                          className={inputClass}
+                        />
+                      </Field>
+                      <Field label="Nomor Folder">
+                        <input
+                          value={form.nomor_folder || ""}
+                          onChange={(e) =>
+                            setForm({ ...form, nomor_folder: e.target.value })
+                          }
+                          className={inputClass}
+                        />
+                      </Field>
+                    </>
+                  )}
+
+                  {form.jenis_migrasi_legal === "NON DMS" && (
+                    <Field label="Nomor Notasi">
+                      <input
+                        value={form.nomor_notasi || ""}
+                        onChange={(e) =>
+                          setForm({ ...form, nomor_notasi: e.target.value })
+                        }
+                        className={inputClass}
+                      />
+                    </Field>
+                  )}
+
+                  <Field label="Posisi Agunan">
+                    <select
+                      value={form.posisi_agunan || ""}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          posisi_agunan: e.target.value,
+                          migrasi_ulang: "",
+                        })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="">Pilih posisi</option>
+                      {["Di Cabang", "Di Notaris", "Proses Order"].map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  {form.posisi_agunan === "Di Cabang" &&
+                    mainStatus(form.agunan) === "SELESAI" && (
+                      <Field label="Migrasi Ulang">
+                        <select
+                          value={form.migrasi_ulang || ""}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              migrasi_ulang: e.target.value,
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          <option value="">Pilih</option>
+                          <option value="Sudah">Sudah</option>
+                          <option value="Belum">Belum</option>
+                        </select>
+                      </Field>
+                    )}
+                </div>
+              </section>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-4 sm:px-5">
+              <button
+                type="button"
+                onClick={() => setModal(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium"
+              >
+                Batal
+              </button>
+              <button
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" />
+                {saving ? "Menyimpan..." : "Simpan Data"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* PILIH PK */}
+      {pkModal && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-3">
+          <div className="w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b p-4">
+              <div>
+                <h2 className="font-bold">Pilih dari Database PK</h2>
+                <p className="text-xs text-slate-500">
+                  {unit.nama} · PK aktif · Limit di atas Rp200 juta
+                </p>
+              </div>
+              <button
+                onClick={() => setPkModal(false)}
+                className="rounded-lg p-2 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[65vh] overflow-y-auto p-3">
+              {pkOptions.length === 0 ? (
+                <p className="p-8 text-center text-sm text-slate-500">
+                  Tidak ada PK aktif dengan limit di atas Rp200 juta pada cabang
+                  ini.
+                </p>
+              ) : (
+                pkOptions.map((pk) => (
+                  <button
+                    key={pk.id}
+                    onClick={() => choosePK(pk)}
+                    className="mb-2 w-full rounded-xl border border-slate-200 p-3 text-left hover:border-blue-400 hover:bg-blue-50/40"
+                  >
+                    <div className="flex flex-col justify-between gap-2 sm:flex-row">
+                      <div>
+                        <strong className="text-sm text-slate-900">
+                          {pk.nama_debitur || "-"}
+                        </strong>
+                        <div className="mt-1 text-xs text-slate-500">
+                          CIF {pk.cif || "-"} · Rek {pk.rekening_kredit || "-"}{" "}
+                          · PK {pk.nomor_pk || "-"}
+                        </div>
+                      </div>
+                      <strong className="text-sm text-blue-700">
+                        {moneyRupiah(pk.limit_kredit)}
+                      </strong>
+                    </div>
+                  </button>
+                ))
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* DETAIL */}
+      {detail && (
+        <div
+          className="fixed inset-0 z-[55] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-3"
+          onClick={() => setDetail(null)}
+        >
+          <div
+            className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b bg-slate-50 p-5">
+              <div>
+                <StatusPill value={detail.status_pending_pengikatan} />
+                <h2 className="mt-2 text-lg font-bold">{detail.nama}</h2>
+                <p className="text-xs text-slate-500">
+                  CIF {detail.cif || "-"} · {detail.norek || "-"}
+                </p>
+              </div>
+              <button
+                onClick={() => setDetail(null)}
+                className="rounded-lg p-2 hover:bg-slate-200"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {(() => {
+              const synced = syncLimitAndPengikatan(
+                detail.limit_kredit,
+                detail.nominal_pengikatan,
+              );
+              return (
+                <div className="space-y-4 p-5 text-sm">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <span className="text-xs text-slate-400">Cabang</span>
+                      <p className="font-semibold">{detail.kode_unit}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">Produk</span>
+                      <p className="font-semibold">{detail.produk || "-"}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Limit Kredit
+                      </span>
+                      <p className="font-semibold">
+                        {moneyJuta(synced.limit_kredit)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Nominal Pengikatan (125%)
+                      </span>
+                      <p className="font-semibold text-blue-700">
+                        {moneyJuta(synced.nominal_pengikatan)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">Notaris</span>
+                      <p className="font-semibold">
+                        {detail.notaris?.nama_notaris || "-"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Bulan Order Notaris
+                      </span>
+                      <p className="font-semibold">
+                        {detail.bulan_order_notaris || "Belum ditentukan"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">Covernote</span>
+                      <p className="font-semibold">
+                        {detail.nomor_covernote || "-"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Tanggal Covernote
+                      </span>
+                      <p className="font-semibold">
+                        {dateID(detail.tanggal_covernote)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Jenis Migrasi
+                      </span>
+                      <p className="font-semibold">
+                        {detail.jenis_migrasi_legal || "-"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Posisi Agunan
+                      </span>
+                      <p className="font-semibold">
+                        {detail.posisi_agunan || "Belum diisi"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">Nomor Rak</span>
+                      <p className="font-semibold">{detail.nomor_rak || "-"}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Nomor Folder
+                      </span>
+                      <p className="font-semibold">
+                        {detail.nomor_folder || "-"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Nomor Notasi
+                      </span>
+                      <p className="font-semibold">
+                        {detail.nomor_notasi || "-"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-slate-400">
+                        Migrasi Ulang
+                      </span>
+                      <p className="font-semibold">
+                        {detail.migrasi_ulang || "-"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="mb-2 font-bold">Daftar Agunan</h3>
+                    {(detail.agunan || []).map((a, idx) => (
+                      <div
+                        key={a.id || idx}
+                        className="mb-2 rounded-lg border border-slate-200 p-3"
+                      >
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <strong>
+                            {a.jenis_agunan || "-"} {a.nomor_agunan || ""}
+                          </strong>
+                          <StatusPill value={a.status_pengikatan} />
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {a.lokasi_agunan || "-"} · a.n.{" "}
+                          {a.nama_pemilik || "-"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={() => setDeleteTarget(detail)}
+                      className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700"
+                    >
+                      Hapus
+                    </button>
+                    <button
+                      onClick={() => openEdit(detail)}
+                      className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white"
+                    >
+                      Edit Data
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
 
       {/* PREVIEW IMPORT */}
-      {showImport && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-          <div className="flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-3xl sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-              <div>
-                <h2 className="text-sm font-semibold text-gray-900">
-                  Pratinjau Import Excel
-                </h2>
-                <p className="text-[11px] text-gray-500">
-                  {importFile?.name} · {importPreview.length} baris valid
-                </p>
+      {importPreview && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center overflow-y-auto bg-slate-950/60 p-3 sm:p-6">
+          <div className="my-5 w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b p-4 sm:p-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="rounded-xl bg-emerald-50 p-2.5 text-emerald-700">
+                  <FileSpreadsheet className="h-6 w-6" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-bold text-slate-900">
+                    Pratinjau Import Excel
+                  </h2>
+                  <p className="truncate text-xs text-slate-500">
+                    {importPreview.fileName}
+                  </p>
+                </div>
               </div>
               <button
-                onClick={() => setShowImport(false)}
-                className="rounded-lg p-2 text-gray-500"
+                disabled={importing}
+                onClick={() => setImportPreview(null)}
+                className="rounded-lg p-2 hover:bg-slate-100 disabled:opacity-40"
               >
-                <X size={18} />
+                <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-auto p-3">
-              <div className="mb-3 rounded-lg bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">
-                Setiap baris Excel dibuat menjadi satu data monitoring dengan
-                satu detail agunan awal. Jenis dan nomor agunan dapat dilengkapi
-                setelah impor. Dokumen pengikatan ditetapkan APHT.
+
+            <div className="space-y-4 p-4 sm:p-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <span className="text-xs text-slate-500">
+                    Data siap import
+                  </span>
+                  <strong className="mt-1 block text-2xl text-slate-900">
+                    {importPreview.total}
+                  </strong>
+                </div>
+                <div className="rounded-xl bg-blue-50 p-3">
+                  <span className="text-xs text-blue-700">JKK1</span>
+                  <strong className="mt-1 block text-2xl text-blue-900">
+                    {
+                      importPreview.rows.filter((r) => r.unit.kode === "JKK1")
+                        .length
+                    }
+                  </strong>
+                </div>
+                <div className="rounded-xl bg-indigo-50 p-3">
+                  <span className="text-xs text-indigo-700">JKK2</span>
+                  <strong className="mt-1 block text-2xl text-indigo-900">
+                    {
+                      importPreview.rows.filter((r) => r.unit.kode === "JKK2")
+                        .length
+                    }
+                  </strong>
+                </div>
               </div>
-              <div className="overflow-x-auto rounded-lg border border-gray-200">
-                <table className="w-full min-w-[800px] text-xs">
-                  <thead className="bg-gray-50 text-left text-[10px] text-gray-500">
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+                <strong>Perhatian:</strong> Data dipisahkan berdasarkan MBU dan
+                diurutkan dari nomor terbesar ke terkecil. Baris dengan CIF &
+                nomor rekening sama pada unit yang sama dilewati. Kolom yang
+                tidak ada di Excel tetap kosong, sedangkan Limit & Nominal
+                Pengikatan (125%) saling terisi otomatis jika salah satu ada.
+              </div>
+
+              {importPreview.skipped.length > 0 && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3">
+                  <strong className="text-xs text-rose-800">
+                    Baris dilewati saat pembacaan:{" "}
+                    {importPreview.skipped.length}
+                  </strong>
+                  <div className="mt-2 max-h-24 space-y-1 overflow-y-auto text-xs text-rose-700">
+                    {importPreview.skipped.slice(0, 10).map((s, i) => (
+                      <p key={i}>
+                        Baris {s.row}: {s.reason}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="max-h-64 overflow-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-50 text-slate-500">
                     <tr>
-                      {[
-                        "Nama",
-                        "CIF",
-                        "Rekening",
-                        "Covernote",
-                        "Tanggal",
-                        "Notaris",
-                        "Nominal",
-                      ].map((x) => (
-                        <th key={x} className="p-2">
-                          {x}
-                        </th>
-                      ))}
+                      <th className="px-3 py-2">Unit</th>
+                      <th className="px-3 py-2">Nama</th>
+                      <th className="px-3 py-2">CIF</th>
+                      <th className="px-3 py-2">NOREK</th>
+                      <th className="px-3 py-2">Agunan</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {importPreview.slice(0, 100).map((x, i) => (
-                      <tr key={i} className="border-t border-gray-100">
-                        <td className="p-2 font-medium">{x.nama}</td>
-                        <td className="p-2">{x.cif || "-"}</td>
-                        <td className="p-2">{x.norek || "-"}</td>
-                        <td className="p-2">{x.nomor_covernote || "-"}</td>
-                        <td className="p-2">
-                          {formatTanggal(x.tanggal_covernote)}
+                  <tbody className="divide-y divide-slate-100">
+                    {importPreview.rows.slice(0, 30).map((r, i) => (
+                      <tr key={`${r.excelRow}-${i}`}>
+                        <td className="whitespace-nowrap px-3 py-2 font-semibold">
+                          {r.unit.kode}
                         </td>
-                        <td className="p-2">
-                          {x.nama_notaris_manual || "Notaris terdaftar"}
-                        </td>
-                        <td className="p-2">
-                          {formatRupiah(x.nominal_pengikatan)}
-                        </td>
+                        <td className="min-w-40 px-3 py-2">{r.payload.nama}</td>
+                        <td className="px-3 py-2">{r.payload.cif || "-"}</td>
+                        <td className="px-3 py-2">{r.payload.norek || "-"}</td>
+                        <td className="px-3 py-2">{r.agunan.length}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {importPreview.rows.length > 30 && (
+                  <p className="border-t bg-slate-50 p-2 text-center text-xs text-slate-500">
+                    Menampilkan 30 dari {importPreview.rows.length} baris.
+                  </p>
+                )}
               </div>
-              {importPreview.length > 100 && (
-                <p className="mt-2 text-[10px] text-gray-400">
-                  Menampilkan 100 baris pertama.
-                </p>
-              )}
             </div>
-            <div className="flex gap-2 border-t border-gray-200 p-3">
+
+            <div className="flex flex-col-reverse justify-end gap-2 border-t bg-slate-50 p-4 sm:flex-row sm:px-5">
               <button
-                onClick={() => setShowImport(false)}
-                className="h-10 flex-1 rounded-lg border border-gray-200 text-xs font-medium text-gray-700"
+                disabled={importing}
+                onClick={() => setImportPreview(null)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 disabled={importing}
                 onClick={confirmImport}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 text-xs font-semibold text-white disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
               >
-                {importing && <Loader2 size={14} className="animate-spin" />}
+                {importing ? (
+                  <RefreshCw className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
                 {importing ? "Mengimpor..." : "Konfirmasi Import"}
               </button>
             </div>
@@ -2861,83 +2553,28 @@ export default function PendingNotarisPage() {
         </div>
       )}
 
-      {/* MODAL EXPORT */}
-      {showExport && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-          <div className="w-full rounded-t-2xl bg-white p-4 shadow-2xl sm:max-w-md sm:rounded-2xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-gray-900">
-                Ekspor Data Pending Notaris
-              </h2>
+      {/* KONFIRMASI HAPUS */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="font-bold text-slate-900">
+              Hapus data Pending Notaris?
+            </h3>
+            <p className="mt-2 text-sm text-slate-500">
+              Data {deleteTarget.nama} beserta rincian agunannya akan dihapus.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
               <button
-                onClick={() => setShowExport(false)}
-                className="rounded-lg p-2 text-gray-500"
-              >
-                <X size={17} />
-              </button>
-            </div>
-            <div className="mt-4 space-y-3">
-              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3">
-                <input
-                  type="radio"
-                  checked={exportMode === "FILTERED"}
-                  onChange={() => setExportMode("FILTERED")}
-                  className="mt-0.5"
-                />
-                <span>
-                  <span className="block text-xs font-semibold text-gray-800">
-                    Semua hasil filter saat ini
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-gray-500">
-                    Mengikuti unit aktif, pencarian, dan filter.
-                  </span>
-                </span>
-              </label>
-              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3">
-                <input
-                  type="radio"
-                  checked={exportMode === "MONTH"}
-                  onChange={() => setExportMode("MONTH")}
-                  className="mt-0.5"
-                />
-                <span>
-                  <span className="block text-xs font-semibold text-gray-800">
-                    Berdasarkan bulan covernote
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-gray-500">
-                    Ekspor seluruh data pada bulan terpilih.
-                  </span>
-                </span>
-              </label>
-              {exportMode === "MONTH" && (
-                <Field label="Pilih bulan">
-                  <input
-                    type="month"
-                    value={exportMonth}
-                    onChange={(e) => setExportMonth(e.target.value)}
-                    className={inputClass}
-                  />
-                </Field>
-              )}
-            </div>
-            <div className="mt-4 flex gap-2">
-              <button
-                onClick={() => setShowExport(false)}
-                className="h-10 flex-1 rounded-lg border border-gray-200 text-xs font-medium text-gray-700"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border px-3 py-2 text-sm"
               >
                 Batal
               </button>
               <button
-                disabled={exporting}
-                onClick={handleExport}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 text-xs font-semibold text-white disabled:opacity-50"
+                onClick={deleteRecord}
+                className="rounded-lg bg-rose-600 px-3 py-2 text-sm font-semibold text-white"
               >
-                {exporting ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <FileSpreadsheet size={14} />
-                )}
-                {exporting ? "Menyiapkan..." : "Ekspor Excel"}
+                Ya, Hapus
               </button>
             </div>
           </div>
