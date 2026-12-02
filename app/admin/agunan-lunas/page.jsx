@@ -21,8 +21,16 @@ import {
   Download,
   MessageCircle,
   ClipboardList,
+  Table2,
 } from "lucide-react";
 import * as XLSX from "xlsx";
+
+const BLANK_MKS_VALUE = "__BLANK_MKS__";
+
+const STATUS_PINJAMAN_OPTIONS = [
+  { value: "PAID_OFF", label: "Lunas" },
+  { value: "OUTSTANDING", label: "Belum Lunas" },
+];
 
 const EMPTY_FORM = {
   nama_debitur: "",
@@ -37,6 +45,7 @@ const EMPTY_FORM = {
   nomor_bast: "",
   jenis_pinjaman: "",
   limit_pinjaman: "",
+  status_pinjaman: "PAID_OFF",
   keterangan_warning: "",
   bundel_agunan: "",
   pihak_lain: [],
@@ -45,6 +54,66 @@ const EMPTY_FORM = {
 const INPUT =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100";
 const LABEL = "mb-1.5 block text-xs font-semibold text-slate-600";
+
+function normalizeStatusPinjaman(value) {
+  const normalized = String(value ?? "")
+    .trim()
+    .toUpperCase();
+  if (normalized === "OUTSTANDING") return "OUTSTANDING";
+  if (normalized === "PAID_OFF") return "PAID_OFF";
+  return "PAID_OFF";
+}
+
+function formatStatusPinjaman(value) {
+  return normalizeStatusPinjaman(value) === "OUTSTANDING"
+    ? "Belum Lunas"
+    : "Lunas";
+}
+
+function isBlankMks(value) {
+  return value === null || value === undefined || String(value).trim() === "";
+}
+
+function matchesMksFilter(item, mksFilter) {
+  if (!mksFilter) return false;
+  if (mksFilter === BLANK_MKS_VALUE) {
+    return isBlankMks(item?.nama_mks);
+  }
+  return String(item?.nama_mks || "").trim() === String(mksFilter).trim();
+}
+
+function getMksDisplayLabel(mksFilter) {
+  if (mksFilter === BLANK_MKS_VALUE) return "Tanpa MKS (Blank)";
+  return String(mksFilter || "").trim() || "Tanpa MKS (Blank)";
+}
+
+function compareNomorUrutDesc(a, b) {
+  const aNo = Number(a?.nomor_urut);
+  const bNo = Number(b?.nomor_urut);
+  const aValid = Number.isFinite(aNo);
+  const bValid = Number.isFinite(bNo);
+  if (aValid && bValid && aNo !== bNo) return bNo - aNo;
+  if (aValid !== bValid) return aValid ? -1 : 1;
+  return String(a?.nama_debitur || "").localeCompare(
+    String(b?.nama_debitur || ""),
+    "id",
+  );
+}
+
+function formatJaminanDanMoral(item) {
+  const jaminan = String(item?.jaminan_utama || "").trim();
+  const moral = String(item?.moral_obligasi || "").trim();
+  const parts = [];
+
+  if (jaminan) {
+    parts.push(`${jaminan} (utama)`);
+  }
+  if (moral) {
+    parts.push(`Mor: ${moral}`);
+  }
+
+  return parts.length ? parts.join(" / ") : "-";
+}
 
 function Field({ label, value, onChange, placeholder = "", type = "text" }) {
   return (
@@ -157,6 +226,7 @@ function FormModal({ item, unit, mksOptions, onClose, onSave, saving }) {
   const [form, setForm] = useState(() => ({
     ...EMPTY_FORM,
     ...(item || {}),
+    status_pinjaman: normalizeStatusPinjaman(item?.status_pinjaman),
     limit_pinjaman:
       item?.limit_pinjaman == null ? "" : String(item.limit_pinjaman),
     bundel_agunan:
@@ -182,6 +252,7 @@ function FormModal({ item, unit, mksOptions, onClose, onSave, saving }) {
     onSave({
       ...form,
       unit_excel: unit,
+      status_pinjaman: normalizeStatusPinjaman(form.status_pinjaman),
       limit_pinjaman: form.limit_pinjaman.trim(),
       bundel_agunan: form.bundel_agunan,
       pihak_lain: form.pihak_lain.filter((p) => p.nama.trim()),
@@ -199,6 +270,7 @@ function FormModal({ item, unit, mksOptions, onClose, onSave, saving }) {
             <p className="mt-1 text-xs text-slate-500">Unit: {unit}</p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
           >
@@ -217,6 +289,19 @@ function FormModal({ item, unit, mksOptions, onClose, onSave, saving }) {
                   value={form.nama_debitur}
                   onChange={(v) => change("nama_debitur", v)}
                 />
+                <SelectField
+                  label="Status Pinjaman"
+                  value={form.status_pinjaman}
+                  onChange={(v) =>
+                    change("status_pinjaman", normalizeStatusPinjaman(v))
+                  }
+                >
+                  {STATUS_PINJAMAN_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </SelectField>
                 <Field
                   label="Jaminan Utama"
                   value={form.jaminan_utama}
@@ -377,7 +462,9 @@ function FormModal({ item, unit, mksOptions, onClose, onSave, saving }) {
 
 function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
   const rows = [
+    ["Nomor Urut", item.nomor_urut],
     ["Unit", item.unit_excel],
+    ["Status Pinjaman", formatStatusPinjaman(item.status_pinjaman)],
     ...(item.jaminan_utama?.trim()
       ? [["Jaminan Utama", item.jaminan_utama]]
       : []),
@@ -395,7 +482,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
     ["Nomor BAST", item.nomor_bast],
   ];
   return (
-    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
       <div className="max-h-[94dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
         <div className="sticky top-0 flex items-start justify-between border-b border-slate-200 bg-white px-4 py-4 sm:px-5">
           <div>
@@ -410,6 +497,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
           >
@@ -491,6 +579,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
           {isAdmin && (
             <>
               <button
+                type="button"
                 onClick={() => onDelete(item)}
                 className="inline-flex items-center gap-2 rounded-xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600"
               >
@@ -498,6 +587,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
                 Hapus
               </button>
               <button
+                type="button"
                 onClick={onEdit}
                 className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white"
               >
@@ -507,6 +597,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
             </>
           )}
           <button
+            type="button"
             onClick={onClose}
             className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600"
           >
@@ -518,9 +609,312 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
   );
 }
 
+function TablePreviewModal({ unit, rows, onClose, onSelectItem }) {
+  return (
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <div className="flex max-h-[95dvh] w-full max-w-[96vw] flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
+          <div>
+            <p className="text-xs font-semibold text-slate-400">
+              PREVIEW TABEL AGUNAN LUNAS
+            </p>
+            <h2 className="mt-1 text-base font-bold text-slate-900 sm:text-lg">
+              Semua Data Agunan Lunas (PAID OFF) — {unit}
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Menampilkan {rows.length} data status Lunas / PAID OFF (urutan
+              nomor urut terbesar ke terkecil). Ketuk baris untuk melihat
+              detail.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+          >
+            <X size={19} />
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-5">
+          {rows.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 py-14 text-center text-sm text-slate-500">
+              Tidak ada data berstatus PAID OFF untuk ditampilkan pada tabel
+              preview.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="min-w-full border-collapse text-left text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-100 text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                  <tr>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5 text-center">
+                      No. Urut
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5">
+                      Nama Debitur
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5 text-center">
+                      Status Pinjaman
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5">
+                      No. Rekening
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5">
+                      Jaminan Utama
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5">
+                      Moral Obligasi
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5">
+                      Nama MKS
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5 text-center">
+                      Bundel
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5">
+                      No. PK
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5 text-center">
+                      Jenis
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5 text-right">
+                      Limit
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2.5">
+                      No. BAST
+                    </th>
+                    <th className="border-b border-slate-200 px-3 py-2.5">
+                      Keterangan / Warning
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white text-slate-800">
+                  {rows.map((item) => (
+                    <tr
+                      key={item.id}
+                      onClick={() => onSelectItem(item)}
+                      className="cursor-pointer transition hover:bg-slate-50"
+                    >
+                      <td className="border-r border-slate-200 px-3 py-2.5 text-center font-bold tabular-nums">
+                        {formatValue(item.nomor_urut)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5 font-semibold text-slate-900">
+                        {formatValue(item.nama_debitur)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5 text-center font-semibold">
+                        {formatStatusPinjaman(item.status_pinjaman)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5 tabular-nums">
+                        {formatValue(item.nomor_rekening_pinjaman)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5">
+                        {formatValue(item.jaminan_utama)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5">
+                        {formatValue(item.moral_obligasi)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5">
+                        {formatValue(item.nama_mks)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5 text-center tabular-nums">
+                        {formatValue(item.bundel_agunan)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5">
+                        {formatValue(item.nomor_pk)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5 text-center font-semibold">
+                        {formatValue(item.jenis_pinjaman)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5 text-right tabular-nums">
+                        {formatLimit(item.limit_pinjaman)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5">
+                        {formatValue(item.nomor_bast)}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {formatValue(item.keterangan_warning)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700"
+          >
+            Tutup
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BundelExportModal({
+  unit,
+  options,
+  data,
+  onClose,
+  onExportExcel,
+  onPrintPdf,
+}) {
+  const [selectedBundel, setSelectedBundel] = useState(options[0] || "");
+  const rowsForSelected = useMemo(() => {
+    if (!selectedBundel) return [];
+    return [...data]
+      .filter(
+        (item) =>
+          String(item.bundel_agunan ?? "").trim() === String(selectedBundel),
+      )
+      .sort(compareNomorUrutDesc);
+  }, [data, selectedBundel]);
+
+  return (
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <div className="flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Unduh Data per Bundel dalam Tabel
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Pilih nomor bundel untuk mengunduh PDF (Save as PDF) atau tabel
+              Excel (.xlsx).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+          <div className="max-w-sm">
+            <label className={LABEL}>Bundel Agunan</label>
+            <select
+              className={INPUT}
+              value={selectedBundel}
+              onChange={(e) => setSelectedBundel(e.target.value)}
+            >
+              <option value="">Pilih Bundel</option>
+              {options.map((b) => {
+                const bCount = data.filter(
+                  (item) =>
+                    String(item.bundel_agunan ?? "").trim() === String(b),
+                ).length;
+                return (
+                  <option key={b} value={b}>
+                    Bundel {b} ({bCount} data)
+                  </option>
+                );
+              })}
+            </select>
+            <p className="mt-2 text-xs text-slate-500">
+              {selectedBundel
+                ? `${rowsForSelected.length} data pada Bundel ${selectedBundel} di unit ${unit}.`
+                : `Unit ${unit}`}
+            </p>
+          </div>
+
+          {selectedBundel && rowsForSelected.length > 0 && (
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="min-w-full border-collapse text-left text-xs">
+                <thead className="bg-slate-100 text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                  <tr>
+                    <th className="border-b border-r border-slate-200 px-3 py-2 text-center">
+                      No
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2">
+                      Nama
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2">
+                      No. Rekening Pinjaman
+                    </th>
+                    <th className="border-b border-r border-slate-200 px-3 py-2">
+                      Jaminan Utama / Moral
+                    </th>
+                    <th className="border-b border-slate-200 px-3 py-2">
+                      Nama MKS
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white text-slate-800">
+                  {rowsForSelected.map((item, idx) => (
+                    <tr key={item.id}>
+                      <td className="border-r border-slate-200 px-3 py-2 text-center tabular-nums">
+                        {idx + 1}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2 font-semibold text-slate-900">
+                        {formatValue(item.nama_debitur)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2 tabular-nums">
+                        {formatValue(item.nomor_rekening_pinjaman)}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2">
+                        {formatJaminanDanMoral(item)}
+                      </td>
+                      <td className="px-3 py-2">
+                        {formatValue(item.nama_mks)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={!selectedBundel || rowsForSelected.length === 0}
+            onClick={() => onExportExcel(selectedBundel)}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 disabled:opacity-40"
+          >
+            <Download size={16} />
+            Unduh Excel
+          </button>
+          <button
+            type="button"
+            disabled={!selectedBundel || rowsForSelected.length === 0}
+            onClick={() => onPrintPdf(selectedBundel)}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"
+          >
+            <Download size={16} />
+            Unduh PDF
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ShareModal({ unit, options, data, onClose, onShare }) {
   const [mks, setMks] = useState("");
-  const count = data.filter((item) => item.nama_mks === mks).length;
+  const blankCount = useMemo(
+    () => data.filter((item) => isBlankMks(item?.nama_mks)).length,
+    [data],
+  );
+  const count = useMemo(
+    () => data.filter((item) => matchesMksFilter(item, mks)).length,
+    [data, mks],
+  );
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
       <div className="w-full max-w-lg rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
@@ -530,22 +924,29 @@ function ShareModal({ unit, options, data, onClose, onShare }) {
               Kirim Daftar Agunan via WhatsApp
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Pilih MKS. Gambar hanya berisi nama debitur, jaminan utama, dan
-              moral obligasi.
+              Pilih MKS atau data blank (tanpa MKS). Gambar hanya berisi nama
+              debitur, jaminan utama, dan moral obligasi.
             </p>
           </div>
-          <button onClick={onClose} className="rounded-lg p-2 text-slate-500">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-2 text-slate-500"
+          >
             <X size={18} />
           </button>
         </div>
         <div className="mt-4">
-          <label className={LABEL}>Nama MKS</label>
+          <label className={LABEL}>Nama MKS / Blank</label>
           <select
             className={INPUT}
             value={mks}
             onChange={(e) => setMks(e.target.value)}
           >
-            <option value="">Pilih MKS</option>
+            <option value="">Pilih MKS atau Blank</option>
+            <option value={BLANK_MKS_VALUE}>
+              Tanpa MKS / Blank ({blankCount} data)
+            </option>
             {options.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -553,17 +954,21 @@ function ShareModal({ unit, options, data, onClose, onShare }) {
             ))}
           </select>
           <p className="mt-2 text-xs text-slate-500">
-            {mks ? `${count} data akan dimasukkan ke gambar.` : `Unit ${unit}`}
+            {mks
+              ? `${count} data (${getMksDisplayLabel(mks)}) akan dimasukkan ke gambar.`
+              : `Unit ${unit}`}
           </p>
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <button
+            type="button"
             onClick={onClose}
             className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600"
           >
             Batal
           </button>
           <button
+            type="button"
             disabled={!mks || count === 0}
             onClick={() => onShare(mks)}
             className="inline-flex items-center gap-2 rounded-xl bg-green-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"
@@ -603,7 +1008,11 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
               PDF.
             </p>
           </div>
-          <button onClick={onClose} className="rounded-lg p-2 text-slate-500">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-2 text-slate-500"
+          >
             <X size={18} />
           </button>
         </div>
@@ -661,12 +1070,14 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
         </div>
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button
+            type="button"
             onClick={onClose}
             className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600"
           >
             Batal
           </button>
           <button
+            type="button"
             onClick={() => onPrint({ pemeriksa, jabatan, petugasId, tanggal })}
             disabled={!staffOptions.length || !tanggal}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"
@@ -697,6 +1108,8 @@ export default function AgunanLunasPage() {
   const [showForm, setShowForm] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showOpname, setShowOpname] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [showBundelExport, setShowBundelExport] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importErrors, setImportErrors] = useState([]);
   const [importMessage, setImportMessage] = useState("");
@@ -713,7 +1126,10 @@ export default function AgunanLunasPage() {
       const result = await response.json();
       if (!response.ok || !result.success)
         throw new Error(result.message || "Data gagal dimuat.");
-      setData(result.data || []);
+      const paidOffOnly = (result.data || []).filter(
+        (item) => normalizeStatusPinjaman(item?.status_pinjaman) === "PAID_OFF",
+      );
+      setData(paidOffOnly);
       setRole(result.role || null);
       setMksOptions(
         Array.isArray(result.mks_options) ? result.mks_options : [],
@@ -734,6 +1150,11 @@ export default function AgunanLunasPage() {
     loadData();
   }, [loadData]);
 
+  const sortedAllData = useMemo(
+    () => [...data].sort(compareNomorUrutDesc),
+    [data],
+  );
+
   const filteredData = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase("id");
     const matched = keyword
@@ -743,18 +1164,7 @@ export default function AgunanLunasPage() {
             .includes(keyword),
         )
       : data;
-    return [...matched].sort((a, b) => {
-      const aNo = Number(a.nomor_urut);
-      const bNo = Number(b.nomor_urut);
-      const aValid = Number.isFinite(aNo);
-      const bValid = Number.isFinite(bNo);
-      if (aValid && bValid && aNo !== bNo) return aNo - bNo;
-      if (aValid !== bValid) return aValid ? -1 : 1;
-      return String(a.nama_debitur || "").localeCompare(
-        String(b.nama_debitur || ""),
-        "id",
-      );
-    });
+    return [...matched].sort(compareNomorUrutDesc);
   }, [data, search]);
 
   function submitNameSearch(event) {
@@ -779,11 +1189,27 @@ export default function AgunanLunasPage() {
       [
         ...new Set([
           ...mksOptions.map((m) => m.nama),
-          ...data.map((d) => d.nama_mks).filter(Boolean),
+          ...data.map((d) => d.nama_mks).filter((v) => !isBlankMks(v)),
         ]),
       ].sort((a, b) => a.localeCompare(b, "id")),
     [mksOptions, data],
   );
+
+  const bundelOptions = useMemo(() => {
+    const fromData = data
+      .map((item) => item.bundel_agunan)
+      .filter(
+        (val) => val !== null && val !== undefined && String(val).trim() !== "",
+      )
+      .map((val) => String(val).trim());
+    const defaults = Array.from({ length: 10 }, (_, i) => String(i + 1));
+    return [...new Set([...defaults, ...fromData])].sort((a, b) => {
+      const na = Number(a);
+      const nb = Number(b);
+      if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+      return a.localeCompare(b, "id");
+    });
+  }, [data]);
 
   async function saveData(form) {
     setSaving(true);
@@ -864,22 +1290,12 @@ export default function AgunanLunasPage() {
   }
   function exportExcel() {
     if (!data.length) return alert("Tidak ada data untuk diunduh.");
-    const sortedData = [...data].sort((a, b) => {
-      const aNo = Number(a.nomor_urut);
-      const bNo = Number(b.nomor_urut);
-      if (Number.isFinite(aNo) && Number.isFinite(bNo) && aNo !== bNo)
-        return aNo - bNo;
-      if (Number.isFinite(aNo) !== Number.isFinite(bNo))
-        return Number.isFinite(aNo) ? -1 : 1;
-      return String(a.nama_debitur || "").localeCompare(
-        String(b.nama_debitur || ""),
-        "id",
-      );
-    });
+    const sortedData = [...data].sort(compareNomorUrutDesc);
     const mainRows = sortedData.map((item) => ({
       "Nomor Urut": item.nomor_urut,
       Unit: item.unit_excel,
       "Nama Debitur": item.nama_debitur,
+      "Status Pinjaman": formatStatusPinjaman(item.status_pinjaman),
       "Jaminan Utama": item.jaminan_utama,
       "Moral Obligasi": item.moral_obligasi,
       "Nama MKS": item.nama_mks,
@@ -937,22 +1353,157 @@ export default function AgunanLunasPage() {
     );
   }
 
-  async function createMksImage(mksName) {
+  function exportByBundel(bundelValue) {
+    const target = String(bundelValue ?? "").trim();
+    if (!target) return alert("Pilih bundel terlebih dahulu.");
+
+    const rowsForBundel = [...data]
+      .filter((item) => String(item.bundel_agunan ?? "").trim() === target)
+      .sort(compareNomorUrutDesc);
+
+    if (!rowsForBundel.length) {
+      return alert(`Tidak ada data untuk Bundel ${target}.`);
+    }
+
+    const tableRows = rowsForBundel.map((item, idx) => ({
+      No: idx + 1,
+      Nama: item.nama_debitur,
+      "Status Pinjaman": formatStatusPinjaman(item.status_pinjaman),
+      "No. Rekening Pinjaman": item.nomor_rekening_pinjaman,
+      "Jaminan Utama / Moral": formatJaminanDanMoral(item),
+      "Nama MKS": item.nama_mks,
+      "Nomor Urut": item.nomor_urut,
+      Bundel: item.bundel_agunan,
+    }));
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(tableRows),
+      `Bundel ${target}`,
+    );
+    XLSX.writeFile(
+      workbook,
+      `Agunan-Lunas-${unitCode}-Bundel-${target}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+    );
+    setShowBundelExport(false);
+  }
+
+  function printBundelPdf(bundelValue) {
+    const target = String(bundelValue ?? "").trim();
+    if (!target) return alert("Pilih bundel terlebih dahulu.");
+
+    const rowsForBundel = [...data]
+      .filter((item) => String(item.bundel_agunan ?? "").trim() === target)
+      .sort(compareNomorUrutDesc);
+
+    if (!rowsForBundel.length) {
+      return alert(`Tidak ada data untuk Bundel ${target}.`);
+    }
+
+    const escapeHtml = (value) =>
+      String(value ?? "-").replace(
+        /[&<>"']/g,
+        (char) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;",
+          })[char],
+      );
+
+    const isJkk2 = ["JKK2", "11081B"].includes(unitCode);
+    const unitLabel = isJkk2
+      ? "KCP JAMBI KUAMANG KUNING UNIT 2"
+      : "KCP JAMBI KUAMANG KUNING UNIT 1";
+    const tanggalCetak = new Intl.DateTimeFormat("id-ID", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    }).format(new Date());
+
+    const tableRowsHtml = rowsForBundel
+      .map(
+        (item, index) => `<tr>
+        <td class="col-no">${index + 1}</td>
+        <td class="col-nama">${escapeHtml(item.nama_debitur)}</td>
+        <td class="col-rek">${escapeHtml(item.nomor_rekening_pinjaman)}</td>
+        <td class="col-dok">${escapeHtml(formatJaminanDanMoral(item))}</td>
+        <td class="col-mks">${escapeHtml(item.nama_mks)}</td>
+      </tr>`,
+      )
+      .join("");
+
+    const html = `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Agunan Lunas Bundel ${escapeHtml(target)} - ${escapeHtml(unitCode)}</title>
+<style>
+  @page { size: A4 portrait; margin: 14mm 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 9pt; margin: 0; }
+  .header { margin-bottom: 14px; border-bottom: 1.5px solid #222; padding-bottom: 8px; }
+  .header h1 { font-size: 13pt; margin: 0 0 3px; font-weight: 700; }
+  .meta { font-size: 9.5pt; color: #333; line-height: 1.4; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.5pt; margin-top: 10px; }
+  th, td { border: 1px solid #333; padding: 5px 6px; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #f1f5f9; font-weight: 700; text-align: center; }
+  .col-no { width: 6%; text-align: center; }
+  .col-nama { width: 22%; }
+  .col-rek { width: 18%; text-align: center; font-variant-numeric: tabular-nums; }
+  .col-dok { width: 38%; }
+  .col-mks { width: 16%; }
+  .footer-info { margin-top: 10px; font-size: 8.5pt; color: #444; }
+  @media print { thead { display: table-header-group; } tr { page-break-inside: avoid; } }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>DAFTAR AGUNAN LUNAS — BUNDEL ${escapeHtml(target)}</h1>
+    <div class="meta">
+      <div><strong>Unit:</strong> ${escapeHtml(unitLabel)} (${escapeHtml(unitCode)})</div>
+      <div><strong>Tanggal Cetak:</strong> ${escapeHtml(tanggalCetak)}</div>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th class="col-no">NO</th>
+        <th class="col-nama">NAMA</th>
+        <th class="col-rek">NO. REKENING PINJAMAN</th>
+        <th class="col-dok">JAMINAN UTAMA / MORAL OBLIGASI</th>
+        <th class="col-mks">NAMA MKS</th>
+      </tr>
+    </thead>
+    <tbody>${tableRowsHtml}</tbody>
+  </table>
+
+  <div class="footer-info">Total data Bundel ${escapeHtml(target)}: ${rowsForBundel.length}</div>
+  <script>window.onload = () => setTimeout(() => { window.focus(); window.print(); }, 400);</script>
+</body>
+</html>`;
+
+    const printWindow = window.open("", "_blank", "width=1000,height=800");
+    if (!printWindow) {
+      return alert("Izinkan pop-up browser untuk mengunduh/mencetak PDF.");
+    }
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+  }
+
+  async function createMksImage(mksFilter) {
     const rows = data
-      .filter((item) => item.nama_mks === mksName)
-      .sort((a, b) => {
-        const aNo = Number(a.nomor_urut);
-        const bNo = Number(b.nomor_urut);
-        const aValid = Number.isFinite(aNo);
-        const bValid = Number.isFinite(bNo);
-        if (aValid && bValid && aNo !== bNo) return aNo - bNo;
-        if (aValid !== bValid) return aValid ? -1 : 1;
-        return String(a.nama_debitur || "").localeCompare(
-          String(b.nama_debitur || ""),
-          "id",
-        );
-      });
-    if (!rows.length) throw new Error("Tidak ada data untuk MKS yang dipilih.");
+      .filter((item) => matchesMksFilter(item, mksFilter))
+      .sort(compareNomorUrutDesc);
+    if (!rows.length) {
+      throw new Error("Tidak ada data untuk MKS / pilihan yang dipilih.");
+    }
+    const mksLabel = getMksDisplayLabel(mksFilter);
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     const width = 1400,
@@ -1004,7 +1555,7 @@ export default function AgunanLunasPage() {
     ctx.fillText("DAFTAR AGUNAN LUNAS", margin, 82);
     ctx.fillStyle = "#475569";
     ctx.font = "26px Arial";
-    ctx.fillText(`${unitCode}  •  MKS: ${mksName}`, margin, 132);
+    ctx.fillText(`${unitCode}  •  MKS: ${mksLabel}`, margin, 132);
     ctx.font = "22px Arial";
     ctx.fillText(
       `Tanggal: ${new Date().toLocaleDateString("id-ID")}`,
@@ -1055,15 +1606,20 @@ export default function AgunanLunasPage() {
     );
   }
 
-  async function shareByMks(mksName) {
+  async function shareByMks(mksFilter) {
     try {
-      const blob = await createMksImage(mksName);
+      const blob = await createMksImage(mksFilter);
+      const mksLabel = getMksDisplayLabel(mksFilter);
+      const fileSlug =
+        mksFilter === BLANK_MKS_VALUE
+          ? "Tanpa-MKS"
+          : mksLabel.replace(/[^a-z0-9]+/gi, "-");
       const file = new File(
         [blob],
-        `Agunan-Lunas-${unitCode}-${mksName.replace(/[^a-z0-9]+/gi, "-")}.png`,
+        `Agunan-Lunas-${unitCode}-${fileSlug}.png`,
         { type: "image/png" },
       );
-      const caption = `Daftar Agunan Lunas ${unitCode} - MKS ${mksName}`;
+      const caption = `Daftar Agunan Lunas ${unitCode} - ${mksLabel}`;
       if (navigator.canShare?.({ files: [file] }) && navigator.share) {
         await navigator.share({ files: [file], title: caption, text: caption });
       } else {
@@ -1128,16 +1684,7 @@ export default function AgunanLunasPage() {
       .format(dateObject)
       .toUpperCase();
 
-    const sortedRows = [...data].sort((a, b) => {
-      const aNo = Number(a.nomor_urut);
-      const bNo = Number(b.nomor_urut);
-      if (Number.isFinite(aNo) && Number.isFinite(bNo) && aNo !== bNo)
-        return aNo - bNo;
-      return String(a.nama_debitur || "").localeCompare(
-        String(b.nama_debitur || ""),
-        "id",
-      );
-    });
+    const sortedRows = [...data].sort(compareNomorUrutDesc);
 
     const rows = sortedRows
       .map((item, index) => {
@@ -1258,11 +1805,19 @@ export default function AgunanLunasPage() {
             <div>
               <h1 className="text-lg font-bold text-slate-900">Agunan Lunas</h1>
               <p className="text-xs text-slate-500">
-                {activeUnit?.name || unitCode}
+                {activeUnit?.name || unitCode} • Hanya Status PAID OFF (Lunas)
               </p>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPreview(true)}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 sm:flex-none sm:text-sm"
+            >
+              <Table2 size={15} />
+              Preview Tabel
+            </button>
             <a
               href="/admin/agunan-lunas/history"
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 sm:flex-none sm:text-sm"
@@ -1271,6 +1826,7 @@ export default function AgunanLunasPage() {
               History Penyerahan
             </a>
             <button
+              type="button"
               onClick={loadData}
               disabled={loading}
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 sm:text-sm"
@@ -1289,6 +1845,7 @@ export default function AgunanLunasPage() {
               <p className="font-semibold">Data belum dapat dimuat</p>
               <p>{error}</p>
               <button
+                type="button"
                 onClick={loadData}
                 className="mt-1 font-semibold underline"
               >
@@ -1299,7 +1856,7 @@ export default function AgunanLunasPage() {
         )}
         <section className="grid grid-cols-3 gap-2 sm:gap-3">
           {[
-            ["Total Debitur", summary.total],
+            ["Total Debitur (Lunas)", summary.total],
             ["KUR", summary.kur],
             ["KUM", summary.kum],
           ].map(([label, value]) => (
@@ -1343,6 +1900,7 @@ export default function AgunanLunasPage() {
                   />
                 </label>
                 <button
+                  type="button"
                   onClick={() => {
                     setModalItem(null);
                     setShowForm(true);
@@ -1353,6 +1911,7 @@ export default function AgunanLunasPage() {
                   Tambah Manual
                 </button>
                 <button
+                  type="button"
                   onClick={exportExcel}
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm"
                 >
@@ -1360,6 +1919,15 @@ export default function AgunanLunasPage() {
                   Unduh Excel Lengkap
                 </button>
                 <button
+                  type="button"
+                  onClick={() => setShowBundelExport(true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm"
+                >
+                  <Download size={15} />
+                  Unduh per Bundel
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowShare(true)}
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-green-200 px-3 py-3 text-xs font-semibold text-green-700 sm:px-4 sm:text-sm"
                 >
@@ -1367,11 +1935,20 @@ export default function AgunanLunasPage() {
                   Kirim WA per MKS
                 </button>
                 <button
+                  type="button"
                   onClick={() => setShowOpname(true)}
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm"
                 >
                   <ClipboardList size={15} />
                   Proses Opname
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPreview(true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm"
+                >
+                  <Table2 size={15} />
+                  Preview Tabel
                 </button>
               </div>
             </div>
@@ -1395,10 +1972,11 @@ export default function AgunanLunasPage() {
           <div className="flex flex-col gap-3 border-b border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                Daftar Agunan Lunas
+                Daftar Agunan Lunas (PAID OFF)
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Ketuk data untuk melihat detail lengkap.
+                Hanya menampilkan data berstatus PAID OFF. Ketuk data untuk
+                melihat detail lengkap.
               </p>
             </div>
             <form
@@ -1445,12 +2023,14 @@ export default function AgunanLunasPage() {
             <div className="px-5 py-16 text-center">
               <FileSpreadsheet size={30} className="mx-auto text-slate-300" />
               <p className="mt-3 text-sm font-semibold text-slate-700">
-                {search ? "Nama debitur tidak ditemukan" : "Tidak ada data"}
+                {search
+                  ? "Nama debitur tidak ditemukan"
+                  : "Tidak ada data PAID OFF"}
               </p>
               <p className="mt-1 text-xs text-slate-400">
                 {search
                   ? "Coba periksa ejaan nama atau gunakan kata kunci lain."
-                  : "Belum ada data Agunan Lunas untuk unit ini."}
+                  : "Belum ada data Agunan Lunas berstatus PAID OFF untuk unit ini."}
               </p>
             </div>
           ) : (
@@ -1462,6 +2042,9 @@ export default function AgunanLunasPage() {
                   );
                   const hasMoralObligasi = Boolean(
                     String(item.moral_obligasi || "").trim(),
+                  );
+                  const statusLabel = formatStatusPinjaman(
+                    item.status_pinjaman,
                   );
                   return (
                     <button
@@ -1512,6 +2095,9 @@ export default function AgunanLunasPage() {
                         </div>
                       )}
                       <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                          Status: {statusLabel}
+                        </span>
                         <span className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
                           MKS: {formatValue(item.nama_mks)}
                         </span>
@@ -1534,10 +2120,28 @@ export default function AgunanLunasPage() {
             </>
           )}
           <div className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
-            Menampilkan {filteredData.length} dari {data.length} data
+            Menampilkan {filteredData.length} dari {data.length} data (PAID OFF)
           </div>
         </section>
       </main>
+      {showPreview && (
+        <TablePreviewModal
+          unit={activeUnit?.name || unitCode}
+          rows={sortedAllData}
+          onClose={() => setShowPreview(false)}
+          onSelectItem={(item) => setSelected(item)}
+        />
+      )}
+      {showBundelExport && (
+        <BundelExportModal
+          unit={activeUnit?.name || unitCode}
+          options={bundelOptions}
+          data={data}
+          onClose={() => setShowBundelExport(false)}
+          onExportExcel={exportByBundel}
+          onPrintPdf={printBundelPdf}
+        />
+      )}
       {selected && (
         <DetailModal
           item={selected}

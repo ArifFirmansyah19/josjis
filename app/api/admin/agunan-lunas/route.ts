@@ -16,18 +16,23 @@ const UNIT_MAP: Record<string, string> = {
   "JAMBI KUAMANG KUNING 2": "JKK2",
 };
 
+const VALID_STATUS_PINJAMAN = ["PAID_OFF", "OUTSTANDING"] as const;
+type StatusPinjaman = (typeof VALID_STATUS_PINJAMAN)[number];
+
 const MAIN_FIELDS = [
   "nama_debitur",
   "jaminan_utama",
   "moral_obligasi",
   "nama_mks",
   "nomor_pk",
+  "nomor_rekening_pinjaman",
   "nik_debitur",
   "nama_pasangan",
   "nik_pasangan",
   "nomor_bast",
   "jenis_pinjaman",
   "limit_pinjaman",
+  "status_pinjaman",
   "keterangan_warning",
   "bundel_agunan",
 ] as const;
@@ -42,6 +47,17 @@ function fail(message: string, status = 400) {
 
 function cleanText(value: unknown) {
   return value === null || value === undefined ? "" : String(value).trim();
+}
+
+function normalizeStatusPinjaman(value: unknown): StatusPinjaman {
+  const cleaned = cleanText(value).toUpperCase();
+  if (!cleaned) return "PAID_OFF";
+  if (cleaned === "PAID_OFF" || cleaned === "OUTSTANDING") {
+    return cleaned;
+  }
+  throw new Error(
+    "Status pinjaman tidak valid. Hanya menerima PAID_OFF atau OUTSTANDING.",
+  );
 }
 
 function normalizeLimit(value: unknown) {
@@ -96,6 +112,8 @@ function makePayload(body: any) {
     throw new Error("Jenis pinjaman harus KUR atau KUM.");
   }
 
+  const statusPinjaman = normalizeStatusPinjaman(body?.status_pinjaman);
+
   const limit = normalizeLimit(body?.limit_pinjaman);
 
   if (Number.isNaN(limit)) {
@@ -121,12 +139,14 @@ function makePayload(body: any) {
     moral_obligasi: cleanText(body?.moral_obligasi) || null,
     nama_mks: cleanText(body?.nama_mks) || null,
     nomor_pk: cleanText(body?.nomor_pk) || null,
+    nomor_rekening_pinjaman: cleanText(body?.nomor_rekening_pinjaman) || null,
     nik_debitur: cleanText(body?.nik_debitur) || null,
     nama_pasangan: cleanText(body?.nama_pasangan) || null,
     nik_pasangan: cleanText(body?.nik_pasangan) || null,
     nomor_bast: cleanText(body?.nomor_bast) || null,
     jenis_pinjaman: jenis || null,
     limit_pinjaman: limit,
+    status_pinjaman: statusPinjaman,
     keterangan_warning: cleanText(body?.keterangan_warning) || null,
     bundel_agunan: bundel,
   };
@@ -168,6 +188,31 @@ async function getChildren(table: string, id: string) {
   return data || [];
 }
 
+async function reindexUnitNomorUrut(unitId: string) {
+  const { data: rows, error } = await supabaseAdmin
+    .from("agunan_lunas_data")
+    .select("id,nomor_urut,created_at")
+    .eq("unit_id", unitId)
+    .order("nomor_urut", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
+
+  if (error) throw new Error(error.message);
+
+  const list = rows || [];
+  for (let i = 0; i < list.length; i++) {
+    const nextUrut = i + 1;
+    if (Number(list[i].nomor_urut) !== nextUrut) {
+      const { error: updateError } = await supabaseAdmin
+        .from("agunan_lunas_data")
+        .update({ nomor_urut: nextUrut })
+        .eq("id", list[i].id);
+
+      if (updateError) throw new Error(updateError.message);
+    }
+  }
+}
+
 export async function GET(request: NextRequest) {
   const auth = await requireSerahTerimaAuth();
 
@@ -184,8 +229,8 @@ export async function GET(request: NextRequest) {
     .select(
       `
       id,nomor_urut,unit_id,unit_excel,nama_debitur,jaminan_utama,moral_obligasi,nama_mks,
-      nomor_pk,nik_debitur,nama_pasangan,nik_pasangan,nomor_bast,sumber_input,
-      jenis_pinjaman,limit_pinjaman,keterangan_warning,bundel_agunan,created_at,updated_at
+      nomor_pk,nomor_rekening_pinjaman,nik_debitur,nama_pasangan,nik_pasangan,nomor_bast,sumber_input,
+      jenis_pinjaman,limit_pinjaman,status_pinjaman,keterangan_warning,bundel_agunan,created_at,updated_at
     `,
     )
     .order("nomor_urut", { ascending: false });
@@ -381,6 +426,8 @@ export async function GET(request: NextRequest) {
 
   const result = rows.map((row: any) => ({
     ...row,
+    status_pinjaman:
+      row.status_pinjaman === "OUTSTANDING" ? "OUTSTANDING" : "PAID_OFF",
     pihak_lain: parties.filter((person) => person.agunan_lunas_id === row.id),
     pengambil_agunan: pickupPeople.filter(
       (person) => person.agunan_lunas_id === row.id,
@@ -429,6 +476,10 @@ export async function POST(request: NextRequest) {
       return fail("Unit tidak ditemukan di database.", 404);
     }
 
+    if (!canAccessSerahTerimaUnit(auth, unit.id)) {
+      return fail("Anda tidak memiliki akses ke unit ini.", 403);
+    }
+
     const { data: inserted, error } = await supabaseAdmin
       .from("agunan_lunas_data")
       .insert({
@@ -457,6 +508,8 @@ export async function POST(request: NextRequest) {
       inserted.id,
       people,
     );
+
+    await reindexUnitNomorUrut(unit.id);
 
     return ok({ message: "Data berhasil ditambahkan.", id: inserted.id }, 201);
   } catch (error: any) {
@@ -563,6 +616,8 @@ export async function DELETE(request: NextRequest) {
     .eq("id", id);
 
   if (error) return fail(error.message, 500);
+
+  await reindexUnitNomorUrut(existing.unit_id);
 
   return ok({ message: "Data berhasil dihapus." });
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { randomUUID } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { reindexUnitNomorUrut } from "@/lib/agunan-lunas-urut";
 import {
   canAccessSerahTerimaUnit,
   requireSerahTerimaAuth,
@@ -9,6 +10,7 @@ import {
 
 export const runtime = "nodejs";
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
 const UNIT_MAP: Record<string, string> = {
   JKK1: "JKK1",
   "11081A": "JKK1",
@@ -17,14 +19,61 @@ const UNIT_MAP: Record<string, string> = {
   "11081B": "JKK2",
   "JAMBI KUAMANG KUNING 2": "JKK2",
 };
+
+type StatusPinjaman = "PAID_OFF" | "OUTSTANDING";
+
 function fail(message: string, status = 400) {
   return NextResponse.json({ success: false, message }, { status });
 }
+
 function normalize(value: unknown) {
   return String(value ?? "")
     .trim()
     .toUpperCase()
     .replace(/\s+/g, " ");
+}
+
+function parseStatusPinjaman(value: unknown): {
+  status: StatusPinjaman | null;
+  error?: string;
+} {
+  const raw = normalize(value);
+  if (!raw) {
+    return { status: "PAID_OFF" };
+  }
+  if (
+    raw === "PAID_OFF" ||
+    raw === "LUNAS" ||
+    raw === "PAID OFF" ||
+    raw === "PAID-OFF"
+  ) {
+    return { status: "PAID_OFF" };
+  }
+  if (
+    raw === "OUTSTANDING" ||
+    raw === "BELUM LUNAS" ||
+    raw === "BELUM_LUNAS" ||
+    raw === "BELUM-LUNAS"
+  ) {
+    return { status: "OUTSTANDING" };
+  }
+  return {
+    status: null,
+    error: `Status pinjaman tidak valid (${value}): hanya menerima PAID_OFF atau OUTSTANDING (atau Lunas / Belum Lunas).`,
+  };
+}
+
+function findStatusColumnIndex(headerRow: unknown[]): number {
+  if (!Array.isArray(headerRow)) return -1;
+  return headerRow.findIndex((cell) => {
+    const key = normalize(cell).replace(/[^A-Z0-9]+/g, "_");
+    return (
+      key === "STATUS_PINJAMAN" ||
+      key === "STATUS" ||
+      key === "STATUS_AGUNAN" ||
+      key === "STATUS_KREDIT"
+    );
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -47,7 +96,8 @@ export async function POST(request: NextRequest) {
     const firstSheet = workbook.SheetNames[0];
     if (!firstSheet) return fail("Workbook tidak memiliki sheet.");
     const sheet = workbook.Sheets[firstSheet];
-    // header:1 mempertahankan posisi baris fisik; baris kedua adalah header.
+
+    // header:1 mempertahankan posisi baris fisik; baris kedua (index 1) adalah header.
     const rows = XLSX.utils.sheet_to_json<any[]>(sheet, {
       header: 1,
       raw: false,
@@ -59,6 +109,7 @@ export async function POST(request: NextRequest) {
         "Data Excel harus memiliki header pada baris 2 dan data mulai baris 3.",
       );
 
+    const statusColIndex = findStatusColumnIndex(rows[1] || []);
     const errors: Array<{ baris: number; pesan: string }> = [];
     const valid: any[] = [];
     const unitCache = new Map<string, string>();
@@ -70,7 +121,12 @@ export async function POST(request: NextRequest) {
       const nama = String(row[2] ?? "").trim(); // Kolom C
       const jaminan = String(row[3] ?? "").trim(); // Kolom D
       const moral = String(row[4] ?? "").trim(); // Kolom E
-      if (!unitValue && !nama && !jaminan && !moral) continue;
+      const rawStatus = statusColIndex >= 0 ? row[statusColIndex] : undefined;
+
+      if (!unitValue && !nama && !jaminan && !moral && !normalize(rawStatus)) {
+        continue;
+      }
+
       const code = UNIT_MAP[unitValue];
       if (!code) {
         errors.push({
@@ -83,6 +139,17 @@ export async function POST(request: NextRequest) {
         errors.push({
           baris: index + 1,
           pesan: "Nama Debitur pada kolom C wajib diisi.",
+        });
+        continue;
+      }
+
+      const parsedStatus = parseStatusPinjaman(rawStatus);
+      if (!parsedStatus.status) {
+        errors.push({
+          baris: index + 1,
+          pesan:
+            parsedStatus.error ||
+            "Status pinjaman tidak valid. Hanya menerima PAID_OFF atau OUTSTANDING.",
         });
         continue;
       }
@@ -125,6 +192,7 @@ export async function POST(request: NextRequest) {
         nama_debitur: nama,
         jaminan_utama: jaminan || null,
         moral_obligasi: moral || null,
+        status_pinjaman: parsedStatus.status,
         sumber_input: "EXCEL",
         import_batch_id: batchId,
         created_by: auth.userId,
@@ -144,10 +212,17 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+
     const { error } = await supabaseAdmin
       .from("agunan_lunas_data")
       .insert(valid);
     if (error) return fail(error.message, 500);
+
+    const affectedUnitIds = [...new Set(valid.map((item) => item.unit_id))];
+    for (const uId of affectedUnitIds) {
+      await reindexUnitNomorUrut(uId);
+    }
+
     return NextResponse.json({
       success: true,
       message: `${valid.length} data berhasil diimpor${errors.length ? `; ${errors.length} baris dilewati` : ""}.`,

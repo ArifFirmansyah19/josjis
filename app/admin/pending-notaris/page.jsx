@@ -342,7 +342,7 @@ const getUnitFromMBU = (value) => {
  * setelahnya diawali jenis dokumen/agunan yang dikenal.
  * Koma dalam nama pemilik tetap dipertahankan.
  */
-const parseAgunanColumnP = (value, statusExcel = "") => {
+const parseAgunanColumnP = (value, statusExcel = "", colorInfo = null) => {
   const text = clean(value);
   if (!text) return [];
 
@@ -359,7 +359,39 @@ const parseAgunanColumnP = (value, statusExcel = "") => {
     .map((v) => v.trim())
     .filter(Boolean);
 
-  return parts.map((part) => {
+  const isMulti = parts.length > 1;
+  const redSegments = Array.isArray(colorInfo?.redSegments)
+    ? colorInfo.redSegments
+    : [];
+  const isWholeCellRed = Boolean(colorInfo?.isWholeCellRed);
+
+  return parts.map((rawPart) => {
+    let part = rawPart;
+    let itemStatus = allDone ? "SELESAI" : "PENDING";
+
+    // Khusus agunan > 1: teks merah/selesai -> SELESAI, hitam/pending -> PENDING
+    if (isMulti) {
+      const markerMatch = part.match(
+        /[\[\(]\s*(SELESAI|PENDING|MERAH|HITAM)\s*[\]\)]\s*$/i,
+      );
+
+      if (markerMatch) {
+        const marker = markerMatch[1].toUpperCase();
+        itemStatus =
+          marker === "SELESAI" || marker === "MERAH" ? "SELESAI" : "PENDING";
+        part = part.replace(markerMatch[0], "").trim();
+      } else {
+        const partLower = clean(part).toLowerCase();
+        const matchesRedSegment = redSegments.some((seg) => {
+          const s = clean(seg).toLowerCase();
+          return s && (partLower.includes(s) || s.includes(partLower));
+        });
+
+        itemStatus =
+          isWholeCellRed || matchesRedSegment ? "SELESAI" : "PENDING";
+      }
+    }
+
     const typeMatch = part.match(
       /\b(SHM\s*NIB|SHM|SHGB|HGB|AJB|SKT|BPKB|SERTIFIKAT)\b/i,
     );
@@ -373,10 +405,11 @@ const parseAgunanColumnP = (value, statusExcel = "") => {
       nomor_agunan: part,
       lokasi_agunan: "",
       nama_pemilik: "",
-      status_pengikatan: allDone ? "SELESAI" : "PENDING",
+      status_pengikatan: itemStatus,
     };
   });
 };
+
 const serializeAgunanColumnP = (agunan = []) =>
   agunan
     .map((a) => {
@@ -538,6 +571,13 @@ export default function PendingNotarisPage() {
       ).length,
       selesai: records.filter((r) => r.status_pending_pengikatan === "SELESAI")
         .length,
+      agunanDua: records.filter((r) => (r.agunan || []).length === 2).length,
+      belumMigrasiUlang: records.filter(
+        (r) => String(r.migrasi_ulang || "").toLowerCase() === "belum",
+      ).length,
+      sudahMigrasiUlang: records.filter(
+        (r) => String(r.migrasi_ulang || "").toLowerCase() === "sudah",
+      ).length,
     }),
     [records],
   );
@@ -546,7 +586,15 @@ export default function PendingNotarisPage() {
     const q = search.trim().toLowerCase();
 
     return records.filter((r) => {
-      if (
+      const migrasiVal = String(r.migrasi_ulang || "").toLowerCase();
+
+      if (filterStatus === "AGUNAN_2") {
+        if ((r.agunan || []).length !== 2) return false;
+      } else if (filterStatus === "BELUM_MIGRASI_ULANG") {
+        if (migrasiVal !== "belum") return false;
+      } else if (filterStatus === "SUDAH_MIGRASI_ULANG") {
+        if (migrasiVal !== "sudah") return false;
+      } else if (
         filterStatus !== "SEMUA" &&
         r.status_pending_pengikatan !== filterStatus
       ) {
@@ -572,6 +620,7 @@ export default function PendingNotarisPage() {
         r.norek,
         r.nomor_covernote,
         r.notaris?.nama_notaris,
+        r.migrasi_ulang,
         agunanText,
       ].some((v) =>
         String(v || "")
@@ -581,8 +630,27 @@ export default function PendingNotarisPage() {
     });
   }, [records, search, filterStatus]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const visible = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const displayedRows = useMemo(() => {
+    const getOrderValue = (row) => {
+      const val = Number(row.urutan_tampil ?? row.excel_row_order ?? 0);
+      return Number.isFinite(val) ? val : 0;
+    };
+
+    return [...filtered].sort((a, b) => {
+      const orderDiff = getOrderValue(b) - getOrderValue(a);
+      if (orderDiff !== 0) return orderDiff;
+
+      const timeDiff =
+        new Date(b.created_at || 0).getTime() -
+        new Date(a.created_at || 0).getTime();
+      if (timeDiff !== 0) return timeDiff;
+
+      return String(b.id || "").localeCompare(String(a.id || ""));
+    });
+  }, [filtered]);
+
+  const totalPages = Math.max(1, Math.ceil(displayedRows.length / PAGE_SIZE));
+  const visible = displayedRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const openCreate = () => {
     setForm(EMPTY_FORM(unit));
@@ -682,6 +750,12 @@ export default function PendingNotarisPage() {
       form.nominal_pengikatan,
     );
 
+    // Hitung urutan_tampil terbesar dari semua data yang sudah ada (khusus data baru)
+    const maxUrutan = allRecords.reduce((max, item) => {
+      const orderVal = Number(item.urutan_tampil ?? item.excel_row_order ?? 0);
+      return Math.max(max, Number.isFinite(orderVal) ? orderVal : 0);
+    }, 0);
+
     const payload = {
       unit_id: unit.id,
       kode_unit: unit.kode,
@@ -732,6 +806,9 @@ export default function PendingNotarisPage() {
         form.posisi_agunan === "Di Cabang" && status === "SELESAI"
           ? form.migrasi_ulang || null
           : null,
+
+      // Hanya isi urutan_tampil saat insert data baru agar urutan data lama tidak berubah
+      ...(!form.id ? { urutan_tampil: maxUrutan + 1 } : {}),
     };
 
     let parentId = form.id;
@@ -869,13 +946,39 @@ export default function PendingNotarisPage() {
         cellDates: true,
       });
 
-      const sheet =
-        workbook.Sheets["Notaris Update"] ||
-        workbook.Sheets[workbook.SheetNames[0]];
+      const targetSheetName =
+        workbook.SheetNames.find((name) => name === "Notaris Update") ||
+        workbook.SheetNames[0];
+
+      const sheet = workbook.Sheets[targetSheetName];
 
       if (!sheet) {
         notify("Sheet Excel tidak ditemukan.");
         return;
+      }
+
+      // Coba baca warna font per sel/rich-text menggunakan ExcelJS (khusus .xlsx)
+      let excelJsWorksheet = null;
+      const isXlsx = !String(file.name || "")
+        .toLowerCase()
+        .endsWith(".xls");
+
+      if (isXlsx && typeof ExcelJS !== "undefined") {
+        try {
+          const excelJsWb = new ExcelJS.Workbook();
+          await excelJsWb.xlsx.load(buffer.slice(0));
+          excelJsWorksheet =
+            excelJsWb.getWorksheet("Notaris Update") ||
+            excelJsWb.getWorksheet(targetSheetName) ||
+            excelJsWb.worksheets[0] ||
+            null;
+        } catch (styleErr) {
+          console.warn(
+            "Gagal membaca style warna ExcelJS, lanjut tanpa style:",
+            styleErr,
+          );
+          excelJsWorksheet = null;
+        }
       }
 
       // Pastikan master notaris tersedia agar pencocokan nama otomatis tidak gagal
@@ -917,13 +1020,14 @@ export default function PendingNotarisPage() {
       const skipped = [];
 
       dataRows.forEach((row, index) => {
+        const excelRowNumber = headerIndex + index + 2;
         const mbu = clean(row.D);
         const targetUnit = getUnitFromMBU(mbu);
 
         if (!targetUnit) {
           if (clean(row.H) || clean(row.I) || clean(row.J)) {
             skipped.push({
-              row: headerIndex + index + 2,
+              row: excelRowNumber,
               reason: `MBU tidak dikenali: ${mbu || "(kosong)"}`,
             });
           }
@@ -938,14 +1042,21 @@ export default function PendingNotarisPage() {
 
         if (!nama) {
           skipped.push({
-            row: headerIndex + index + 2,
+            row: excelRowNumber,
             reason: "Nama debitur kosong",
           });
           return;
         }
 
+        // Ambil informasi warna pada kolom P di baris Excel yang sama
+        let colorInfoP = null;
+        if (excelJsWorksheet && typeof inspectExcelCellColor === "function") {
+          const cellP = excelJsWorksheet.getCell(`P${excelRowNumber}`);
+          colorInfoP = inspectExcelCellColor(cellP?.value);
+        }
+
         const tanggalCovernote = parseExcelDate(row.N);
-        const parsedAgunan = parseAgunanColumnP(row.P, row.L);
+        const parsedAgunan = parseAgunanColumnP(row.P, row.L, colorInfoP);
         const statusRow = mainStatus(parsedAgunan);
 
         const synced = syncLimitAndPengikatan(row.V, row.Q);
@@ -981,7 +1092,7 @@ export default function PendingNotarisPage() {
 
         prepared.push({
           unit: targetUnit,
-          excelRow: headerIndex + index + 2,
+          excelRow: excelRowNumber,
 
           payload: {
             unit_id: targetUnit.id,
@@ -1050,7 +1161,9 @@ export default function PendingNotarisPage() {
     try {
       const { data: existing, error: existingError } = await supabase
         .from("pending_notaris")
-        .select("unit_id,cif,norek,nomor_covernote,tahun_covernote");
+        .select(
+          "unit_id,cif,norek,nomor_covernote,tahun_covernote,urutan_tampil",
+        );
 
       if (existingError) throw existingError;
 
@@ -1065,9 +1178,19 @@ export default function PendingNotarisPage() {
           : null;
       };
 
+      let maxUrutan = allRecords.reduce((max, item) => {
+        const val = Number(item.urutan_tampil ?? item.excel_row_order ?? 0);
+        return Math.max(max, Number.isFinite(val) ? val : 0);
+      }, 0);
+
       (existing || []).forEach((row) => {
         const key = makeDuplicateKey(row);
         if (key) duplicateKeys.add(key);
+
+        const existingUrutan = Number(row.urutan_tampil ?? 0);
+        if (Number.isFinite(existingUrutan) && existingUrutan > maxUrutan) {
+          maxUrutan = existingUrutan;
+        }
       });
 
       let inserted = 0;
@@ -1075,11 +1198,21 @@ export default function PendingNotarisPage() {
       let failed = 0;
       const errors = [];
 
-      // Balik urutan agar nomor baris besar di Excel menjadi urutan terbaru (#1)
-      const orderedForInsert = [...importPreview.rows].reverse();
+      // Urutkan dari baris teratas ke terbawah Excel agar nomor urutannya naik:
+      // baris terbawah Excel mendapat urutan_tampil terbesar -> tampil di paling atas (#1)
+      const sortedForInsert = [...importPreview.rows].sort(
+        (a, b) => Number(a.excelRow || 0) - Number(b.excelRow || 0),
+      );
 
-      for (const item of orderedForInsert) {
-        const p = item.payload;
+      let nextUrutan = maxUrutan;
+
+      for (const item of sortedForInsert) {
+        nextUrutan += 1;
+
+        const p = {
+          ...item.payload,
+          urutan_tampil: nextUrutan,
+        };
 
         const duplicateKey = makeDuplicateKey(p);
 
@@ -1192,12 +1325,46 @@ export default function PendingNotarisPage() {
         "",
       ];
 
-      const dataRows = records.map((row) => {
+      // Balik urutan kembali ke kecil -> besar (kronologis / atas ke bawah Excel)
+      const exportSortedRecords = [...records].sort((a, b) => {
+        const orderA = Number(a.urutan_tampil ?? a.excel_row_order ?? 0);
+        const orderB = Number(b.urutan_tampil ?? b.excel_row_order ?? 0);
+
+        if (orderA !== orderB) {
+          return orderA - orderB;
+        }
+
+        return (
+          new Date(a.created_at || 0).getTime() -
+            new Date(b.created_at || 0).getTime() ||
+          String(a.id || "").localeCompare(String(b.id || ""))
+        );
+      });
+
+      const dataRows = exportSortedRecords.map((row) => {
         const notarisName = row.notaris?.nama_notaris || "";
         const synced = syncLimitAndPengikatan(
           row.limit_kredit,
           row.nominal_pengikatan,
         );
+
+        const agunanText = (row.agunan || [])
+          .map((a) => {
+            const fullText = clean(a.nomor_agunan);
+            if (fullText) {
+              const extraParts = [
+                clean(a.lokasi_agunan),
+                clean(a.nama_pemilik) ? `a.n. ${clean(a.nama_pemilik)}` : "",
+              ].filter(Boolean);
+
+              return extraParts.length
+                ? `${fullText} (${extraParts.join(" · ")})`
+                : fullText;
+            }
+            return serializeAgunanColumnP([a]);
+          })
+          .filter(Boolean)
+          .join(", ");
 
         return [
           "",
@@ -1215,7 +1382,7 @@ export default function PendingNotarisPage() {
           row.nomor_covernote || "",
           row.tanggal_covernote || "",
           notarisName,
-          serializeAgunanColumnP(row.agunan || []),
+          agunanText,
           synced.nominal_pengikatan === ""
             ? ""
             : Number(synced.nominal_pengikatan),
@@ -1283,7 +1450,9 @@ export default function PendingNotarisPage() {
         `Update_Pending_Notaris_${unit.kode}_${today}.xlsx`,
       );
 
-      notify(`Export ${records.length} data ${unit.kode} berhasil.`);
+      notify(
+        `Export ${exportSortedRecords.length} data ${unit.kode} berhasil.`,
+      );
     } catch (err) {
       notify(`Gagal export Excel: ${err.message}`);
     }
@@ -1431,16 +1600,27 @@ export default function PendingNotarisPage() {
             </span>
           </div>
         </div>
-
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
           {[
             ["SEMUA", "Semua", summary.semua],
             ["PENDING", "Pending", summary.pending],
             ["SELESAI_SEBAGIAN", "Selesai Sebagian", summary.sebagian],
             ["SELESAI", "Selesai", summary.selesai],
+            ["AGUNAN_2", "Agunan 2", summary.agunanDua],
+            [
+              "BELUM_MIGRASI_ULANG",
+              "Belum Migrasi Ulang",
+              summary.belumMigrasiUlang,
+            ],
+            [
+              "SUDAH_MIGRASI_ULANG",
+              "Sudah Migrasi Ulang",
+              summary.sudahMigrasiUlang,
+            ],
           ].map(([key, label, count]) => (
             <button
               key={key}
+              type="button"
               onClick={() => setFilterStatus(key)}
               className={`rounded-xl border p-3 text-left ${
                 filterStatus === key
