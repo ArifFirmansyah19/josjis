@@ -99,6 +99,10 @@ const normalizeNotarisName = (value) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    .replace(
+      /\b(s\.?\s*h\.?|m\.?\s*kn\.?|m\.?\s*h\.?|notaris|ppat|dr\.?|drs\.?|ir\.?|hj\.?|h\.?)\b/gi,
+      " ",
+    )
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .split(/\s+/)
@@ -342,58 +346,37 @@ const parseAgunanColumnP = (value, statusExcel = "") => {
   const text = clean(value);
   if (!text) return [];
 
+  const normalizedStatus = clean(statusExcel).toLowerCase();
+  const allDone =
+    normalizedStatus.includes("selesai") &&
+    !normalizedStatus.includes("sebagian");
+
   const boundary =
-    /,\s*(?=(?:(?:APHT|SKMHT|HT|ROYA)\s*\/\s*)?(?:SHM(?:\s*NIB)?|SHGB|HGB|AJB|SKT|BPKB|SERTIFIKAT)\b)/gi;
+    /,\s*(?=(?:(?:APHT|APHB|SKMHT|HT|ROYA|HAK\s+TANGGUNGAN|HIBAH|TURUN\s+WARIS)\s*(?:\/\s*|\s+))?(?:SHM(?:\s*NIB)?|SHGB|HGB|AJB|SKT|BPKB|SERTIFIKAT)\b)/gi;
 
   const parts = text
     .split(boundary)
     .map((v) => v.trim())
     .filter(Boolean);
 
-  const normalizedStatus = clean(statusExcel).toLowerCase();
-  const allDone =
-    normalizedStatus.includes("selesai") &&
-    !normalizedStatus.includes("sebagian");
-
   return parts.map((part) => {
     const typeMatch = part.match(
       /\b(SHM\s*NIB|SHM|SHGB|HGB|AJB|SKT|BPKB|SERTIFIKAT)\b/i,
     );
 
-    const jenis = typeMatch
-      ? typeMatch[1].toUpperCase().replace(/\s+/g, " ")
-      : "";
-
-    let nomor = "";
-    if (typeMatch) {
-      const afterType = part.slice(typeMatch.index + typeMatch[0].length);
-      const numberMatch = afterType.match(
-        /^\s*(?:N[O0]\.?\s*)?([A-Z0-9./-]+)/i,
-      );
-      if (numberMatch) nomor = numberMatch[1].replace(/[.,;]+$/, "");
-    }
-
-    const desaMatch = part.match(
-      /(?:\/\s*Desa|Desa|Kel(?:urahan)?\.?)\s*([^,]+?)(?=\s+(?:an|a\.n\.|atas nama)\s+|$)/i,
-    );
-
-    const ownerMatch = part.match(/(?:\ban\b|\ba\.n\.|\batas nama\b)\s*(.+)$/i);
-
-    const lokasi = desaMatch ? clean(desaMatch[1]) : "";
-    const pemilik = ownerMatch ? clean(ownerMatch[1]) : "";
-
     return {
       id: null,
       pk_agunan_id: null,
-      jenis_agunan: jenis,
-      nomor_agunan: nomor,
-      lokasi_agunan: lokasi,
-      nama_pemilik: pemilik,
+      jenis_agunan: typeMatch
+        ? typeMatch[1].toUpperCase().replace(/\s+/g, " ")
+        : "",
+      nomor_agunan: part,
+      lokasi_agunan: "",
+      nama_pemilik: "",
       status_pengikatan: allDone ? "SELESAI" : "PENDING",
     };
   });
 };
-
 const serializeAgunanColumnP = (agunan = []) =>
   agunan
     .map((a) => {
@@ -447,7 +430,21 @@ const getExcelHeaders = () => [
 
 export default function PendingNotarisPage() {
   const [unit, setUnit] = useState(UNITS[0]);
-  const [records, setRecords] = useState([]);
+  const [allRecords, setAllRecords] = useState([]);
+  const records = useMemo(
+    () => allRecords.filter((r) => r.unit_id === unit.id),
+    [allRecords, unit.id],
+  );
+
+  const unitTotals = useMemo(() => {
+    const jkk1 = allRecords.filter((r) => r.kode_unit === "JKK1").length;
+    const jkk2 = allRecords.filter((r) => r.kode_unit === "JKK2").length;
+    return {
+      jkk1,
+      jkk2,
+      gabungan: jkk1 + jkk2,
+    };
+  }, [allRecords]);
   const [notaris, setNotaris] = useState([]);
   const [pkOptions, setPkOptions] = useState([]);
   const [search, setSearch] = useState("");
@@ -479,7 +476,6 @@ export default function PendingNotarisPage() {
       supabase
         .from("pending_notaris")
         .select("*, pending_notaris_agunan(*)")
-        .eq("unit_id", unit.id)
         .order("urutan_tampil", { ascending: false }),
       supabase
         .from("notaris")
@@ -499,12 +495,11 @@ export default function PendingNotarisPage() {
     if (dataRes.error) {
       setError(`Gagal memuat Pending Notaris: ${dataRes.error.message}`);
     } else {
-      setRecords(
+      const notarisList = notarisRes.data || [];
+      setAllRecords(
         (dataRes.data || []).map((row) => ({
           ...row,
-          notaris:
-            (notarisRes.data || []).find((n) => n.id === row.notaris_id) ||
-            null,
+          notaris: notarisList.find((n) => n.id === row.notaris_id) || null,
           agunan: row.pending_notaris_agunan || [],
         })),
       );
@@ -883,6 +878,19 @@ export default function PendingNotarisPage() {
         return;
       }
 
+      // Pastikan master notaris tersedia agar pencocokan nama otomatis tidak gagal
+      let masterNotaris = notaris;
+      if (!masterNotaris.length) {
+        const { data: freshNotaris, error: freshNotarisError } = await supabase
+          .from("notaris")
+          .select("id,nama_notaris,jabatan,jenis_rekanan");
+
+        if (!freshNotarisError && freshNotaris?.length) {
+          masterNotaris = freshNotaris;
+          setNotaris(freshNotaris);
+        }
+      }
+
       const rows = XLSX.utils.sheet_to_json(sheet, {
         header: "A",
         defval: "",
@@ -948,12 +956,28 @@ export default function PendingNotarisPage() {
             ? null
             : Number(synced.nominal_pengikatan);
 
+        // Pencocokan nama notaris otomatis (mengabaikan kapitalisasi & gelar)
         const notarisName = clean(row.O);
-        const matchedNotaris = notaris.find(
-          (n) =>
-            normalizeNotarisName(n.nama_notaris) ===
-            normalizeNotarisName(notarisName),
-        );
+        const targetNotarisNorm = normalizeNotarisName(notarisName);
+        const matchedNotaris = targetNotarisNorm
+          ? masterNotaris.find((n) => {
+              const dbNorm = normalizeNotarisName(n.nama_notaris);
+              return (
+                dbNorm === targetNotarisNorm ||
+                dbNorm.includes(targetNotarisNorm) ||
+                targetNotarisNorm.includes(dbNorm)
+              );
+            })
+          : null;
+
+        // Amankan migrasi_ulang agar sesuai check constraint ("Sudah" / "Belum" / null)
+        const rawMigrasiUlang = clean(row.AB);
+        const validMigrasiUlang = ["sudah", "belum"].includes(
+          rawMigrasiUlang.toLowerCase(),
+        )
+          ? rawMigrasiUlang.charAt(0).toUpperCase() +
+            rawMigrasiUlang.slice(1).toLowerCase()
+          : null;
 
         prepared.push({
           unit: targetUnit,
@@ -991,12 +1015,11 @@ export default function PendingNotarisPage() {
               ? clean(row.W).toUpperCase()
               : null,
 
-            // Kolom yang tidak ada di template Excel tetap kosong (null)
             nomor_rak: clean(row.X) || null,
             nomor_folder: clean(row.Y) || null,
             nomor_notasi: clean(row.Z) || null,
             posisi_agunan: clean(row.AA) || null,
-            migrasi_ulang: clean(row.AB) || null,
+            migrasi_ulang: validMigrasiUlang,
           },
 
           agunan: parsedAgunan,
@@ -1027,7 +1050,7 @@ export default function PendingNotarisPage() {
     try {
       const { data: existing, error: existingError } = await supabase
         .from("pending_notaris")
-        .select("unit_id,cif,norek");
+        .select("unit_id,cif,norek,nomor_covernote,tahun_covernote");
 
       if (existingError) throw existingError;
 
@@ -1035,7 +1058,11 @@ export default function PendingNotarisPage() {
       const makeDuplicateKey = (row) => {
         const cif = normalize(row.cif);
         const norek = normalize(row.norek);
-        return cif && norek ? `${row.unit_id}|${cif}|${norek}` : null;
+        const cn = normalize(row.nomor_covernote);
+        const thn = normalize(row.tahun_covernote);
+        return cif && norek
+          ? `${row.unit_id}|${cif}|${norek}|${cn}|${thn}`
+          : null;
       };
 
       (existing || []).forEach((row) => {
@@ -1349,43 +1376,60 @@ export default function PendingNotarisPage() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-5 px-4 pt-6 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {UNITS.map((u) => {
-            const active = unit.kode === u.kode;
-            const total = records.filter((r) => r.kode_unit === u.kode).length;
+        <div className="space-y-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {UNITS.map((u) => {
+              const active = unit.kode === u.kode;
+              const total =
+                u.kode === "JKK1" ? unitTotals.jkk1 : unitTotals.jkk2;
 
-            return (
-              <button
-                key={u.kode}
-                onClick={() => setUnit(u)}
-                className={`flex items-center justify-between rounded-xl border p-4 text-left transition ${
-                  active
-                    ? "border-blue-700 bg-blue-700 text-white shadow-sm"
-                    : "border-slate-200 bg-white hover:border-blue-300"
-                }`}
-              >
-                <span>
-                  <span
-                    className={`block text-xs ${
-                      active ? "text-blue-100" : "text-slate-500"
-                    }`}
-                  >
-                    {u.kode}
-                  </span>
-                  <strong className="mt-1 block text-base">{u.nama}</strong>
-                </span>
-                <span
-                  className={`rounded-full px-3 py-1 text-sm font-bold ${
+              return (
+                <button
+                  key={u.kode}
+                  type="button"
+                  onClick={() => setUnit(u)}
+                  className={`flex items-center justify-between rounded-xl border p-4 text-left transition ${
                     active
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-700"
+                      ? "border-blue-700 bg-blue-700 text-white shadow-sm"
+                      : "border-slate-200 bg-white hover:border-blue-300"
                   }`}
                 >
-                  {total} Data
-                </span>
-              </button>
-            );
-          })}
+                  <span>
+                    <span
+                      className={`block text-xs ${
+                        active ? "text-blue-100" : "text-slate-500"
+                      }`}
+                    >
+                      {u.kode}
+                    </span>
+                    <strong className="mt-1 block text-base">{u.nama}</strong>
+                  </span>
+                  <span
+                    className={`rounded-full px-3 py-1 text-sm font-bold ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    {total} Data
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600">
+            <span>
+              Total Data Gabungan (<strong>JKK1 + JKK2</strong>):{" "}
+              <strong className="text-sm text-slate-900">
+                {unitTotals.gabungan} Data
+              </strong>
+            </span>
+            <span>
+              JKK1: <strong>{unitTotals.jkk1}</strong> · JKK2:{" "}
+              <strong>{unitTotals.jkk2}</strong>
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1585,15 +1629,16 @@ export default function PendingNotarisPage() {
                                 className="mb-1 rounded-lg bg-slate-50 p-2 text-xs"
                               >
                                 <div className="flex flex-wrap items-center gap-1">
-                                  <strong>
-                                    {a.jenis_agunan || "-"}{" "}
-                                    {a.nomor_agunan || ""}
+                                  <strong className="break-words text-slate-900">
+                                    {a.nomor_agunan || "-"}
                                   </strong>
                                   <StatusPill value={a.status_pengikatan} />
                                 </div>
-                                <div className="text-slate-500">
-                                  {a.lokasi_agunan || "-"}
-                                </div>
+                                {a.lokasi_agunan && (
+                                  <div className="mt-0.5 break-words text-slate-500">
+                                    {a.lokasi_agunan}
+                                  </div>
+                                )}
                               </div>
                             ))}
                           </td>
@@ -2004,32 +2049,13 @@ export default function PendingNotarisPage() {
                           </select>
                         </Field>
 
-                        <Field label="Nomor Agunan">
+                        <Field label="Uraian / Nomor Agunan">
                           <input
                             value={a.nomor_agunan || ""}
                             onChange={(e) =>
                               updateAgunan(i, "nomor_agunan", e.target.value)
                             }
-                            className={inputClass}
-                          />
-                        </Field>
-
-                        <Field label="Nama Pemilik">
-                          <input
-                            value={a.nama_pemilik || ""}
-                            onChange={(e) =>
-                              updateAgunan(i, "nama_pemilik", e.target.value)
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-
-                        <Field label="Lokasi Agunan">
-                          <input
-                            value={a.lokasi_agunan || ""}
-                            onChange={(e) =>
-                              updateAgunan(i, "lokasi_agunan", e.target.value)
-                            }
+                            placeholder="Contoh: SHM 764 / Desa Tirta Mulya a.n. SUTRISNO B"
                             className={inputClass}
                           />
                         </Field>
@@ -2049,6 +2075,28 @@ export default function PendingNotarisPage() {
                             <option value="PENDING">Pending</option>
                             <option value="SELESAI">Selesai</option>
                           </select>
+                        </Field>
+
+                        <Field label="Nama Pemilik (Opsional)">
+                          <input
+                            value={a.nama_pemilik || ""}
+                            onChange={(e) =>
+                              updateAgunan(i, "nama_pemilik", e.target.value)
+                            }
+                            placeholder="Kosongkan jika sudah ada di uraian"
+                            className={inputClass}
+                          />
+                        </Field>
+
+                        <Field label="Lokasi Agunan (Opsional)">
+                          <input
+                            value={a.lokasi_agunan || ""}
+                            onChange={(e) =>
+                              updateAgunan(i, "lokasi_agunan", e.target.value)
+                            }
+                            placeholder="Kosongkan jika sudah ada di uraian"
+                            className={inputClass}
+                          />
                         </Field>
                       </div>
                     </div>
@@ -2371,7 +2419,6 @@ export default function PendingNotarisPage() {
                       </p>
                     </div>
                   </div>
-
                   <div>
                     <h3 className="mb-2 font-bold">Daftar Agunan</h3>
                     {(detail.agunan || []).map((a, idx) => (
@@ -2379,16 +2426,22 @@ export default function PendingNotarisPage() {
                         key={a.id || idx}
                         className="mb-2 rounded-lg border border-slate-200 p-3"
                       >
-                        <div className="flex flex-wrap justify-between gap-2">
-                          <strong>
-                            {a.jenis_agunan || "-"} {a.nomor_agunan || ""}
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <strong className="break-words text-sm text-slate-900">
+                            {a.nomor_agunan || "-"}
                           </strong>
                           <StatusPill value={a.status_pengikatan} />
                         </div>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {a.lokasi_agunan || "-"} · a.n.{" "}
-                          {a.nama_pemilik || "-"}
-                        </p>
+                        {(a.lokasi_agunan || a.nama_pemilik) && (
+                          <p className="mt-1 break-words text-xs text-slate-500">
+                            {[
+                              a.lokasi_agunan,
+                              a.nama_pemilik ? `a.n. ${a.nama_pemilik}` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
