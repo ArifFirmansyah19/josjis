@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import {
   Archive,
@@ -22,6 +24,8 @@ import {
   MessageCircle,
   ClipboardList,
   Table2,
+  CheckCircle2,
+  FileDown,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 
@@ -114,6 +118,930 @@ function formatJaminanDanMoral(item) {
 
   return parts.length ? parts.join(" / ") : "-";
 }
+
+/* ============================================================
+ * KONSTANTA & HELPER DATA (akses langsung ke Supabase, tanpa API route)
+ * ============================================================ */
+// Halaman BAST Pelunasan Agunan (ubah jika alamat halamannya berbeda)
+const BAST_PAGE_PATH = "/admin/bast-agunan-lunas";
+const PAGE_SIZE = 24;
+const IMPORT_CHUNK = 200;
+const MAX_IMPORT_ROWS = 2000;
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+const UNIT_CODES = ["JKK1", "JKK2"];
+const UNIT_LABEL = { JKK1: "JKK 1", JKK2: "JKK 2" };
+
+const ROW_SELECT =
+  "id, nomor_urut, unit_id, unit_excel, nama_debitur, jaminan_utama, moral_obligasi, nama_mks, nomor_pk, nomor_rekening_pinjaman, nik_debitur, nama_pasangan, nik_pasangan, nomor_bast, jenis_pinjaman, limit_pinjaman, status_pinjaman, keterangan_warning, bundel_agunan, sumber_input, created_at, updated_at, pihak_lain:agunan_lunas_pihak_lain(nama, nik, created_at), pengambil_agunan:agunan_lunas_pengambil(nama, nik, created_at)";
+
+function sortChildren(list) {
+  return [...(list || [])]
+    .sort((a, b) =>
+      String(a.created_at || "").localeCompare(String(b.created_at || "")),
+    )
+    .map((p) => ({ nama: p.nama || "", nik: p.nik || "" }));
+}
+
+function normalizeRow(row) {
+  return {
+    ...row,
+    pihak_lain: sortChildren(row.pihak_lain),
+    pengambil_agunan: sortChildren(row.pengambil_agunan),
+  };
+}
+
+/** Ubah error Supabase/jaringan jadi pesan yang mudah dipahami. */
+function friendlyError(err, fallback) {
+  const code = err?.code;
+  const message = String(err?.message || "");
+  if (code === "23505") return "Data yang sama sudah ada di database.";
+  if (code === "23503")
+    return "Data tidak bisa dihapus karena sudah dipakai pada dokumen BAST / penyerahan agunan.";
+  if (code === "42501" || /row-level security|permission denied/i.test(message))
+    return "Anda tidak punya izin untuk aksi ini. Hanya Admin yang boleh mengubah data.";
+  if (/failed to fetch|networkerror|load failed/i.test(message))
+    return "Koneksi terputus. Periksa internet Anda lalu coba lagi.";
+  return message || fallback;
+}
+
+/** Ambil semua baris (Supabase membatasi 1000 baris per request). */
+async function fetchAllPages(buildQuery, size = 1000) {
+  const all = [];
+  for (let from = 0; ; from += size) {
+    const { data, error } = await buildQuery().range(from, from + size - 1);
+    if (error) throw error;
+    all.push(...(data || []));
+    if (!data || data.length < size) break;
+  }
+  return all;
+}
+
+function cleanText(value) {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
+
+function parseBundel(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return { value: null };
+  const number = Number(text);
+  if (!Number.isInteger(number) || number < 1 || number > 10)
+    return { error: "Bundel harus berupa angka 1 sampai 10." };
+  return { value: number };
+}
+
+function parseLimit(value) {
+  const text = String(value ?? "")
+    .trim()
+    .replace(/\s/g, "");
+  if (!text) return { value: null };
+  const number = Number(text.replace(",", "."));
+  if (!Number.isFinite(number) || number < 0)
+    return { error: "Limit pinjaman harus berupa angka (dalam juta)." };
+  return { value: number };
+}
+
+function parseJenis(value) {
+  const text = String(value ?? "")
+    .trim()
+    .toUpperCase();
+  if (!text) return { value: null };
+  if (text !== "KUR" && text !== "KUM")
+    return { error: "Jenis pinjaman harus KUR atau KUM." };
+  return { value: text };
+}
+
+/** Bentuk payload tabel agunan_lunas_data dari form / baris Excel. */
+function buildPayload(form, { unitCode, unitId }) {
+  const nama = String(form.nama_debitur ?? "").trim();
+  if (!nama) return { error: "Nama debitur wajib diisi." };
+  if (!unitId) return { error: "Unit belum terdaftar di database." };
+  const bundel = parseBundel(form.bundel_agunan);
+  if (bundel.error) return { error: bundel.error };
+  const limit = parseLimit(form.limit_pinjaman);
+  if (limit.error) return { error: limit.error };
+  const jenis = parseJenis(form.jenis_pinjaman);
+  if (jenis.error) return { error: jenis.error };
+  return {
+    payload: {
+      unit_id: unitId,
+      unit_excel: unitCode,
+      nama_debitur: nama,
+      jaminan_utama: cleanText(form.jaminan_utama),
+      moral_obligasi: cleanText(form.moral_obligasi),
+      nama_mks: cleanText(form.nama_mks),
+      nomor_pk: cleanText(form.nomor_pk),
+      nomor_rekening_pinjaman: cleanText(form.nomor_rekening_pinjaman),
+      nik_debitur: cleanText(form.nik_debitur),
+      nama_pasangan: cleanText(form.nama_pasangan),
+      nik_pasangan: cleanText(form.nik_pasangan),
+      nomor_bast: cleanText(form.nomor_bast),
+      jenis_pinjaman: jenis.value,
+      limit_pinjaman: limit.value,
+      status_pinjaman: normalizeStatusPinjaman(form.status_pinjaman),
+      keterangan_warning: cleanText(form.keterangan_warning),
+      bundel_agunan: bundel.value,
+    },
+  };
+}
+
+function childRows(people, parentId) {
+  const base = Date.now();
+  return (people || []).map((person, index) => ({
+    agunan_lunas_id: parentId,
+    nama: String(person.nama).trim(),
+    nik: cleanText(person.nik),
+    created_at: new Date(base + index).toISOString(),
+  }));
+}
+
+/**
+ * Tambah banyak baris sekaligus (1 request untuk data utama).
+ * nomor_urut dibuat otomatis oleh database (identity), jadi tidak dikirim dari sini.
+ * Jika tabel anak gagal, baris yang baru dibuat dibatalkan agar tidak ada data setengah jadi.
+ */
+async function insertAgunanRows(entries, { userId, batchId, source }) {
+  const dataRows = entries.map((entry) => ({
+    ...entry.payload,
+    sumber_input: source,
+    import_batch_id: batchId || null,
+    created_by: userId,
+    updated_by: userId,
+  }));
+  const { data, error } = await supabase
+    .from("agunan_lunas_data")
+    .insert(dataRows)
+    .select("id, nama_debitur");
+  if (error) throw error;
+  const created = data || [];
+  const rollback = () =>
+    supabase
+      .from("agunan_lunas_data")
+      .delete()
+      .in(
+        "id",
+        created.map((row) => row.id),
+      );
+  // Hasil insert berurutan sama dengan input; pastikan sebelum menempelkan data anak.
+  const aligned =
+    created.length === entries.length &&
+    created.every(
+      (row, index) => row.nama_debitur === entries[index].payload.nama_debitur,
+    );
+  if (!aligned) {
+    await rollback();
+    throw new Error(
+      "Urutan hasil simpan tidak cocok. Impor dibatalkan, silakan coba lagi.",
+    );
+  }
+  const pihak = [];
+  const pengambil = [];
+  entries.forEach((entry, index) => {
+    const id = created[index].id;
+    pihak.push(...childRows(entry.pihak_lain, id));
+    pengambil.push(...childRows(entry.pengambil_agunan, id));
+  });
+  try {
+    if (pihak.length) {
+      const res = await supabase.from("agunan_lunas_pihak_lain").insert(pihak);
+      if (res.error) throw res.error;
+    }
+    if (pengambil.length) {
+      const res = await supabase
+        .from("agunan_lunas_pengambil")
+        .insert(pengambil);
+      if (res.error) throw res.error;
+    }
+  } catch (err) {
+    await rollback();
+    throw err;
+  }
+  return created.map((row) => row.id);
+}
+
+async function replaceChildren(table, parentId, next, previous) {
+  const signature = (list) =>
+    JSON.stringify((list || []).map((p) => [p.nama, p.nik || ""]));
+  if (signature(next) === signature(previous)) return;
+  const removed = await supabase
+    .from(table)
+    .delete()
+    .eq("agunan_lunas_id", parentId);
+  if (removed.error) throw removed.error;
+  if (!next.length) return;
+  const inserted = await supabase.from(table).insert(childRows(next, parentId));
+  if (inserted.error) {
+    if (previous?.length)
+      await supabase.from(table).insert(childRows(previous, parentId));
+    throw inserted.error;
+  }
+}
+
+async function updateAgunanRow(item, payload, pihak, pengambil, userId) {
+  const { data, error } = await supabase
+    .from("agunan_lunas_data")
+    .update({
+      ...payload,
+      updated_by: userId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", item.id)
+    .select("id");
+  if (error) throw error;
+  if (!data?.length)
+    throw new Error(
+      "Data tidak ditemukan atau Anda tidak punya izin untuk mengubahnya.",
+    );
+  await replaceChildren(
+    "agunan_lunas_pihak_lain",
+    item.id,
+    pihak,
+    item.pihak_lain,
+  );
+  await replaceChildren(
+    "agunan_lunas_pengambil",
+    item.id,
+    pengambil,
+    item.pengambil_agunan,
+  );
+}
+
+/* ============================================================
+ * EXCEL: kolom template, pembaca, dan penulis sheet yang rapi
+ * ============================================================ */
+const TEMPLATE_HEADERS = [
+  "Unit (JKK1/JKK2)",
+  "Nama Debitur *",
+  "Nomor Rekening Pinjaman",
+  "Status Pinjaman",
+  "Jaminan Utama",
+  "Moral Obligasi",
+  "Nama MKS",
+  "Bundel Agunan (1-10)",
+  "Nomor PK",
+  "NIK Debitur",
+  "Nama Pasangan",
+  "NIK Pasangan",
+  "Nomor BAST",
+  "Jenis Pinjaman (KUR/KUM)",
+  "Limit Pinjaman (Juta)",
+  "Keterangan / Warning",
+  "Pihak Lain (Nama|NIK; Nama|NIK)",
+  "Pengambil Agunan (Nama|NIK; Nama|NIK)",
+];
+
+const TEMPLATE_EXAMPLES = [
+  [
+    "JKK2",
+    "BUDI SANTOSO",
+    "1100012345678",
+    "Lunas",
+    "SHM No. 123 a.n. Budi Santoso, Desa Mekar Jaya",
+    "",
+    "ARIS SETIAWAN",
+    3,
+    "PK/2024/001",
+    "1571012345678901",
+    "SITI AMINAH",
+    "1571012345678902",
+    "",
+    "KUR",
+    150.6,
+    "",
+    "ANDI|1571012345678903; RINA",
+    "BUDI SANTOSO|1571012345678901; SITI AMINAH|1571012345678902",
+  ],
+  [
+    "JKK1",
+    "DEWI LESTARI",
+    "",
+    "Lunas",
+    "BPKB Honda Vario BH 1234 XX",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "KUM",
+    50,
+    "Agunan dititipkan di brankas",
+    "",
+    "",
+  ],
+];
+
+const TEMPLATE_GUIDE = [
+  ["PETUNJUK IMPOR EXCEL - AGUNAN LUNAS"],
+  [""],
+  [
+    '1. Isi data pada sheet "Data", mulai dari baris ke-2. Jangan mengubah, menghapus, atau menukar urutan judul kolom di baris 1.',
+  ],
+  ['2. Sheet "Contoh" hanya contoh pengisian. Sheet ini tidak ikut diimpor.'],
+  ["3. Kolom wajib: Nama Debitur. Kolom lain boleh kosong."],
+  [
+    "4. Unit: isi JKK1 atau JKK2. Jika dikosongkan, dipakai unit yang sedang aktif di halaman.",
+  ],
+  [
+    "5. Status Pinjaman: Lunas (atau PAID_OFF) / Belum Lunas (atau OUTSTANDING). Kosong dianggap Lunas. Halaman ini hanya menampilkan data Lunas.",
+  ],
+  ["6. Bundel Agunan: angka 1 sampai 10."],
+  ["7. Jenis Pinjaman: KUR atau KUM."],
+  [
+    "8. Limit Pinjaman dalam juta rupiah. Contoh: 200 berarti Rp200.000.000, 150,6 berarti Rp150.600.000.",
+  ],
+  [
+    "9. Pihak Lain dan Pengambil Agunan: tulis Nama|NIK, pisahkan beberapa orang dengan titik koma (;). NIK boleh dikosongkan.",
+  ],
+  [
+    "10. Nomor rekening dan NIK ditulis sebagai teks. Bila Excel mengubahnya menjadi angka ilmiah, awali dengan tanda petik satu (').",
+  ],
+  [
+    "11. Data yang sama (unit + nomor rekening, atau unit + nama bila rekening kosong) otomatis dilewati agar tidak dobel.",
+  ],
+  [
+    "12. Sebelum disimpan, sistem menampilkan ringkasan dan daftar baris bermasalah. Anda yang memutuskan lanjut atau batal.",
+  ],
+  ["13. Maksimal 2000 baris dan ukuran file 5 MB per impor."],
+];
+
+function normalizeHeader(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+const IMPORT_FIELDS = [
+  ["unit", (n) => n.startsWith("unit")],
+  [
+    "nama_debitur",
+    (n) => n === "nama" || n === "debitur" || n.startsWith("namadebitur"),
+  ],
+  ["nomor_rekening_pinjaman", (n) => n.includes("rekening")],
+  ["status_pinjaman", (n) => n.startsWith("status")],
+  ["jaminan_utama", (n) => n.startsWith("jaminan")],
+  ["moral_obligasi", (n) => n.startsWith("moral")],
+  ["nama_mks", (n) => n === "mks" || n.startsWith("namamks")],
+  ["bundel_agunan", (n) => n.startsWith("bundel")],
+  ["nomor_pk", (n) => n === "nomorpk" || n === "nopk" || n === "pk"],
+  ["nik_debitur", (n) => n.startsWith("nikdebitur")],
+  ["nama_pasangan", (n) => n.startsWith("namapasangan")],
+  ["nik_pasangan", (n) => n.startsWith("nikpasangan")],
+  ["nomor_bast", (n) => n === "nomorbast" || n === "nobast"],
+  ["jenis_pinjaman", (n) => n.startsWith("jenispinjaman")],
+  ["limit_pinjaman", (n) => n.startsWith("limit")],
+  ["keterangan_warning", (n) => n.startsWith("keterangan") || n === "warning"],
+  ["pihak_lain", (n) => n.startsWith("pihaklain")],
+  [
+    "pengambil_agunan",
+    (n) => n.startsWith("pengambil") || n.startsWith("namayangbisamengambil"),
+  ],
+];
+
+function detectHeader(rows) {
+  for (let i = 0; i < Math.min(rows.length, 15); i += 1) {
+    const map = {};
+    (rows[i] || []).forEach((cell, col) => {
+      const key = normalizeHeader(cell);
+      if (!key) return;
+      for (const [field, test] of IMPORT_FIELDS) {
+        if (map[field] === undefined && test(key)) {
+          map[field] = col;
+          break;
+        }
+      }
+    });
+    if (map.nama_debitur !== undefined) return { headerRow: i, map };
+  }
+  return null;
+}
+
+function parseUnitCell(value, fallback) {
+  const raw = String(value ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  if (!raw) return { unit: fallback };
+  if (raw.includes("11081A")) return { unit: "JKK1" };
+  if (raw.includes("11081B")) return { unit: "JKK2" };
+  if (raw.endsWith("1")) return { unit: "JKK1" };
+  if (raw.endsWith("2")) return { unit: "JKK2" };
+  return { error: `Unit "${value}" tidak dikenali. Isi JKK1 atau JKK2.` };
+}
+
+function parseStatusCell(value) {
+  const raw = String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+  if (!raw || raw === "lunas" || raw === "paidoff")
+    return { status: "PAID_OFF" };
+  if (raw === "belumlunas" || raw === "outstanding")
+    return { status: "OUTSTANDING" };
+  return {
+    error: `Status "${value}" tidak dikenali. Isi Lunas atau Belum Lunas.`,
+  };
+}
+
+function parsePeopleCell(value) {
+  return String(value ?? "")
+    .split(/[;\n]/)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean)
+    .map((chunk) => {
+      const [nama, ...rest] = chunk.split("|");
+      return { nama: nama.trim(), nik: rest.join("|").trim() };
+    })
+    .filter((person) => person.nama);
+}
+
+function dedupeKey(unit, rekening, nama) {
+  const rek = String(rekening ?? "").trim();
+  if (rek) return `${unit}|R|${rek}`;
+  return `${unit}|N|${String(nama ?? "")
+    .trim()
+    .toLowerCase()}`;
+}
+
+/** Baca baris Excel -> { valid, errors, duplicates, counts }. Tidak menyentuh database. */
+function parseImportRows(
+  rows,
+  detected,
+  { defaultUnit, rowOffset, existingKeys },
+) {
+  const { headerRow, map } = detected;
+  const get = (row, key) =>
+    map[key] === undefined ? "" : String(row[map[key]] ?? "").trim();
+  const valid = [];
+  const errors = [];
+  const duplicates = [];
+  const seen = new Map();
+  let totalRows = 0;
+
+  for (let i = headerRow + 1; i < rows.length; i += 1) {
+    const row = rows[i] || [];
+    if (row.every((cell) => String(cell ?? "").trim() === "")) continue;
+    totalRows += 1;
+    const rowNo = rowOffset + i + 1;
+    const fail = (pesan) => errors.push({ baris: rowNo, pesan });
+
+    const nama = get(row, "nama_debitur");
+    if (!nama) {
+      fail("Nama debitur kosong.");
+      continue;
+    }
+    const unit = parseUnitCell(get(row, "unit"), defaultUnit);
+    if (unit.error) {
+      fail(unit.error);
+      continue;
+    }
+    const status = parseStatusCell(get(row, "status_pinjaman"));
+    if (status.error) {
+      fail(status.error);
+      continue;
+    }
+
+    const form = {
+      nama_debitur: nama,
+      nomor_rekening_pinjaman: get(row, "nomor_rekening_pinjaman"),
+      status_pinjaman: status.status,
+      jaminan_utama: get(row, "jaminan_utama"),
+      moral_obligasi: get(row, "moral_obligasi"),
+      nama_mks: get(row, "nama_mks"),
+      bundel_agunan: get(row, "bundel_agunan"),
+      nomor_pk: get(row, "nomor_pk"),
+      nik_debitur: get(row, "nik_debitur"),
+      nama_pasangan: get(row, "nama_pasangan"),
+      nik_pasangan: get(row, "nik_pasangan"),
+      nomor_bast: get(row, "nomor_bast"),
+      jenis_pinjaman: get(row, "jenis_pinjaman"),
+      limit_pinjaman: get(row, "limit_pinjaman"),
+      keterangan_warning: get(row, "keterangan_warning"),
+    };
+    // unitId diisi nanti saat simpan; di sini hanya validasi isi
+    const built = buildPayload(form, {
+      unitCode: unit.unit,
+      unitId: "pending",
+    });
+    if (built.error) {
+      fail(built.error);
+      continue;
+    }
+
+    const key = dedupeKey(unit.unit, form.nomor_rekening_pinjaman, nama);
+    if (existingKeys.has(key)) {
+      duplicates.push({
+        baris: rowNo,
+        pesan: `${nama} sudah ada di database (${UNIT_LABEL[unit.unit]}), dilewati.`,
+      });
+      continue;
+    }
+    if (seen.has(key)) {
+      fail(`Duplikat dengan baris ${seen.get(key)} di file ini.`);
+      continue;
+    }
+    seen.set(key, rowNo);
+
+    const { unit_id: _ignored, ...payload } = built.payload;
+    valid.push({
+      rowNo,
+      unitCode: unit.unit,
+      payload,
+      pihak_lain: parsePeopleCell(get(row, "pihak_lain")),
+      pengambil_agunan: parsePeopleCell(get(row, "pengambil_agunan")),
+    });
+  }
+
+  const counts = {
+    total: totalRows,
+    valid: valid.length,
+    errors: errors.length,
+    duplicates: duplicates.length,
+    JKK1: valid.filter((v) => v.unitCode === "JKK1").length,
+    JKK2: valid.filter((v) => v.unitCode === "JKK2").length,
+    outstanding: valid.filter(
+      (v) => v.payload.status_pinjaman === "OUTSTANDING",
+    ).length,
+  };
+  return { valid, errors, duplicates, counts };
+}
+
+/** Lebar kolom mengikuti isi terpanjang, supaya tidak tumpang tindih. */
+function columnWidths(headers, rows, { min = 8, max = 55 } = {}) {
+  return headers.map((header, col) => {
+    let width = String(header).length;
+    for (const row of rows) {
+      const value = row[col];
+      if (value === null || value === undefined || value === "") continue;
+      const longest = String(value)
+        .split("\n")
+        .reduce((m, line) => Math.max(m, line.length), 0);
+      if (longest > width) width = longest;
+    }
+    return { wch: Math.min(max, Math.max(min, width + 2)) };
+  });
+}
+
+function buildSheet(headers, rows, options) {
+  const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+  sheet["!cols"] = columnWidths(headers, rows, options);
+  sheet["!autofilter"] = {
+    ref: XLSX.utils.encode_range({
+      s: { r: 0, c: 0 },
+      e: { r: Math.max(1, rows.length), c: headers.length - 1 },
+    }),
+  };
+  return sheet;
+}
+
+function formatDateTimeId(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function localDateStamp() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function peopleToText(list) {
+  return (list || [])
+    .map((p) => (p.nik ? `${p.nama}|${p.nik}` : p.nama))
+    .join("; ");
+}
+
+/* ============================================================
+ * KOMPONEN: Toast, Konfirmasi, Preview Impor, Kartu, Skeleton
+ * ============================================================ */
+function Toast({ toast, onClose }) {
+  if (!toast) return null;
+  const isError = toast.type === "error";
+  return (
+    <div className="pointer-events-none fixed inset-x-3 top-3 z-[300] flex justify-center sm:inset-x-auto sm:right-4 sm:top-4 sm:justify-end">
+      <style>{`@keyframes lunasToastIn{from{opacity:0;transform:translateY(-12px) scale(.98)}to{opacity:1;transform:none}}`}</style>
+      <div
+        key={toast.id}
+        role={isError ? "alert" : "status"}
+        style={{ animation: "lunasToastIn .22s ease-out" }}
+        className={`pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl border p-3.5 shadow-xl backdrop-blur ${
+          isError
+            ? "border-red-200 bg-red-50/95 text-red-900"
+            : "border-emerald-200 bg-emerald-50/95 text-emerald-900"
+        }`}
+      >
+        <span
+          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+            isError
+              ? "bg-red-100 text-red-600"
+              : "bg-emerald-100 text-emerald-600"
+          }`}
+        >
+          {isError ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">{isError ? "Gagal" : "Berhasil"}</p>
+          <p className="mt-0.5 break-words text-xs leading-relaxed">
+            {toast.message}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Tutup"
+          className="shrink-0 rounded-lg p-1 opacity-60 hover:opacity-100"
+        >
+          <X size={15} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmModal({ state, onCancel }) {
+  if (!state) return null;
+  return (
+    <div className="fixed inset-0 z-[150] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <div className="w-full max-w-sm rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
+        <div className="flex items-start gap-3">
+          <span
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+              state.danger
+                ? "bg-red-100 text-red-600"
+                : "bg-slate-100 text-slate-700"
+            }`}
+          >
+            {state.danger ? <Trash2 size={18} /> : <AlertCircle size={18} />}
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-slate-900">
+              {state.title}
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-slate-600">
+              {state.message}
+            </p>
+          </div>
+        </div>
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={state.busy}
+            className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 disabled:opacity-50"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={state.onConfirm}
+            disabled={state.busy}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 ${
+              state.danger ? "bg-red-600" : "bg-slate-900"
+            }`}
+          >
+            {state.busy && <Loader2 size={15} className="animate-spin" />}
+            {state.confirmLabel || "Ya, lanjutkan"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
+  if (!preview) return null;
+  const { counts, errors, duplicates, fileName, sheetName } = preview;
+  const result = progress.result;
+  const running = progress.running;
+  const percent = progress.total
+    ? Math.round((progress.done / progress.total) * 100)
+    : 0;
+  const issues = [
+    ...errors.map((e) => ({ ...e, tipe: "error" })),
+    ...duplicates.map((e) => ({ ...e, tipe: "dup" })),
+  ].sort((a, b) => a.baris - b.baris);
+
+  return (
+    <div className="fixed inset-0 z-[140] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
+          <div className="min-w-0">
+            <h2 className="font-bold text-slate-900">
+              {result ? "Hasil Impor Excel" : "Periksa Sebelum Impor"}
+            </h2>
+            <p className="mt-1 truncate text-xs text-slate-500">
+              {fileName} • sheet &quot;{sheetName}&quot;
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={running}
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+          >
+            <X size={19} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              ["Baris terbaca", counts.total, "text-slate-900"],
+              ["Siap diimpor", counts.valid, "text-emerald-700"],
+              ["Sudah ada", counts.duplicates, "text-amber-700"],
+              ["Bermasalah", counts.errors, "text-red-700"],
+            ].map(([label, value, color]) => (
+              <div
+                key={label}
+                className="rounded-xl border border-slate-200 bg-slate-50 p-3"
+              >
+                <p className="text-[11px] text-slate-500">{label}</p>
+                <p className={`mt-1 text-xl font-bold ${color}`}>{value}</p>
+              </div>
+            ))}
+          </div>
+          {counts.valid > 0 && (
+            <p className="text-xs text-slate-600">
+              Rincian siap impor: JKK 1 = <b>{counts.JKK1}</b>, JKK 2 ={" "}
+              <b>{counts.JKK2}</b>.
+              {counts.outstanding > 0 &&
+                ` ${counts.outstanding} baris berstatus Belum Lunas tidak akan tampil di daftar ini.`}
+            </p>
+          )}
+          {running && (
+            <div>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-emerald-500 transition-all"
+                  style={{ width: `${percent}%` }}
+                />
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500">
+                Menyimpan {progress.done} dari {progress.total} baris...
+              </p>
+            </div>
+          )}
+          {result && (
+            <div
+              className={`rounded-xl border p-3 text-sm ${
+                result.failed
+                  ? "border-red-200 bg-red-50 text-red-800"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-800"
+              }`}
+            >
+              <p className="font-semibold">
+                {result.imported} data berhasil diimpor.
+              </p>
+              {result.failed && (
+                <p className="mt-1 text-xs">Sisanya gagal: {result.failed}</p>
+              )}
+            </div>
+          )}
+          {issues.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-xs font-bold text-slate-700">
+                Catatan per baris ({issues.length})
+              </p>
+              <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-2 text-xs">
+                {issues.map((issue, index) => (
+                  <p
+                    key={`${issue.baris}-${index}`}
+                    className={
+                      issue.tipe === "error" ? "text-red-700" : "text-amber-700"
+                    }
+                  >
+                    <b>Baris {issue.baris}:</b> {issue.pesan}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+          {!result && counts.valid === 0 && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              Tidak ada baris yang bisa diimpor. Perbaiki file sesuai catatan di
+              atas atau gunakan Template Import.
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-200 p-4 sm:flex-row sm:justify-end sm:px-5">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={running}
+            className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 disabled:opacity-40"
+          >
+            {result ? "Tutup" : "Batal"}
+          </button>
+          {!result && (
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={running || counts.valid === 0}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"
+            >
+              {running ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Upload size={15} />
+              )}
+              {running ? "Mengimpor..." : `Impor ${counts.valid} Baris`}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CardSkeleton() {
+  return (
+    <div className="animate-pulse rounded-xl border border-slate-200 bg-white p-4">
+      <div className="h-4 w-2/3 rounded bg-slate-200" />
+      <div className="mt-2 h-3 w-1/2 rounded bg-slate-100" />
+      <div className="mt-4 h-12 rounded-lg bg-slate-100" />
+      <div className="mt-3 flex gap-2">
+        <div className="h-6 w-20 rounded-lg bg-slate-100" />
+        <div className="h-6 w-24 rounded-lg bg-slate-100" />
+        <div className="h-6 w-16 rounded-lg bg-slate-100" />
+      </div>
+    </div>
+  );
+}
+
+const AgunanCard = memo(function AgunanCard({ item, onSelect }) {
+  const hasJaminanUtama = Boolean(String(item.jaminan_utama || "").trim());
+  const hasMoralObligasi = Boolean(String(item.moral_obligasi || "").trim());
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(item)}
+      className="w-full rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="break-words text-sm font-bold text-slate-900">
+            {item.nama_debitur}
+          </h3>
+          <p className="mt-1 break-all text-xs text-slate-500">
+            Rekening Pinjaman: {formatValue(item.nomor_rekening_pinjaman)}
+          </p>
+        </div>
+        <ChevronRight size={18} className="mt-1 shrink-0 text-slate-400" />
+      </div>
+      {(hasJaminanUtama || hasMoralObligasi) && (
+        <div
+          className={`mt-4 grid grid-cols-1 gap-3 ${hasJaminanUtama && hasMoralObligasi ? "sm:grid-cols-2" : "sm:grid-cols-1"}`}
+        >
+          {hasJaminanUtama && (
+            <div className="min-w-0 rounded-lg bg-slate-50 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                Jaminan Utama
+              </p>
+              <p className="mt-1 break-words text-xs font-medium leading-relaxed text-slate-700">
+                {item.jaminan_utama}
+              </p>
+            </div>
+          )}
+          {hasMoralObligasi && (
+            <div className="min-w-0 rounded-lg bg-slate-50 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                Moral Obligasi
+              </p>
+              <p className="mt-1 break-words text-xs font-medium leading-relaxed text-slate-700">
+                {item.moral_obligasi}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+          Status: {formatStatusPinjaman(item.status_pinjaman)}
+        </span>
+        <span className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
+          MKS: {formatValue(item.nama_mks)}
+        </span>
+        <span className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
+          Bundel: {formatValue(item.bundel_agunan)}
+        </span>
+      </div>
+      {item.keterangan_warning && (
+        <div className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-left text-xs text-amber-800">
+          <AlertCircle size={14} className="mt-0.5 shrink-0" />
+          <span className="line-clamp-2">{item.keterangan_warning}</span>
+        </div>
+      )}
+    </button>
+  );
+});
 
 function Field({ label, value, onChange, placeholder = "", type = "text" }) {
   return (
@@ -222,7 +1150,15 @@ function PeopleEditor({ title, people, onChange, addLabel }) {
   );
 }
 
-function FormModal({ item, unit, mksOptions, onClose, onSave, saving }) {
+function FormModal({
+  item,
+  unit,
+  mksOptions,
+  onClose,
+  onSave,
+  onInvalid,
+  saving,
+}) {
   const [form, setForm] = useState(() => ({
     ...EMPTY_FORM,
     ...(item || {}),
@@ -244,11 +1180,14 @@ function FormModal({ item, unit, mksOptions, onClose, onSave, saving }) {
     setForm((current) => ({ ...current, [key]: value }));
   function submit(event) {
     event.preventDefault();
-    if (!form.nama_debitur.trim()) return alert("Nama Debitur wajib diisi.");
+    if (!form.nama_debitur.trim())
+      return onInvalid("Nama Debitur wajib diisi.");
     if (form.pihak_lain.some((p) => !p.nama.trim()))
-      return alert("Lengkapi nama pihak lain atau hapus baris kosong.");
+      return onInvalid("Lengkapi nama pihak lain atau hapus baris kosong.");
     if (form.pengambil_agunan.some((p) => !p.nama.trim()))
-      return alert("Lengkapi nama pengambil agunan atau hapus baris kosong.");
+      return onInvalid(
+        "Lengkapi nama pengambil agunan atau hapus baris kosong.",
+      );
     onSave({
       ...form,
       unit_excel: unit,
@@ -460,7 +1399,7 @@ function FormModal({ item, unit, mksOptions, onClose, onSave, saving }) {
   );
 }
 
-function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
+function DetailModal({ item, isAdmin, onClose, onEdit, onDelete, onProcess }) {
   const rows = [
     ["Nomor Urut", item.nomor_urut],
     ["Unit", item.unit_excel],
@@ -575,7 +1514,15 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
             )}
           </section>
         </div>
-        <div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-200 bg-white p-4">
+        <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white p-4">
+          <button
+            type="button"
+            onClick={() => onProcess(item)}
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
+          >
+            <ClipboardList size={15} />
+            Proses Pelunasan
+          </button>
           {isAdmin && (
             <>
               <button
@@ -1092,6 +2039,7 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
 }
 
 export default function AgunanLunasPage() {
+  const router = useRouter();
   const { activeUnit } = useUnit();
   const unitCode = activeUnit?.value || "JKK1";
   const [data, setData] = useState([]);
@@ -1101,7 +2049,10 @@ export default function AgunanLunasPage() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [parsing, setParsing] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
   const [modalItem, setModalItem] = useState(null);
@@ -1110,62 +2061,222 @@ export default function AgunanLunasPage() {
   const [showOpname, setShowOpname] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showBundelExport, setShowBundelExport] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importErrors, setImportErrors] = useState([]);
-  const [importMessage, setImportMessage] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [toast, setToast] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
+  const [importPreview, setImportPreview] = useState(null);
+  const [importProgress, setImportProgress] = useState({
+    running: false,
+    done: 0,
+    total: 0,
+    result: null,
+  });
   const isAdmin = role === "ADMIN";
 
+  const cacheRef = useRef({}); // kode unit -> baris (agar pindah JKK 1/2 instan)
+  const staffRef = useRef(null); // master unit & pegawai (khusus Admin)
+  const userRef = useRef(null);
+  const toastTimer = useRef(null);
+  const unitCodeRef = useRef(unitCode);
+  unitCodeRef.current = unitCode;
+
+  const showToast = useCallback((message, type = "success") => {
+    window.clearTimeout(toastTimer.current);
+    setToast({ message, type, id: Date.now() });
+    toastTimer.current = window.setTimeout(
+      () => setToast(null),
+      type === "error" ? 6500 : 3800,
+    );
+  }, []);
+  const notifyErr = useCallback(
+    (message) => showToast(message, "error"),
+    [showToast],
+  );
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  const loadIdentity = useCallback(async () => {
+    if (userRef.current) return userRef.current;
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+    if (authError || !user)
+      throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+    const { data: pengguna, error: penggunaError } = await supabase
+      .from("pengguna")
+      .select("id, role, aktif")
+      .eq("auth_user_id", user.id)
+      .maybeSingle();
+    if (penggunaError) throw penggunaError;
+    if (!pengguna || pengguna.aktif !== true)
+      throw new Error("Akun pengguna tidak aktif atau tidak ditemukan.");
+    userRef.current = {
+      authId: user.id,
+      role: String(pengguna.role || "")
+        .trim()
+        .toUpperCase(),
+    };
+    return userRef.current;
+  }, []);
+
+  const loadStaff = useCallback(async () => {
+    if (staffRef.current) return staffRef.current;
+    const [units, pegawai, admins] = await Promise.all([
+      supabase.from("unit").select("id, kode_unit"),
+      supabase.from("pegawai").select("id, nama, jabatan, unit_id, aktif"),
+      supabase
+        .from("pengguna")
+        .select("pegawai_id, role, aktif")
+        .ilike("role", "admin"),
+    ]);
+    for (const result of [units, pegawai, admins]) {
+      if (result.error) throw result.error;
+    }
+    const unitIds = {};
+    (units.data || []).forEach((u) => {
+      const kode = String(u.kode_unit || "")
+        .toUpperCase()
+        .replace(/\s/g, "");
+      if (kode === "JKK1" || kode === "11081A") unitIds.JKK1 = u.id;
+      if (kode === "JKK2" || kode === "11081B") unitIds.JKK2 = u.id;
+    });
+    staffRef.current = {
+      unitIds,
+      pegawai: (pegawai.data || []).filter((p) => p.aktif !== false),
+      adminPegawaiIds: new Set(
+        (admins.data || [])
+          .filter((a) => a.aktif !== false && a.pegawai_id)
+          .map((a) => a.pegawai_id),
+      ),
+    };
+    return staffRef.current;
+  }, []);
+
+  const deriveUnitOptions = useCallback((staff, code) => {
+    const unitId = staff.unitIds[code];
+    const inUnit = staff.pegawai.filter((p) => p.unit_id === unitId);
+    const mks = inUnit
+      .filter((p) => /^\s*mks\s*$/i.test(p.jabatan || ""))
+      .map((p) => ({ id: p.id, nama: p.nama }))
+      .sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+    const opname = inUnit
+      .map((p) => {
+        if (/mka/i.test(p.jabatan || ""))
+          return { id: p.id, nama: p.nama, jabatan: p.jabatan, tipe: "MKA" };
+        if (staff.adminPegawaiIds.has(p.id))
+          return { id: p.id, nama: p.nama, jabatan: p.jabatan, tipe: "ADMIN" };
+        return null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+    return { mks, opname };
+  }, []);
+
+  const fetchUnitRows = useCallback(async (code) => {
+    const rows = await fetchAllPages(() =>
+      supabase
+        .from("agunan_lunas_data")
+        .select(ROW_SELECT)
+        .eq("unit_excel", code)
+        .eq("status_pinjaman", "PAID_OFF")
+        .order("nomor_urut", { ascending: false }),
+    );
+    return rows.map(normalizeRow);
+  }, []);
+
   const loadData = useCallback(async () => {
-    setLoading(true);
+    const code = unitCode;
+    const cached = cacheRef.current[code];
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    setRefreshing(true);
     setError("");
     try {
-      const response = await fetch(
-        `/api/admin/agunan-lunas?unit=${encodeURIComponent(unitCode)}`,
-        { cache: "no-store" },
-      );
-      const result = await response.json();
-      if (!response.ok || !result.success)
-        throw new Error(result.message || "Data gagal dimuat.");
-      const paidOffOnly = (result.data || []).filter(
-        (item) => normalizeStatusPinjaman(item?.status_pinjaman) === "PAID_OFF",
-      );
-      setData(paidOffOnly);
-      setRole(result.role || null);
-      setMksOptions(
-        Array.isArray(result.mks_options) ? result.mks_options : [],
-      );
-      setOpnameOptions(
-        Array.isArray(result.opname_options) ? result.opname_options : [],
-      );
+      const identity = await loadIdentity();
+      if (unitCodeRef.current !== code) return;
+      setRole(identity.role);
+      const [rows, staff] = await Promise.all([
+        fetchUnitRows(code),
+        identity.role === "ADMIN" ? loadStaff() : Promise.resolve(null),
+      ]);
+      cacheRef.current[code] = rows;
+      if (unitCodeRef.current !== code) return;
+      setData(rows);
+      if (staff) {
+        const options = deriveUnitOptions(staff, code);
+        setMksOptions(options.mks);
+        setOpnameOptions(options.opname);
+      } else {
+        setMksOptions([]);
+        setOpnameOptions([]);
+      }
+      // Admin: siapkan unit lainnya di latar belakang agar perpindahan JKK instan.
+      if (identity.role === "ADMIN") {
+        UNIT_CODES.filter((c) => c !== code && !cacheRef.current[c]).forEach(
+          (other) => {
+            fetchUnitRows(other)
+              .then((list) => {
+                cacheRef.current[other] = list;
+              })
+              .catch(() => {});
+          },
+        );
+      }
     } catch (err) {
-      setData([]);
-      setMksOptions([]);
-      setOpnameOptions([]);
-      setError(err.message || "Terjadi kesalahan saat mengambil data.");
+      if (unitCodeRef.current === code) {
+        if (!cacheRef.current[code]) setData([]);
+        setError(friendlyError(err, "Terjadi kesalahan saat mengambil data."));
+      }
     } finally {
-      setLoading(false);
+      if (unitCodeRef.current === code) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [unitCode]);
+  }, [unitCode, loadIdentity, loadStaff, fetchUnitRows, deriveUnitOptions]);
+
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const sortedAllData = useMemo(
-    () => [...data].sort(compareNomorUrutDesc),
-    [data],
-  );
+  // Pencarian langsung (tertunda 200 ms) dan reset paginasi
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 200);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [search, unitCode]);
+
+  const commitRows = useCallback((updater) => {
+    setData((previous) => {
+      const next = updater(previous);
+      cacheRef.current[unitCodeRef.current] = next;
+      return next;
+    });
+  }, []);
+
+  // `data` selalu terurut (nomor urut terbesar di atas) sejak dari query & commitRows
+  const sortedAllData = data;
 
   const filteredData = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase("id");
-    const matched = keyword
-      ? data.filter((item) =>
-          String(item.nama_debitur || "")
-            .toLocaleLowerCase("id")
-            .includes(keyword),
-        )
-      : data;
-    return [...matched].sort(compareNomorUrutDesc);
+    if (!keyword) return data;
+    return data.filter((item) =>
+      String(item.nama_debitur || "")
+        .toLocaleLowerCase("id")
+        .includes(keyword),
+    );
   }, [data, search]);
+
+  const visibleData = useMemo(
+    () => filteredData.slice(0, visibleCount),
+    [filteredData, visibleCount],
+  );
 
   function submitNameSearch(event) {
     event?.preventDefault?.();
@@ -1211,194 +2322,435 @@ export default function AgunanLunasPage() {
     });
   }, [data]);
 
+  /* ---------------- Simpan / Hapus ---------------- */
   async function saveData(form) {
+    if (saving) return;
     setSaving(true);
     try {
+      const identity = await loadIdentity();
+      if (identity.role !== "ADMIN")
+        throw new Error("Hanya Admin yang boleh menambah atau mengubah data.");
+      const staff = await loadStaff();
       const editing = Boolean(modalItem?.id);
-      const response = await fetch("/api/admin/agunan-lunas", {
-        method: editing ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editing ? { ...form, id: modalItem.id } : form),
+      const targetUnit = editing ? modalItem.unit_excel : unitCode;
+      const unitId = editing ? modalItem.unit_id : staff.unitIds[unitCode];
+      const built = buildPayload(form, { unitCode: targetUnit, unitId });
+      if (built.error) throw new Error(built.error);
+      const pihak = form.pihak_lain || [];
+      const pengambil = form.pengambil_agunan || [];
+
+      let id = modalItem?.id;
+      if (editing) {
+        await updateAgunanRow(
+          modalItem,
+          built.payload,
+          pihak,
+          pengambil,
+          identity.authId,
+        );
+      } else {
+        const ids = await insertAgunanRows(
+          [
+            {
+              payload: built.payload,
+              pihak_lain: pihak,
+              pengambil_agunan: pengambil,
+            },
+          ],
+          { userId: identity.authId, batchId: null, source: "MANUAL" },
+        );
+        id = ids[0];
+      }
+
+      const { data: fresh, error: freshError } = await supabase
+        .from("agunan_lunas_data")
+        .select(ROW_SELECT)
+        .eq("id", id)
+        .maybeSingle();
+      if (freshError) throw freshError;
+      const row = fresh ? normalizeRow(fresh) : null;
+      const stillListed =
+        row &&
+        row.unit_excel === unitCode &&
+        normalizeStatusPinjaman(row.status_pinjaman) === "PAID_OFF";
+      commitRows((previous) => {
+        const rest = previous.filter((r) => r.id !== id);
+        return stillListed ? [...rest, row].sort(compareNomorUrutDesc) : rest;
       });
-      const result = await response.json();
-      if (!response.ok || !result.success)
-        throw new Error(result.message || "Data gagal disimpan.");
+
       setShowForm(false);
       setModalItem(null);
       setSelected(null);
-      await loadData();
-      alert(result.message || "Data berhasil disimpan.");
+      const name = form.nama_debitur.trim();
+      showToast(
+        editing
+          ? `Data ${name} berhasil diperbarui.`
+          : `Data ${name} berhasil ditambahkan.`,
+      );
+      if (row && !stillListed) {
+        window.setTimeout(
+          () =>
+            showToast(
+              "Status data bukan Lunas, jadi tidak tampil di daftar ini.",
+              "success",
+            ),
+          900,
+        );
+      }
     } catch (err) {
-      alert(err.message || "Terjadi kesalahan saat menyimpan data.");
+      showToast(friendlyError(err, "Data gagal disimpan."), "error");
     } finally {
       setSaving(false);
     }
   }
+
+  function processPelunasan(item) {
+    showToast(`Membuka BAST pelunasan untuk ${item.nama_debitur}...`);
+    router.push(`${BAST_PAGE_PATH}?debtor=${encodeURIComponent(item.id)}`);
+  }
+
+  function requestDelete(item) {
+    setConfirmState({
+      title: "Hapus data agunan?",
+      message: `Data ${item.nama_debitur} akan dihapus permanen dari daftar Agunan Lunas.`,
+      confirmLabel: "Ya, Hapus",
+      danger: true,
+      busy: false,
+      onConfirm: () => deleteData(item),
+    });
+  }
+
   async function deleteData(item) {
-    if (
-      !window.confirm(
-        `Hapus data ${item.nama_debitur} dari daftar Agunan Lunas?`,
-      )
-    )
-      return;
+    setConfirmState((current) =>
+      current ? { ...current, busy: true } : current,
+    );
     try {
-      const response = await fetch(
-        `/api/admin/agunan-lunas?id=${encodeURIComponent(item.id)}`,
-        { method: "DELETE" },
-      );
-      const result = await response.json();
-      if (!response.ok || !result.success)
-        throw new Error(result.message || "Data gagal dihapus.");
+      const { data: removed, error: deleteError } = await supabase
+        .from("agunan_lunas_data")
+        .delete()
+        .eq("id", item.id)
+        .select("id");
+      if (deleteError) throw deleteError;
+      if (!removed?.length)
+        throw new Error(
+          "Data tidak terhapus. Mungkin sudah dihapus atau Anda tidak punya izin.",
+        );
+      commitRows((previous) => previous.filter((r) => r.id !== item.id));
       setSelected(null);
-      await loadData();
-      alert("Data berhasil dihapus.");
+      setConfirmState(null);
+      showToast(`Data ${item.nama_debitur} berhasil dihapus.`);
     } catch (err) {
-      alert(err.message || "Terjadi kesalahan saat menghapus data.");
+      setConfirmState(null);
+      showToast(friendlyError(err, "Data gagal dihapus."), "error");
     }
   }
-  async function importExcel(event) {
+
+  /* ---------------- Impor Excel ---------------- */
+  function downloadTemplate() {
+    try {
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        workbook,
+        buildSheet(TEMPLATE_HEADERS, [], { min: 16, max: 42 }),
+        "Data",
+      );
+      XLSX.utils.book_append_sheet(
+        workbook,
+        buildSheet(TEMPLATE_HEADERS, TEMPLATE_EXAMPLES, { min: 16, max: 42 }),
+        "Contoh",
+      );
+      const guide = XLSX.utils.aoa_to_sheet(TEMPLATE_GUIDE);
+      guide["!cols"] = [{ wch: 130 }];
+      XLSX.utils.book_append_sheet(workbook, guide, "Petunjuk");
+      XLSX.writeFile(workbook, "Template-Import-Agunan-Lunas.xlsx");
+      showToast("Template import berhasil diunduh.");
+    } catch (err) {
+      showToast(friendlyError(err, "Template gagal dibuat."), "error");
+    }
+  }
+
+  async function handleImportFile(event) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (
-      !window.confirm(
-        `Impor data dari file "${file.name}" ke unit sesuai kolom Excel?`,
-      )
-    )
-      return;
-    setImporting(true);
-    setImportErrors([]);
-    setImportMessage("");
+    if (!/\.(xlsx|xls)$/i.test(file.name))
+      return notifyErr(
+        "Format file harus .xlsx atau .xls. Gunakan Template Import.",
+      );
+    if (file.size > MAX_IMPORT_BYTES)
+      return notifyErr("Ukuran file maksimal 5 MB.");
+    setParsing(true);
     try {
-      const body = new FormData();
-      body.append("file", file);
-      const response = await fetch("/api/admin/agunan-lunas/import", {
-        method: "POST",
-        body,
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: "array" });
+      const sheetName =
+        workbook.SheetNames.find((n) => /^data$/i.test(n.trim())) ||
+        workbook.SheetNames.find(
+          (n) => !/^(contoh|petunjuk)$/i.test(n.trim()),
+        ) ||
+        workbook.SheetNames[0];
+      const sheet = workbook.Sheets[sheetName];
+      if (!sheet || !sheet["!ref"])
+        throw new Error('Sheet kosong. Isi data pada sheet "Data".');
+      const rowOffset = XLSX.utils.decode_range(sheet["!ref"]).s.r;
+      const rows = XLSX.utils.sheet_to_json(sheet, {
+        header: 1,
+        defval: "",
+        raw: false,
+        blankrows: true,
       });
-      const result = await response.json();
-      setImportErrors(result.errors || []);
-      if (!response.ok || !result.success)
-        throw new Error(result.message || "Impor Excel gagal.");
-      setImportMessage(result.message || "Impor berhasil.");
-      await loadData();
+      const detected = detectHeader(rows);
+      if (!detected)
+        throw new Error(
+          'Kolom "Nama Debitur" tidak ditemukan. Gunakan Template Import agar judul kolom sesuai.',
+        );
+      if (rows.length - detected.headerRow - 1 > MAX_IMPORT_ROWS)
+        throw new Error(`Maksimal ${MAX_IMPORT_ROWS} baris per impor.`);
+
+      const existing = await fetchAllPages(() =>
+        supabase
+          .from("agunan_lunas_data")
+          .select("unit_excel, nama_debitur, nomor_rekening_pinjaman")
+          .order("nomor_urut", { ascending: true }),
+      );
+      const existingKeys = new Set(
+        existing.map((r) =>
+          dedupeKey(r.unit_excel, r.nomor_rekening_pinjaman, r.nama_debitur),
+        ),
+      );
+      const result = parseImportRows(rows, detected, {
+        defaultUnit: unitCode,
+        rowOffset,
+        existingKeys,
+      });
+      if (result.counts.total === 0)
+        throw new Error("Tidak ada baris data di file ini.");
+      setImportProgress({ running: false, done: 0, total: 0, result: null });
+      setImportPreview({ fileName: file.name, sheetName, ...result });
     } catch (err) {
-      setImportMessage(err.message || "Impor Excel gagal.");
+      showToast(friendlyError(err, "File Excel tidak dapat dibaca."), "error");
     } finally {
-      setImporting(false);
+      setParsing(false);
     }
   }
-  function exportExcel() {
-    if (!data.length) return alert("Tidak ada data untuk diunduh.");
-    const sortedData = [...data].sort(compareNomorUrutDesc);
-    const mainRows = sortedData.map((item) => ({
-      "Nomor Urut": item.nomor_urut,
-      Unit: item.unit_excel,
-      "Nama Debitur": item.nama_debitur,
-      "Status Pinjaman": formatStatusPinjaman(item.status_pinjaman),
-      "Jaminan Utama": item.jaminan_utama,
-      "Moral Obligasi": item.moral_obligasi,
-      "Nama MKS": item.nama_mks,
-      "Bundel Agunan": item.bundel_agunan,
-      "Nomor PK": item.nomor_pk,
-      "Nomor Rekening Pinjaman": item.nomor_rekening_pinjaman,
-      "NIK Debitur": item.nik_debitur,
-      "Nama Pasangan": item.nama_pasangan,
-      "NIK Pasangan": item.nik_pasangan,
-      "Nomor BAST": item.nomor_bast,
-      "Jenis Pinjaman": item.jenis_pinjaman,
-      "Limit Pinjaman (Juta)": item.limit_pinjaman,
-      "Keterangan / Warning": item.keterangan_warning,
-      "Sumber Input": item.sumber_input,
-      "Tanggal Dibuat": item.created_at,
-      "Terakhir Diperbarui": item.updated_at,
-    }));
-    const otherRows = sortedData.flatMap((item) =>
-      (item.pihak_lain || []).map((person, i) => ({
-        "Nomor Urut Debitur": item.nomor_urut,
-        "Nama Debitur": item.nama_debitur,
-        Urutan: i + 1,
-        "Nama Pihak Lain": person.nama,
-        NIK: person.nik,
-      })),
-    );
-    const pickupRows = sortedData.flatMap((item) =>
-      (item.pengambil_agunan || []).map((person, i) => ({
-        "Nomor Urut Debitur": item.nomor_urut,
-        "Nama Debitur": item.nama_debitur,
-        Urutan: i + 1,
-        "Nama yang Bisa Mengambil": person.nama,
-        NIK: person.nik,
-      })),
-    );
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.json_to_sheet(mainRows),
-      "Data Agunan",
-    );
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.json_to_sheet(otherRows),
-      "Pihak Lain",
-    );
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.json_to_sheet(pickupRows),
-      "Pengambil Agunan",
-    );
-    XLSX.writeFile(
-      workbook,
-      `Agunan-Lunas-${unitCode}-${new Date().toISOString().slice(0, 10)}.xlsx`,
-    );
+
+  async function runImport() {
+    const preview = importPreview;
+    if (!preview?.valid.length || importProgress.running) return;
+    const total = preview.valid.length;
+    setImportProgress({ running: true, done: 0, total, result: null });
+    let done = 0;
+    let failed = null;
+    try {
+      const identity = await loadIdentity();
+      if (identity.role !== "ADMIN")
+        throw new Error("Hanya Admin yang boleh mengimpor data.");
+      const staff = await loadStaff();
+      const missing = [...new Set(preview.valid.map((v) => v.unitCode))].filter(
+        (code) => !staff.unitIds[code],
+      );
+      if (missing.length)
+        throw new Error(
+          `Unit ${missing.join(", ")} belum terdaftar di database.`,
+        );
+      const batchId = crypto.randomUUID();
+      for (let i = 0; i < total; i += IMPORT_CHUNK) {
+        const chunk = preview.valid.slice(i, i + IMPORT_CHUNK).map((v) => ({
+          payload: {
+            ...v.payload,
+            unit_id: staff.unitIds[v.unitCode],
+            unit_excel: v.unitCode,
+          },
+          pihak_lain: v.pihak_lain,
+          pengambil_agunan: v.pengambil_agunan,
+        }));
+        await insertAgunanRows(chunk, {
+          userId: identity.authId,
+          batchId,
+          source: "EXCEL",
+        });
+        done += chunk.length;
+        setImportProgress((state) => ({ ...state, done }));
+      }
+    } catch (err) {
+      failed = friendlyError(err, "Sebagian data gagal diimpor.");
+    }
+    cacheRef.current = {};
+    await loadData();
+    setImportProgress({
+      running: false,
+      done,
+      total,
+      result: { imported: done, failed },
+    });
+    if (failed) {
+      showToast(
+        done > 0
+          ? `${done} data masuk, sisanya gagal: ${failed}`
+          : `Impor gagal: ${failed}`,
+        "error",
+      );
+    } else {
+      showToast(`${done} data berhasil diimpor ke database.`);
+    }
+  }
+
+  function closeImportPreview() {
+    if (importProgress.running) return;
+    setImportPreview(null);
+    setImportProgress({ running: false, done: 0, total: 0, result: null });
+  }
+
+  /* ---------------- Ekspor Excel ---------------- */
+  async function exportExcel() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const lists = await Promise.all(
+        UNIT_CODES.map(async (code) => {
+          const rows = await fetchUnitRows(code);
+          cacheRef.current[code] = rows;
+          return [code, rows];
+        }),
+      );
+      if (cacheRef.current[unitCode]) setData(cacheRef.current[unitCode]);
+
+      const headers = [
+        "No",
+        "Unit",
+        "Nama Debitur",
+        "Nomor Rekening Pinjaman",
+        "Status Pinjaman",
+        "Jaminan Utama",
+        "Moral Obligasi",
+        "Nama MKS",
+        "Bundel Agunan",
+        "Nomor PK",
+        "NIK Debitur",
+        "Nama Pasangan",
+        "NIK Pasangan",
+        "Nomor BAST",
+        "Jenis Pinjaman",
+        "Limit Pinjaman (Juta)",
+        "Keterangan / Warning",
+        "Pihak Lain",
+        "Pengambil Agunan",
+        "Nomor Urut",
+        "Sumber Input",
+        "Tanggal Dibuat",
+        "Terakhir Diperbarui",
+      ];
+      const workbook = XLSX.utils.book_new();
+      let total = 0;
+      lists.forEach(([code, rows]) => {
+        if (!rows.length) return;
+        total += rows.length;
+        const body = rows.map((item, index) => [
+          index + 1,
+          code,
+          item.nama_debitur || "",
+          item.nomor_rekening_pinjaman || "",
+          formatStatusPinjaman(item.status_pinjaman),
+          item.jaminan_utama || "",
+          item.moral_obligasi || "",
+          item.nama_mks || "",
+          item.bundel_agunan ?? "",
+          item.nomor_pk || "",
+          item.nik_debitur || "",
+          item.nama_pasangan || "",
+          item.nik_pasangan || "",
+          item.nomor_bast || "",
+          item.jenis_pinjaman || "",
+          item.limit_pinjaman === null || item.limit_pinjaman === undefined
+            ? ""
+            : Number(item.limit_pinjaman),
+          item.keterangan_warning || "",
+          peopleToText(item.pihak_lain),
+          peopleToText(item.pengambil_agunan),
+          Number(item.nomor_urut),
+          item.sumber_input || "",
+          formatDateTimeId(item.created_at),
+          formatDateTimeId(item.updated_at),
+        ]);
+        XLSX.utils.book_append_sheet(
+          workbook,
+          buildSheet(headers, body),
+          UNIT_LABEL[code],
+        );
+      });
+      if (!total) {
+        showToast("Belum ada data untuk diunduh.", "error");
+        return;
+      }
+      XLSX.writeFile(workbook, `Agunan-Lunas-Lengkap-${localDateStamp()}.xlsx`);
+      showToast(`${total} data diunduh ke Excel (JKK 1 dan JKK 2).`);
+    } catch (err) {
+      showToast(friendlyError(err, "Excel gagal dibuat."), "error");
+    } finally {
+      setExporting(false);
+    }
   }
 
   function exportByBundel(bundelValue) {
     const target = String(bundelValue ?? "").trim();
-    if (!target) return alert("Pilih bundel terlebih dahulu.");
+    if (!target) return notifyErr("Pilih bundel terlebih dahulu.");
 
     const rowsForBundel = [...data]
       .filter((item) => String(item.bundel_agunan ?? "").trim() === target)
       .sort(compareNomorUrutDesc);
 
     if (!rowsForBundel.length) {
-      return alert(`Tidak ada data untuk Bundel ${target}.`);
+      return notifyErr(`Tidak ada data untuk Bundel ${target}.`);
     }
 
-    const tableRows = rowsForBundel.map((item, idx) => ({
-      No: idx + 1,
-      Nama: item.nama_debitur,
-      "Status Pinjaman": formatStatusPinjaman(item.status_pinjaman),
-      "No. Rekening Pinjaman": item.nomor_rekening_pinjaman,
-      "Jaminan Utama / Moral": formatJaminanDanMoral(item),
-      "Nama MKS": item.nama_mks,
-      "Nomor Urut": item.nomor_urut,
-      Bundel: item.bundel_agunan,
-    }));
-
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.json_to_sheet(tableRows),
-      `Bundel ${target}`,
-    );
-    XLSX.writeFile(
-      workbook,
-      `Agunan-Lunas-${unitCode}-Bundel-${target}-${new Date().toISOString().slice(0, 10)}.xlsx`,
-    );
-    setShowBundelExport(false);
+    try {
+      const headers = [
+        "No",
+        "Nama",
+        "Status Pinjaman",
+        "No. Rekening Pinjaman",
+        "Jaminan Utama / Moral",
+        "Nama MKS",
+        "Nomor Urut",
+        "Bundel",
+      ];
+      const body = rowsForBundel.map((item, idx) => [
+        idx + 1,
+        item.nama_debitur || "",
+        formatStatusPinjaman(item.status_pinjaman),
+        item.nomor_rekening_pinjaman || "",
+        formatJaminanDanMoral(item),
+        item.nama_mks || "",
+        Number(item.nomor_urut),
+        item.bundel_agunan ?? "",
+      ]);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        workbook,
+        buildSheet(headers, body),
+        `Bundel ${target}`,
+      );
+      XLSX.writeFile(
+        workbook,
+        `Agunan-Lunas-${unitCode}-Bundel-${target}-${localDateStamp()}.xlsx`,
+      );
+      setShowBundelExport(false);
+      showToast(`Bundel ${target}: ${rowsForBundel.length} data diunduh.`);
+    } catch (err) {
+      showToast(friendlyError(err, "Excel gagal dibuat."), "error");
+    }
   }
 
   function printBundelPdf(bundelValue) {
     const target = String(bundelValue ?? "").trim();
-    if (!target) return alert("Pilih bundel terlebih dahulu.");
+    if (!target) return notifyErr("Pilih bundel terlebih dahulu.");
 
     const rowsForBundel = [...data]
       .filter((item) => String(item.bundel_agunan ?? "").trim() === target)
       .sort(compareNomorUrutDesc);
 
     if (!rowsForBundel.length) {
-      return alert(`Tidak ada data untuk Bundel ${target}.`);
+      return notifyErr(`Tidak ada data untuk Bundel ${target}.`);
     }
 
     const escapeHtml = (value) =>
@@ -1489,7 +2841,7 @@ export default function AgunanLunasPage() {
 
     const printWindow = window.open("", "_blank", "width=1000,height=800");
     if (!printWindow) {
-      return alert("Izinkan pop-up browser untuk mengunduh/mencetak PDF.");
+      return notifyErr("Izinkan pop-up browser untuk mengunduh/mencetak PDF.");
     }
     printWindow.document.open();
     printWindow.document.write(html);
@@ -1636,14 +2988,14 @@ export default function AgunanLunasPage() {
           "_blank",
           "noopener,noreferrer",
         );
-        alert(
+        showToast(
           "Gambar daftar berhasil diunduh. Lampirkan gambar tersebut pada WhatsApp.",
         );
       }
       setShowShare(false);
     } catch (err) {
       if (err?.name !== "AbortError")
-        alert(err.message || "Gagal menyiapkan gambar WhatsApp.");
+        notifyErr(err.message || "Gagal menyiapkan gambar WhatsApp.");
     }
   }
 
@@ -1652,7 +3004,7 @@ export default function AgunanLunasPage() {
       (person) => person.id === petugasId,
     );
     if (!pemeriksa.trim() || !jabatan.trim() || !selectedStaff || !tanggal) {
-      return alert(
+      return notifyErr(
         "Lengkapi tanggal, nama dan jabatan pemeriksa serta pilih MKA/Admin.",
       );
     }
@@ -1781,7 +3133,7 @@ export default function AgunanLunasPage() {
 
     const printWindow = window.open("", "_blank", "width=1000,height=800");
     if (!printWindow)
-      return alert("Izinkan pop-up browser untuk mencetak form opname.");
+      return notifyErr("Izinkan pop-up browser untuk mencetak form opname.");
     printWindow.document.open();
     printWindow.document.write(html);
     printWindow.document.close();
@@ -1828,10 +3180,13 @@ export default function AgunanLunasPage() {
             <button
               type="button"
               onClick={loadData}
-              disabled={loading}
+              disabled={loading || refreshing}
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 sm:text-sm"
             >
-              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+              <RefreshCw
+                size={15}
+                className={loading || refreshing ? "animate-spin" : ""}
+              />
               Refresh
             </button>
           </div>
@@ -1873,30 +3228,41 @@ export default function AgunanLunasPage() {
         </section>
         {isAdmin && (
           <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
                   Kelola Data
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Tambah data manual atau impor Excel. Satu file dapat berisi
-                  JKK1 dan JKK2.
+                  Tambah data manual atau impor Excel langsung ke database.
+                  Unduh Template Import dulu agar kolom sesuai dan tidak ada
+                  yang gagal saat unggah.
                 </p>
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm">
-                  {importing ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                <button
+                  type="button"
+                  onClick={downloadTemplate}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-3 text-xs font-semibold text-blue-800 sm:px-4 sm:text-sm"
+                >
+                  <FileDown size={15} />
+                  Template Import
+                </button>
+                <label
+                  className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm ${parsing ? "pointer-events-none opacity-60" : ""}`}
+                >
+                  {parsing ? (
                     <Loader2 size={15} className="animate-spin" />
                   ) : (
                     <Upload size={15} />
                   )}
-                  <span>{importing ? "Mengimpor..." : "Impor Excel"}</span>
+                  <span>{parsing ? "Membaca file..." : "Impor Excel"}</span>
                   <input
                     type="file"
                     accept=".xlsx,.xls"
                     className="hidden"
-                    disabled={importing}
-                    onChange={importExcel}
+                    disabled={parsing || importProgress.running}
+                    onChange={handleImportFile}
                   />
                 </label>
                 <button
@@ -1913,9 +3279,14 @@ export default function AgunanLunasPage() {
                 <button
                   type="button"
                   onClick={exportExcel}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm"
+                  disabled={exporting}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 disabled:opacity-60 sm:px-4 sm:text-sm"
                 >
-                  <Download size={15} />
+                  {exporting ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Download size={15} />
+                  )}
                   Unduh Excel Lengkap
                 </button>
                 <button
@@ -1942,30 +3313,8 @@ export default function AgunanLunasPage() {
                   <ClipboardList size={15} />
                   Proses Opname
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPreview(true)}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm"
-                >
-                  <Table2 size={15} />
-                  Preview Tabel
-                </button>
               </div>
             </div>
-            {importMessage && (
-              <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-                <p className="font-semibold">{importMessage}</p>
-                {importErrors.length > 0 && (
-                  <div className="mt-2 max-h-36 space-y-1 overflow-y-auto text-amber-700">
-                    {importErrors.map((e, i) => (
-                      <p key={`${e.baris}-${i}`}>
-                        Baris {e.baris}: {e.pesan}
-                      </p>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
           </section>
         )}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -2015,9 +3364,10 @@ export default function AgunanLunasPage() {
             </form>
           </div>
           {loading ? (
-            <div className="flex items-center justify-center gap-2 px-5 py-16 text-sm text-slate-500">
-              <Loader2 size={18} className="animate-spin" />
-              Memuat data...
+            <div className="grid grid-cols-1 gap-3 p-3 sm:p-4 lg:grid-cols-2">
+              {Array.from({ length: 6 }, (_, i) => (
+                <CardSkeleton key={i} />
+              ))}
             </div>
           ) : filteredData.length === 0 ? (
             <div className="px-5 py-16 text-center">
@@ -2036,91 +3386,36 @@ export default function AgunanLunasPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 gap-3 p-3 sm:p-4 lg:grid-cols-2">
-                {filteredData.map((item) => {
-                  const hasJaminanUtama = Boolean(
-                    String(item.jaminan_utama || "").trim(),
-                  );
-                  const hasMoralObligasi = Boolean(
-                    String(item.moral_obligasi || "").trim(),
-                  );
-                  const statusLabel = formatStatusPinjaman(
-                    item.status_pinjaman,
-                  );
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setSelected(item)}
-                      className="w-full rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <h3 className="break-words text-sm font-bold text-slate-900">
-                            {item.nama_debitur}
-                          </h3>
-                          <p className="mt-1 break-all text-xs text-slate-500">
-                            Rekening Pinjaman:{" "}
-                            {formatValue(item.nomor_rekening_pinjaman)}
-                          </p>
-                        </div>
-                        <ChevronRight
-                          size={18}
-                          className="mt-1 shrink-0 text-slate-400"
-                        />
-                      </div>
-                      {(hasJaminanUtama || hasMoralObligasi) && (
-                        <div
-                          className={`mt-4 grid grid-cols-1 gap-3 ${hasJaminanUtama && hasMoralObligasi ? "sm:grid-cols-2" : "sm:grid-cols-1"}`}
-                        >
-                          {hasJaminanUtama && (
-                            <div className="min-w-0 rounded-lg bg-slate-50 p-3">
-                              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                                Jaminan Utama
-                              </p>
-                              <p className="mt-1 break-words text-xs font-medium leading-relaxed text-slate-700">
-                                {item.jaminan_utama}
-                              </p>
-                            </div>
-                          )}
-                          {hasMoralObligasi && (
-                            <div className="min-w-0 rounded-lg bg-slate-50 p-3">
-                              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                                Moral Obligasi
-                              </p>
-                              <p className="mt-1 break-words text-xs font-medium leading-relaxed text-slate-700">
-                                {item.moral_obligasi}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
-                          Status: {statusLabel}
-                        </span>
-                        <span className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
-                          MKS: {formatValue(item.nama_mks)}
-                        </span>
-                        <span className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
-                          Bundel: {formatValue(item.bundel_agunan)}
-                        </span>
-                      </div>
-                      {item.keterangan_warning && (
-                        <div className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-left text-xs text-amber-800">
-                          <AlertCircle size={14} className="mt-0.5 shrink-0" />
-                          <span className="line-clamp-2">
-                            {item.keterangan_warning}
-                          </span>
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
+                {visibleData.map((item) => (
+                  <AgunanCard
+                    key={item.id}
+                    item={item}
+                    onSelect={setSelected}
+                  />
+                ))}
               </div>
+              {visibleData.length < filteredData.length && (
+                <div className="flex justify-center px-4 pb-4">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                    className="rounded-xl border border-slate-200 px-5 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:text-sm"
+                  >
+                    Tampilkan{" "}
+                    {Math.min(
+                      PAGE_SIZE,
+                      filteredData.length - visibleData.length,
+                    )}{" "}
+                    data lagi
+                  </button>
+                </div>
+              )}
             </>
           )}
           <div className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
-            Menampilkan {filteredData.length} dari {data.length} data (PAID OFF)
+            Menampilkan {visibleData.length} dari {filteredData.length}
+            {search ? ` hasil pencarian (total ${data.length})` : ""} data (PAID
+            OFF)
           </div>
         </section>
       </main>
@@ -2148,7 +3443,8 @@ export default function AgunanLunasPage() {
           isAdmin={isAdmin}
           onClose={() => setSelected(null)}
           onEdit={editSelected}
-          onDelete={deleteData}
+          onDelete={requestDelete}
+          onProcess={processPelunasan}
         />
       )}
       {showForm && isAdmin && (
@@ -2161,6 +3457,7 @@ export default function AgunanLunasPage() {
             setModalItem(null);
           }}
           onSave={saveData}
+          onInvalid={notifyErr}
           saving={saving}
         />
       )}
@@ -2181,6 +3478,17 @@ export default function AgunanLunasPage() {
           onPrint={printOpname}
         />
       )}
+      <ImportPreviewModal
+        preview={importPreview}
+        progress={importProgress}
+        onConfirm={runImport}
+        onClose={closeImportPreview}
+      />
+      <ConfirmModal
+        state={confirmState}
+        onCancel={() => setConfirmState(null)}
+      />
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
 }

@@ -33,6 +33,7 @@ import {
   ChevronRight,
   FileSignature,
   TrendingUp,
+  History,
   X,
   ListTodo,
 } from "lucide-react";
@@ -82,6 +83,11 @@ const menuSections = [
         label: "Siatomic & Order Agunan",
         href: "/admin/order-agunan",
         icon: Package,
+      },
+      {
+        label: "History Order Agunan",
+        href: "/admin/history-order-agunan",
+        icon: History,
       },
       { label: "Migrasi Agunan", href: "/admin/migrasi", icon: ArrowLeftRight },
       {

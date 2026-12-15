@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -10,7 +10,7 @@ import {
   Copy,
   FileCheck,
   FileText,
-  Lightbulb,
+  FilePen,
   Package,
   Pencil,
   Truck,
@@ -25,6 +25,7 @@ import {
   Handshake,
 } from "lucide-react";
 
+import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 
 /* =========================================================
@@ -86,6 +87,16 @@ function formatAngka(value) {
   if (value === null || value === undefined) return "—";
 
   return new Intl.NumberFormat("id-ID").format(value);
+}
+
+function formatTanggalPK(value) {
+  if (!value) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(`${String(value).slice(0, 10)}T12:00:00+07:00`));
 }
 
 function formatRupiah(value) {
@@ -199,546 +210,285 @@ function StatCard({
 }
 
 /* =========================================================
+   CACHE (modul) — tampil instan saat kembali ke dashboard
+========================================================= */
+
+const CACHE_TTL = 30_000;
+const unitCache = new Map(); // kode -> { id, kode_unit, nama_unit, namaCabang }
+const statsCache = new Map(); // unit.id -> { at, data }
+let electricityCache = null;
+
+const EMPTY_STATS = {
+  total_pk: null,
+  pk_bulan_ini: null,
+  pk_aktif: null,
+  pk_lunas: null,
+  agunan_lunas: null,
+  agunan_diserahkan: null,
+  draft_penyerahan: null,
+  pending_order: null,
+  pending_migrasi: null,
+  pending_notaris: null,
+  pk_terbaru: [],
+};
+
+function unitCandidates(unit) {
+  return [unit?.value, unit?.code, unit?.kode]
+    .map((v) => String(v || "").trim())
+    .filter(Boolean);
+}
+
+async function resolveUnit(unit) {
+  const candidates = unitCandidates(unit);
+  for (const c of candidates) if (unitCache.has(c)) return unitCache.get(c);
+  if (!candidates.length) return null;
+
+  const { data, error } = await supabase
+    .from("unit")
+    .select("id, kode_unit, nama_unit, cabang_id")
+    .in("kode_unit", candidates)
+    .limit(1);
+  if (error) throw error;
+
+  const row = data?.[0];
+  if (!row) return null;
+
+  let namaCabang = "";
+  if (row.cabang_id) {
+    const { data: cabang } = await supabase
+      .from("cabang")
+      .select("nama_cabang")
+      .eq("id", row.cabang_id)
+      .maybeSingle();
+    namaCabang = cabang?.nama_cabang || "";
+  }
+
+  const resolved = {
+    id: row.id,
+    kode_unit: row.kode_unit,
+    nama_unit: row.nama_unit,
+    namaCabang,
+  };
+  candidates.forEach((c) => unitCache.set(c, resolved));
+  return resolved;
+}
+
+function friendlyError(err, fallback) {
+  const message = String(err?.message || "");
+  if (
+    err?.code === "42501" ||
+    /row-level security|permission denied/i.test(message)
+  )
+    return "Anda tidak punya izin membaca data ini.";
+  if (/failed to fetch|networkerror|load failed/i.test(message))
+    return "Koneksi terputus. Periksa internet Anda lalu coba lagi.";
+  if (/Could not find the function|schema cache/i.test(message))
+    return "Fungsi statistik belum tersedia di database.";
+  return message || fallback;
+}
+
+/* =========================================================
+   TOAST
+========================================================= */
+
+function Toast({ toast, onClose }) {
+  if (!toast) return null;
+  const error = toast.type === "error";
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[120] flex justify-center px-4">
+      <div
+        role="status"
+        className={`pointer-events-auto flex max-w-md items-start gap-2.5 rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg ${
+          error ? "bg-red-700" : "bg-emerald-800"
+        }`}
+      >
+        {error ? (
+          <AlertCircle size={18} className="mt-0.5 shrink-0" />
+        ) : (
+          <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+        )}
+        <span className="min-w-0 break-words">{toast.message}</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Tutup"
+          className="-mr-1 ml-1 shrink-0 rounded p-0.5 text-white/80 hover:text-white"
+        >
+          <X size={15} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
    DASHBOARD ADMIN
 ========================================================= */
 
 export default function AdminDashboardPage() {
+  const { activeUnit } = useUnit();
+  const unitKey = unitCandidates(activeUnit)[0] || "";
+
   /* -------------------- JAM -------------------- */
 
   const [now, setNow] = useState(null);
 
   useEffect(() => {
-    const updateClock = () => setNow(new Date());
-
-    updateClock();
-
-    const timer = setInterval(updateClock, 1000);
-
+    const tick = () => setNow(new Date());
+    tick();
+    const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, []);
 
-  /* -------------------- IDENTITAS -------------------- */
+  /* -------------------- UNIT AKTIF -------------------- */
 
-  const [identity, setIdentity] = useState({
-    nama: "",
-    namaCabang: "",
-    namaUnit: "",
-    kodeUnit: "",
-    unitId: null,
+  const [unit, setUnit] = useState(() => {
+    const first = unitCandidates(activeUnit)[0];
+    return first && unitCache.has(first) ? unitCache.get(first) : null;
   });
-
-  const [identityLoading, setIdentityLoading] = useState(true);
-  const [identityError, setIdentityError] = useState("");
+  const [unitError, setUnitError] = useState("");
 
   /* -------------------- STATISTIK -------------------- */
 
-  const [stats, setStats] = useState({
-    totalPK: null,
-    pkBulanIni: null,
-    pkAktif: null,
-    pkLunas: null,
-    agunanLunas: null,
-    agunanDiserahkan: null,
-    bastFinal: null,
-    pendingOrder: null,
-    pendingMigrasi: null,
-    pendingNotaris: null,
-  });
-
+  const [stats, setStats] = useState(EMPTY_STATS);
   const [statsLoading, setStatsLoading] = useState(true);
+  const [statsRefreshing, setStatsRefreshing] = useState(false);
   const [statsError, setStatsError] = useState("");
-
-  /* -------------------- PK TERBARU -------------------- */
-
-  const [latestPK, setLatestPK] = useState([]);
-  const [latestPKLoading, setLatestPKLoading] = useState(true);
-
-  /* -------------------- MEMO -------------------- */
-
-  const [memo, setMemo] = useState("");
-  const [memoLoading, setMemoLoading] = useState(true);
-  const [memoSaving, setMemoSaving] = useState(false);
-  const [memoModalOpen, setMemoModalOpen] = useState(false);
-  const [memoEditMode, setMemoEditMode] = useState(false);
-  const [memoDraft, setMemoDraft] = useState("");
+  const reqRef = useRef(0);
 
   /* -------------------- LISTRIK -------------------- */
 
-  const [electricityCustomers, setElectricityCustomers] = useState([]);
-  const [electricityLoading, setElectricityLoading] = useState(true);
+  const [electricityCustomers, setElectricityCustomers] = useState(
+    electricityCache || [],
+  );
+  const [electricityLoading, setElectricityLoading] =
+    useState(!electricityCache);
   const [electricitySaving, setElectricitySaving] = useState(false);
   const [electricityModalOpen, setElectricityModalOpen] = useState(false);
   const [selectedElectricity, setSelectedElectricity] = useState(null);
   const [electricityDraftName, setElectricityDraftName] = useState("");
   const [electricityDraftId, setElectricityDraftId] = useState("");
 
-  /* =====================================================
-     LOAD IDENTITAS
-  ===================================================== */
+  /* -------------------- TOAST -------------------- */
 
-  const loadIdentity = useCallback(async () => {
-    setIdentityLoading(true);
-    setIdentityError("");
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
 
-    try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError) throw authError;
-
-      if (!user) {
-        throw new Error("Sesi login tidak ditemukan.");
-      }
-
-      const { data: pengguna, error: penggunaError } = await supabase
-        .from("pengguna")
-        .select("id, pegawai_id, unit_id, role, aktif")
-        .eq("auth_user_id", user.id)
-        .maybeSingle();
-
-      if (penggunaError) throw penggunaError;
-
-      if (!pengguna) {
-        throw new Error("Data pengguna tidak ditemukan.");
-      }
-
-      let pegawaiId = pengguna.pegawai_id || null;
-      let unitId = pengguna.unit_id || null;
-      let nama = "";
-
-      if (pegawaiId) {
-        const { data: pegawai, error: pegawaiError } = await supabase
-          .from("pegawai")
-          .select("id, nama, unit_id")
-          .eq("id", pegawaiId)
-          .maybeSingle();
-
-        if (pegawaiError) throw pegawaiError;
-
-        if (pegawai) {
-          nama = pegawai.nama || "";
-          unitId = unitId || pegawai.unit_id || null;
-        }
-      }
-
-      let namaUnit = "";
-      let kodeUnit = "";
-      let namaCabang = "";
-
-      if (unitId) {
-        const { data: unit, error: unitError } = await supabase
-          .from("unit")
-          .select("id, nama_unit, kode_unit, cabang_id")
-          .eq("id", unitId)
-          .maybeSingle();
-
-        if (unitError) throw unitError;
-
-        if (unit) {
-          namaUnit = unit.nama_unit || "";
-          kodeUnit = unit.kode_unit || "";
-
-          if (unit.cabang_id) {
-            const { data: cabang, error: cabangError } = await supabase
-              .from("cabang")
-              .select("id, nama_cabang")
-              .eq("id", unit.cabang_id)
-              .maybeSingle();
-
-            if (cabangError) throw cabangError;
-
-            namaCabang = cabang?.nama_cabang || "";
-          }
-        }
-      }
-
-      setIdentity({
-        nama,
-        namaCabang,
-        namaUnit,
-        kodeUnit,
-        unitId,
-      });
-    } catch (error) {
-      console.error("Gagal memuat identitas:", error);
-
-      setIdentityError(error?.message || "Identitas gagal dimuat.");
-    } finally {
-      setIdentityLoading(false);
-    }
+  const showToast = useCallback((message, type = "success") => {
+    window.clearTimeout(toastTimer.current);
+    setToast({ message, type });
+    toastTimer.current = window.setTimeout(() => setToast(null), 3500);
   }, []);
 
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
   /* =====================================================
-     LOAD STATISTIK OPERASIONAL
-
-     Semua statistik difilter berdasarkan unit_id.
-
-     PK:
-     - pk
-     - tanggal_pk
-     - status_pk
-
-     AGUNAN:
-     - agunan_lunas_data
-     - serah_terima_agunan_lunas
-     - bast_agunan_lunas
-
-     ORDER/MIGRASI:
-     - pk_agunan.status_order
-     - pk_agunan.status_migrasi
-
-     NOTARIS:
-     - agunan_pengikatan
+     STATISTIK PER UNIT AKTIF
+     Satu panggilan database untuk semua angka + 5 PK terbaru.
+     Cache ditampilkan lebih dulu, lalu diperbarui di latar belakang.
   ===================================================== */
 
-  const loadDashboardData = useCallback(async (unitId) => {
-    if (!unitId) {
+  const loadStats = useCallback(async (unitId, { force = false } = {}) => {
+    if (!unitId) return;
+
+    const cached = statsCache.get(unitId);
+    if (cached) {
+      setStats(cached.data);
       setStatsLoading(false);
-      setLatestPKLoading(false);
-
-      setStatsError(
-        "Unit kerja belum ditentukan. Statistik tidak ditampilkan agar data antarunit tidak tercampur.",
-      );
-
-      return;
+      if (!force && Date.now() - cached.at < CACHE_TTL) {
+        setStatsError("");
+        return;
+      }
+      setStatsRefreshing(true);
+    } else {
+      setStats(EMPTY_STATS);
+      setStatsLoading(true);
     }
 
-    setStatsLoading(true);
-    setLatestPKLoading(true);
-    setStatsError("");
+    const req = ++reqRef.current;
 
     try {
-      const jakartaNow = new Date(
-        new Date().toLocaleString("en-US", {
-          timeZone: "Asia/Jakarta",
-        }),
-      );
-
-      const year = jakartaNow.getFullYear();
-      const month = jakartaNow.getMonth();
-
-      const startMonth = `${year}-${String(month + 1).padStart(2, "0")}-01`;
-
-      const nextMonthDate = new Date(year, month + 1, 1);
-
-      const nextMonth = `${nextMonthDate.getFullYear()}-${String(
-        nextMonthDate.getMonth() + 1,
-      ).padStart(2, "0")}-01`;
-
-      // Helper hitung jumlah data
-      async function countRows(query) {
-        const { count, error } = await query;
-
-        if (error) throw error;
-
-        return count ?? 0;
-      }
-
-      /* ---------------- PK ---------------- */
-
-      const totalPKPromise = countRows(
-        supabase
-          .from("pk")
-          .select("id", { count: "exact", head: true })
-          .eq("unit_id", unitId),
-      );
-
-      const pkBulanIniPromise = countRows(
-        supabase
-          .from("pk")
-          .select("id", { count: "exact", head: true })
-          .eq("unit_id", unitId)
-          .gte("tanggal_pk", startMonth)
-          .lt("tanggal_pk", nextMonth),
-      );
-
-      const pkAktifPromise = countRows(
-        supabase
-          .from("pk")
-          .select("id", { count: "exact", head: true })
-          .eq("unit_id", unitId)
-          .eq("status_pk", "AKTIF"),
-      );
-
-      const pkLunasPromise = countRows(
-        supabase
-          .from("pk")
-          .select("id", { count: "exact", head: true })
-          .eq("unit_id", unitId)
-          .eq("status_pk", "LUNAS"),
-      );
-
-      /* ---------------- AGUNAN LUNAS ---------------- */
-
-      const agunanLunasPromise = countRows(
-        supabase
-          .from("agunan_lunas_data")
-          .select("id", { count: "exact", head: true })
-          .eq("unit_id", unitId),
-      );
-
-      const agunanDiserahkanPromise = countRows(
-        supabase
-          .from("serah_terima_agunan_lunas")
-          .select("id", { count: "exact", head: true })
-          .eq("unit_id", unitId),
-      );
-
-      const bastFinalPromise = countRows(
-        supabase
-          .from("bast_agunan_lunas")
-          .select("id", { count: "exact", head: true })
-          .eq("unit_id", unitId)
-          .eq("status", "FINAL"),
-      );
-
-      /* ---------------- PENDING ORDER ---------------- */
-
-      const pendingOrderPromise = countRows(
-        supabase
-          .from("pk_agunan")
-          .select("id, pk!inner(unit_id)", {
-            count: "exact",
-            head: true,
-          })
-          .eq("pk.unit_id", unitId)
-          .in("status_order", ["PERLU_ORDER", "DALAM_PROSES"]),
-      );
-
-      /* ---------------- PENDING MIGRASI ---------------- */
-
-      const pendingMigrasiPromise = countRows(
-        supabase
-          .from("pk_agunan")
-          .select("id, pk!inner(unit_id)", {
-            count: "exact",
-            head: true,
-          })
-          .eq("pk.unit_id", unitId)
-          .in("status_migrasi", ["PERLU_MIGRASI", "DALAM_PROSES"]),
-      );
-
-      /* ---------------- PENDING NOTARIS ---------------- */
-
-      const pendingNotarisPromise = countRows(
-        supabase
-          .from("agunan_pengikatan")
-          .select("id, pk_agunan!inner(pk!inner(unit_id))", {
-            count: "exact",
-            head: true,
-          })
-          .eq("pk_agunan.pk.unit_id", unitId)
-          .in("status", ["BELUM_DIPROSES", "DALAM_PROSES"]),
-      );
-
-      /* ---------------- PK TERBARU ---------------- */
-
-      const latestPKPromise = supabase
-        .from("pk")
-        .select(
-          `
-          id,
-          nama_debitur,
-          nomor_pk,
-          tanggal_pk,
-          limit_kredit,
-          jenis_pengajuan_kredit,
-          status_pk
-        `,
-        )
-        .eq("unit_id", unitId)
-        .order("tanggal_pk", {
-          ascending: false,
-          nullsFirst: false,
-        })
-        .limit(5);
-
-      /* ---------------- JALANKAN SEMUA ---------------- */
-
-      const [
-        totalPK,
-        pkBulanIni,
-        pkAktif,
-        pkLunas,
-        agunanLunas,
-        agunanDiserahkan,
-        bastFinal,
-        pendingOrder,
-        pendingMigrasi,
-        pendingNotaris,
-        latestPKResult,
-      ] = await Promise.all([
-        totalPKPromise,
-        pkBulanIniPromise,
-        pkAktifPromise,
-        pkLunasPromise,
-        agunanLunasPromise,
-        agunanDiserahkanPromise,
-        bastFinalPromise,
-        pendingOrderPromise,
-        pendingMigrasiPromise,
-        pendingNotarisPromise,
-        latestPKPromise,
-      ]);
-
-      if (latestPKResult.error) {
-        throw latestPKResult.error;
-      }
-
-      setStats({
-        totalPK,
-        pkBulanIni,
-        pkAktif,
-        pkLunas,
-        agunanLunas,
-        agunanDiserahkan,
-        bastFinal,
-        pendingOrder,
-        pendingMigrasi,
-        pendingNotaris,
+      const { data, error } = await supabase.rpc("dashboard_admin_stats", {
+        p_unit_id: unitId,
       });
-
-      setLatestPK(latestPKResult.data || []);
-    } catch (error) {
-      console.error("Gagal memuat statistik dashboard:", error);
-
-      setStatsError(
-        error?.message ||
-          "Statistik dashboard gagal dimuat. Periksa izin akses Supabase.",
-      );
-    } finally {
-      setStatsLoading(false);
-      setLatestPKLoading(false);
-    }
-  }, []);
-
-  /* =====================================================
-     LOAD MEMO
-  ===================================================== */
-
-  const loadMemo = useCallback(async () => {
-    setMemoLoading(true);
-
-    try {
-      const { data, error } = await supabase
-        .from("dashboard_settings")
-        .select("id, memo")
-        .eq("id", 1)
-        .maybeSingle();
-
       if (error) throw error;
+      if (req !== reqRef.current) return;
 
-      setMemo(data?.memo || "");
-    } catch (error) {
-      console.error("Gagal mengambil memo:", error);
+      const next = { ...EMPTY_STATS, ...(data || {}) };
+      statsCache.set(unitId, { at: Date.now(), data: next });
+      setStats(next);
+      setStatsError("");
+    } catch (err) {
+      if (req !== reqRef.current) return;
+      console.error("Gagal memuat statistik dashboard:", err);
+      setStatsError(friendlyError(err, "Statistik dashboard gagal dimuat."));
     } finally {
-      setMemoLoading(false);
+      if (req === reqRef.current) {
+        setStatsLoading(false);
+        setStatsRefreshing(false);
+      }
     }
   }, []);
 
+  /* ----- unit aktif berubah -> cari unit, lalu muat statistiknya ----- */
+
+  useEffect(() => {
+    let alive = true;
+
+    (async () => {
+      try {
+        setUnitError("");
+        const u = await resolveUnit(activeUnit);
+        if (!alive) return;
+
+        if (!u) {
+          setUnit(null);
+          setStatsLoading(false);
+          setUnitError(
+            "Unit kerja belum ditentukan. Statistik tidak ditampilkan agar data antarunit tidak tercampur.",
+          );
+          return;
+        }
+
+        setUnit(u);
+        loadStats(u.id);
+      } catch (err) {
+        if (!alive) return;
+        setStatsLoading(false);
+        setUnitError(friendlyError(err, "Data unit gagal dimuat."));
+      }
+    })();
+
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unitKey]);
+
   /* =====================================================
-     LOAD LISTRIK
+     LISTRIK
   ===================================================== */
 
   const loadElectricity = useCallback(async () => {
-    setElectricityLoading(true);
-
     try {
       const { data, error } = await supabase
         .from("dashboard_electricity_customers")
         .select("id, customer_name, customer_id, sort_order")
         .order("sort_order", { ascending: true });
-
       if (error) throw error;
-
-      setElectricityCustomers(data || []);
-    } catch (error) {
-      console.error("Gagal mengambil data listrik:", error);
-      setElectricityCustomers([]);
+      electricityCache = data || [];
+      setElectricityCustomers(electricityCache);
+    } catch (err) {
+      console.error("Gagal mengambil data listrik:", err);
+      if (!electricityCache) setElectricityCustomers([]);
     } finally {
       setElectricityLoading(false);
     }
   }, []);
 
-  /* =====================================================
-     INITIAL LOAD
-  ===================================================== */
-
   useEffect(() => {
-    loadIdentity();
-    loadMemo();
     loadElectricity();
-  }, [loadIdentity, loadMemo, loadElectricity]);
-
-  /* =====================================================
-     LOAD STATISTIK SETELAH IDENTITAS TERSEDIA
-  ===================================================== */
-
-  useEffect(() => {
-    if (identityLoading) return;
-
-    loadDashboardData(identity.unitId);
-  }, [identity.unitId, identityLoading, loadDashboardData]);
-
-  /* =====================================================
-     REFRESH DASHBOARD
-  ===================================================== */
-
-  const refreshDashboard = useCallback(() => {
-    if (identity.unitId) {
-      loadDashboardData(identity.unitId);
-    } else {
-      loadIdentity();
-    }
-  }, [identity.unitId, loadDashboardData, loadIdentity]);
-
-  /* =====================================================
-     MEMO
-  ===================================================== */
-
-  function openMemoModal() {
-    setMemoDraft(memo);
-    setMemoEditMode(false);
-    setMemoModalOpen(true);
-  }
-
-  async function saveMemo() {
-    setMemoSaving(true);
-
-    try {
-      const { data, error } = await supabase
-        .from("dashboard_settings")
-        .update({
-          memo: memoDraft,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", 1)
-        .select("id")
-        .maybeSingle();
-
-      if (error) throw error;
-
-      if (!data) {
-        throw new Error(
-          "Memo tidak diperbarui. Periksa data id = 1 dan izin database.",
-        );
-      }
-
-      setMemo(memoDraft);
-      setMemoEditMode(false);
-    } catch (error) {
-      console.error("Gagal menyimpan memo:", error);
-      alert(error?.message || "Memo gagal disimpan.");
-    } finally {
-      setMemoSaving(false);
-    }
-  }
-
-  /* =====================================================
-     LISTRIK
-  ===================================================== */
+  }, [loadElectricity]);
 
   function openElectricityModal(customer) {
     setSelectedElectricity(customer);
@@ -749,7 +499,6 @@ export default function AdminDashboardPage() {
 
   function closeElectricityModal() {
     if (electricitySaving) return;
-
     setElectricityModalOpen(false);
     setSelectedElectricity(null);
   }
@@ -761,7 +510,7 @@ export default function AdminDashboardPage() {
     const customerId = electricityDraftId.trim();
 
     if (!customerName || !customerId) {
-      alert("Nama pelanggan dan IDPEL wajib diisi.");
+      showToast("Nama pelanggan dan IDPEL wajib diisi.", "error");
       return;
     }
 
@@ -780,30 +529,25 @@ export default function AdminDashboardPage() {
         .maybeSingle();
 
       if (error) throw error;
-
-      if (!data) {
+      if (!data)
         throw new Error(
           "Data listrik tidak diperbarui. Periksa izin database.",
         );
-      }
 
-      setElectricityCustomers((current) =>
-        current.map((item) =>
-          item.id === selectedElectricity.id
-            ? {
-                ...item,
-                customer_name: customerName,
-                customer_id: customerId,
-              }
-            : item,
-        ),
+      const updated = electricityCustomers.map((item) =>
+        item.id === selectedElectricity.id
+          ? { ...item, customer_name: customerName, customer_id: customerId }
+          : item,
       );
+      electricityCache = updated;
+      setElectricityCustomers(updated);
 
       setElectricityModalOpen(false);
       setSelectedElectricity(null);
-    } catch (error) {
-      console.error("Gagal menyimpan data listrik:", error);
-      alert(error?.message || "Data listrik gagal disimpan.");
+      showToast("Data pelanggan listrik tersimpan.");
+    } catch (err) {
+      console.error("Gagal menyimpan data listrik:", err);
+      showToast(friendlyError(err, "Data listrik gagal disimpan."), "error");
     } finally {
       setElectricitySaving(false);
     }
@@ -811,28 +555,32 @@ export default function AdminDashboardPage() {
 
   async function copyElectricityId(customerId) {
     if (!customerId) {
-      alert("IDPEL belum tersedia.");
+      showToast("IDPEL belum tersedia.", "error");
       return;
     }
-
     try {
       await navigator.clipboard.writeText(customerId);
-      alert("IDPEL berhasil disalin.");
-    } catch (error) {
-      console.error("Gagal menyalin IDPEL:", error);
-      alert("IDPEL gagal disalin.");
+      showToast("IDPEL berhasil disalin.");
+    } catch {
+      showToast("IDPEL gagal disalin.", "error");
     }
-  }
-
-  function getMemoPreview() {
-    if (!memo.trim()) return "Belum ada memo.";
-
-    return memo.length > 140 ? `${memo.slice(0, 140)}...` : memo;
   }
 
   /* =====================================================
      TAMPILAN
   ===================================================== */
+
+  const busy = statsLoading || statsRefreshing;
+  const latestPK = stats.pk_terbaru || [];
+  const unitLabel = unit
+    ? [unit.kode_unit, unit.nama_unit].filter(Boolean).join(" · ")
+    : "";
+
+  const pendingByLabel = {
+    "Pending Order": stats.pending_order,
+    "Pending Migrasi": stats.pending_migrasi,
+    "Pending Notaris": stats.pending_notaris,
+  };
 
   return (
     <div className="min-h-full space-y-6 bg-slate-50/60 pb-8">
@@ -851,8 +599,8 @@ export default function AdminDashboardPage() {
             </h1>
 
             <p className="mt-2 max-w-2xl text-sm leading-6 text-emerald-50">
-              Pantau aktivitas operasional, statistik PK, pengelolaan agunan,
-              memo, dan pengingat pembayaran dari satu halaman.
+              Pantau statistik PK, pengelolaan agunan, dan pengingat pembayaran
+              untuk unit yang sedang aktif.
             </p>
           </div>
 
@@ -866,40 +614,25 @@ export default function AdminDashboardPage() {
                 <p className="text-xs text-emerald-100">Cabang</p>
 
                 <p className="mt-1 break-words text-sm font-bold">
-                  {identityLoading
-                    ? "Memuat cabang..."
-                    : identity.namaCabang || "Cabang belum tersedia"}
+                  {unit
+                    ? unit.namaCabang || "Cabang belum tersedia"
+                    : "Memuat cabang..."}
                 </p>
 
-                <p className="mt-2 text-xs text-emerald-100">Unit kerja</p>
+                <p className="mt-2 text-xs text-emerald-100">Unit aktif</p>
 
                 <p className="mt-0.5 break-words text-sm font-semibold">
-                  {identityLoading
-                    ? "Memuat unit..."
-                    : [identity.kodeUnit, identity.namaUnit]
-                        .filter(Boolean)
-                        .join(" · ") || "Unit belum ditentukan"}
+                  {unit
+                    ? unitLabel || "Unit belum ditentukan"
+                    : "Memuat unit..."}
                 </p>
               </div>
-
-              <button
-                type="button"
-                onClick={loadIdentity}
-                disabled={identityLoading}
-                title="Muat ulang identitas"
-                className="rounded-lg p-2 text-white/80 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
-              >
-                <RefreshCw
-                  size={16}
-                  className={identityLoading ? "animate-spin" : ""}
-                />
-              </button>
             </div>
 
-            {identityError && (
+            {unitError && (
               <div className="mt-3 flex gap-2 rounded-lg bg-red-950/20 p-2.5 text-xs leading-5 text-red-100">
                 <AlertCircle size={15} className="mt-0.5 shrink-0" />
-                <span>{identityError}</span>
+                <span>{unitError}</span>
               </div>
             )}
           </div>
@@ -921,7 +654,7 @@ export default function AdminDashboardPage() {
         </div>
       </section>
 
-      {/* STATISTIK PK */}
+      {/* STATISTIK */}
 
       <section>
         <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -931,20 +664,19 @@ export default function AdminDashboardPage() {
             </h2>
 
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              Data aktual berdasarkan unit kerja yang sedang ditampilkan.
+              {unitLabel
+                ? `Data unit ${unitLabel}. Ganti unit lewat pilihan unit aktif.`
+                : "Data berdasarkan unit kerja yang sedang aktif."}
             </p>
           </div>
 
           <button
             type="button"
-            onClick={refreshDashboard}
-            disabled={statsLoading || identityLoading}
+            onClick={() => unit && loadStats(unit.id, { force: true })}
+            disabled={busy || !unit}
             className="inline-flex w-fit items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
           >
-            <RefreshCw
-              size={14}
-              className={statsLoading ? "animate-spin" : ""}
-            />
+            <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
             Perbarui Statistik
           </button>
         </div>
@@ -959,8 +691,8 @@ export default function AdminDashboardPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             label="Total PK"
-            value={formatAngka(stats.totalPK)}
-            description="Seluruh PK pada unit kerja"
+            value={formatAngka(stats.total_pk)}
+            description="Seluruh PK pada unit aktif"
             icon={Wallet}
             color="emerald"
             loading={statsLoading}
@@ -969,7 +701,7 @@ export default function AdminDashboardPage() {
 
           <StatCard
             label="PK Bulan Ini"
-            value={formatAngka(stats.pkBulanIni)}
+            value={formatAngka(stats.pk_bulan_ini)}
             description="Berdasarkan tanggal PK bulan berjalan"
             icon={CalendarDays}
             color="blue"
@@ -979,7 +711,7 @@ export default function AdminDashboardPage() {
 
           <StatCard
             label="PK Aktif"
-            value={formatAngka(stats.pkAktif)}
+            value={formatAngka(stats.pk_aktif)}
             description="Pinjaman dengan status aktif"
             icon={Activity}
             color="cyan"
@@ -989,7 +721,7 @@ export default function AdminDashboardPage() {
 
           <StatCard
             label="PK Lunas"
-            value={formatAngka(stats.pkLunas)}
+            value={formatAngka(stats.pk_lunas)}
             description="Pinjaman yang telah lunas"
             icon={CheckCircle2}
             color="emerald"
@@ -999,8 +731,8 @@ export default function AdminDashboardPage() {
 
           <StatCard
             label="Data Agunan Lunas"
-            value={formatAngka(stats.agunanLunas)}
-            description="Data debitur/pinjaman pada daftar agunan lunas"
+            value={formatAngka(stats.agunan_lunas)}
+            description="Debitur lunas yang agunannya belum diserahkan"
             icon={ShieldCheck}
             color="amber"
             loading={statsLoading}
@@ -1008,27 +740,28 @@ export default function AdminDashboardPage() {
           />
 
           <StatCard
-            label="Agunan Diserahkan"
-            value={formatAngka(stats.agunanDiserahkan)}
-            description="Catatan penyerahan agunan lunas"
-            icon={Handshake}
-            color="blue"
+            label="Draft Penyerahan"
+            value={formatAngka(stats.draft_penyerahan)}
+            description="BAST tersimpan, menunggu bukti penyerahan"
+            icon={FilePen}
+            color="violet"
             loading={statsLoading}
+            href="/admin/penyerahan-agunan-lunas/draft"
           />
 
           <StatCard
-            label="BAST Final"
-            value={formatAngka(stats.bastFinal)}
-            description="BAST agunan lunas yang telah final"
-            icon={FileCheck}
-            color="violet"
+            label="Agunan Diserahkan"
+            value={formatAngka(stats.agunan_diserahkan)}
+            description="Bukti penyerahan agunan lunas"
+            icon={Handshake}
+            color="blue"
             loading={statsLoading}
-            href="/admin/agunan-lunas"
+            href="/admin/penyerahan-agunan-lunas"
           />
 
           <StatCard
             label="Pending Order"
-            value={formatAngka(stats.pendingOrder)}
+            value={formatAngka(stats.pending_order)}
             description="Agunan yang perlu order atau sedang diproses"
             icon={Package}
             color="amber"
@@ -1038,7 +771,7 @@ export default function AdminDashboardPage() {
 
           <StatCard
             label="Pending Migrasi"
-            value={formatAngka(stats.pendingMigrasi)}
+            value={formatAngka(stats.pending_migrasi)}
             description="Agunan yang perlu atau sedang migrasi"
             icon={Truck}
             color="violet"
@@ -1048,7 +781,7 @@ export default function AdminDashboardPage() {
 
           <StatCard
             label="Pending Notaris"
-            value={formatAngka(stats.pendingNotaris)}
+            value={formatAngka(stats.pending_notaris)}
             description="Pengikatan yang belum selesai diproses"
             icon={FileText}
             color="red"
@@ -1058,121 +791,79 @@ export default function AdminDashboardPage() {
         </div>
       </section>
 
-      {/* MEMO DAN LISTRIK */}
+      {/* LISTRIK */}
 
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {/* MEMO */}
-
-        <button
-          type="button"
-          onClick={openMemoModal}
-          className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-amber-300 hover:shadow-md"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                <Lightbulb size={21} />
-              </div>
-
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">Memo</h2>
-
-                <p className="mt-1 text-xs text-slate-500">
-                  Catatan penting bersama
-                </p>
-              </div>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+              <Activity size={21} />
             </div>
 
-            <ArrowUpRight
-              size={18}
-              className="text-slate-300 transition group-hover:text-amber-700"
-            />
-          </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Pembayaran Listrik
+              </h2>
 
-          <div className="mt-4 min-h-[76px] rounded-xl bg-slate-50 p-3">
-            {memoLoading ? (
-              <p className="text-xs text-slate-400">Memuat memo...</p>
-            ) : (
-              <p className="whitespace-pre-wrap text-xs leading-5 text-slate-600">
-                {getMemoPreview()}
+              <p className="mt-1 text-xs text-slate-500">
+                Pengingat pembayaran setiap tanggal 5
               </p>
-            )}
-          </div>
-
-          <p className="mt-3 text-xs font-semibold text-amber-700">
-            Buka dan kelola memo
-          </p>
-        </button>
-
-        {/* LISTRIK */}
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                <Activity size={21} />
-              </div>
-
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Pembayaran Listrik
-                </h2>
-
-                <p className="mt-1 text-xs text-slate-500">
-                  Pengingat pembayaran setiap tanggal 5
-                </p>
-              </div>
             </div>
-
-            <span className="w-fit rounded-full bg-blue-50 px-3 py-1 text-[10px] font-semibold text-blue-700">
-              {electricityLoading
-                ? "Memuat..."
-                : `${electricityCustomers.length} IDPEL`}
-            </span>
           </div>
 
-          <div className="mt-4 overflow-hidden rounded-xl border border-slate-100">
-            {electricityLoading ? (
-              <div className="p-4 text-xs text-slate-400">
-                Memuat data pelanggan...
-              </div>
-            ) : electricityCustomers.length === 0 ? (
-              <div className="p-4 text-xs leading-5 text-slate-500">
-                Belum ada data pelanggan listrik, atau data tidak dapat diakses.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {electricityCustomers.slice(0, 4).map((customer) => (
-                  <button
-                    key={customer.id}
-                    type="button"
-                    onClick={() => openElectricityModal(customer)}
-                    className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-slate-50"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-slate-800">
-                        {customer.customer_name || "-"}
-                      </p>
-
-                      <p className="mt-1 truncate font-mono text-[11px] text-slate-400">
-                        {customer.customer_id || "-"}
-                      </p>
-                    </div>
-
-                    <ArrowUpRight
-                      size={16}
-                      className="shrink-0 text-slate-300 group-hover:text-blue-700"
-                    />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <p className="mt-3 text-[11px] text-slate-400">
-            Pilih pelanggan untuk mengubah nama atau IDPEL.
-          </p>
+          <span className="w-fit rounded-full bg-blue-50 px-3 py-1 text-[10px] font-semibold text-blue-700">
+            {electricityLoading
+              ? "Memuat..."
+              : `${electricityCustomers.length} IDPEL`}
+          </span>
         </div>
+
+        <div className="mt-4 overflow-hidden rounded-xl border border-slate-100">
+          {electricityLoading ? (
+            <div className="space-y-2 p-3">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="h-12 animate-pulse rounded-lg bg-slate-100"
+                />
+              ))}
+            </div>
+          ) : electricityCustomers.length === 0 ? (
+            <div className="p-4 text-xs leading-5 text-slate-500">
+              Belum ada data pelanggan listrik, atau data tidak dapat diakses.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-2 md:divide-y-0">
+              {electricityCustomers.map((customer) => (
+                <button
+                  key={customer.id}
+                  type="button"
+                  onClick={() => openElectricityModal(customer)}
+                  className="group flex w-full items-center justify-between gap-3 border-slate-100 px-4 py-3 text-left transition hover:bg-slate-50 md:border-b"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-800">
+                      {customer.customer_name || "-"}
+                    </p>
+
+                    <p className="mt-1 truncate font-mono text-[11px] text-slate-400">
+                      {customer.customer_id || "-"}
+                    </p>
+                  </div>
+
+                  <Pencil
+                    size={15}
+                    className="shrink-0 text-slate-300 group-hover:text-blue-700"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <p className="mt-3 text-[11px] text-slate-400">
+          Pilih pelanggan untuk mengubah nama atau IDPEL.
+        </p>
       </section>
 
       {/* MY WORK */}
@@ -1189,15 +880,8 @@ export default function AdminDashboardPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {works.map((item) => {
             const Icon = item.icon;
-
-            const pendingValue =
-              item.label === "Pending Order"
-                ? stats.pendingOrder
-                : item.label === "Pending Migrasi"
-                  ? stats.pendingMigrasi
-                  : item.label === "Pending Notaris"
-                    ? stats.pendingNotaris
-                    : null;
+            const pendingValue = pendingByLabel[item.label] ?? null;
+            const hasBadge = item.label in pendingByLabel;
 
             return (
               <Link
@@ -1210,13 +894,11 @@ export default function AdminDashboardPage() {
                     <Icon size={21} />
                   </div>
 
-                  {pendingValue !== null && (
+                  {hasBadge ? (
                     <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700">
                       {statsLoading ? "..." : formatAngka(pendingValue)}
                     </span>
-                  )}
-
-                  {pendingValue === null && (
+                  ) : (
                     <ArrowUpRight
                       size={18}
                       className="text-slate-300 transition group-hover:text-emerald-700"
@@ -1251,7 +933,7 @@ export default function AdminDashboardPage() {
             </h2>
 
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              Lima data PK terakhir berdasarkan tanggal PK.
+              Lima data PK terakhir pada unit aktif.
             </p>
           </div>
 
@@ -1264,11 +946,11 @@ export default function AdminDashboardPage() {
           </Link>
         </div>
 
-        {latestPKLoading ? (
+        {statsLoading ? (
           <div className="space-y-3 p-5">
-            {[1, 2, 3].map((item) => (
+            {[1, 2, 3].map((n) => (
               <div
-                key={item}
+                key={n}
                 className="h-14 animate-pulse rounded-xl bg-slate-100"
               />
             ))}
@@ -1284,7 +966,7 @@ export default function AdminDashboardPage() {
             </h3>
 
             <p className="mt-2 max-w-md text-xs leading-5 text-slate-500">
-              Belum terdapat data PK pada unit kerja ini.
+              Belum terdapat data PK pada unit ini.
             </p>
 
             <Link
@@ -1296,69 +978,76 @@ export default function AdminDashboardPage() {
             </Link>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left">
-              <thead className="bg-slate-50">
-                <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="px-5 py-3">Debitur</th>
-                  <th className="px-5 py-3">Nomor PK</th>
-                  <th className="px-5 py-3">Tanggal PK</th>
-                  <th className="px-5 py-3">Jenis Kredit</th>
-                  <th className="px-5 py-3">Limit Kredit</th>
-                  <th className="px-5 py-3">Status</th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-slate-100">
-                {latestPK.map((pk) => (
-                  <tr key={pk.id} className="transition hover:bg-slate-50">
-                    <td className="px-5 py-4">
-                      <p className="text-xs font-semibold text-slate-800">
-                        {pk.nama_debitur || "-"}
-                      </p>
-                    </td>
-
-                    <td className="px-5 py-4 font-mono text-xs text-slate-600">
-                      {pk.nomor_pk || "-"}
-                    </td>
-
-                    <td className="px-5 py-4 text-xs text-slate-600">
-                      {pk.tanggal_pk
-                        ? new Intl.DateTimeFormat("id-ID", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                            timeZone: "Asia/Jakarta",
-                          }).format(new Date(`${pk.tanggal_pk}T12:00:00+07:00`))
-                        : "-"}
-                    </td>
-
-                    <td className="px-5 py-4 text-xs font-medium text-slate-600">
-                      {pk.jenis_pengajuan_kredit || "-"}
-                    </td>
-
-                    <td className="px-5 py-4 text-xs font-semibold text-slate-700">
-                      {formatRupiah(pk.limit_kredit)}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                          pk.status_pk === "LUNAS"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : pk.status_pk === "AKTIF"
-                              ? "bg-blue-50 text-blue-700"
-                              : "bg-slate-100 text-slate-600"
-                        }`}
-                      >
-                        {pk.status_pk || "BELUM DITENTUKAN"}
-                      </span>
-                    </td>
+          <>
+            {/* Desktop: tabel tanpa geser */}
+            <div className="hidden md:block">
+              <table className="w-full table-fixed text-left">
+                <thead className="bg-slate-50">
+                  <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500">
+                    <th className="w-[24%] px-5 py-3">Debitur</th>
+                    <th className="w-[20%] px-5 py-3">Nomor PK</th>
+                    <th className="w-[13%] px-5 py-3">Tanggal PK</th>
+                    <th className="w-[13%] px-5 py-3">Jenis Kredit</th>
+                    <th className="w-[16%] px-5 py-3">Limit Kredit</th>
+                    <th className="w-[14%] px-5 py-3">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100">
+                  {latestPK.map((pk) => (
+                    <tr key={pk.id} className="transition hover:bg-slate-50">
+                      <td className="px-5 py-4">
+                        <p className="break-words text-xs font-semibold text-slate-800">
+                          {pk.nama_debitur || "-"}
+                        </p>
+                      </td>
+                      <td className="break-words px-5 py-4 font-mono text-xs text-slate-600">
+                        {pk.nomor_pk || "-"}
+                      </td>
+                      <td className="px-5 py-4 text-xs text-slate-600">
+                        {formatTanggalPK(pk.tanggal_pk)}
+                      </td>
+                      <td className="px-5 py-4 text-xs font-medium text-slate-600">
+                        {pk.jenis_pengajuan_kredit || "-"}
+                      </td>
+                      <td className="px-5 py-4 text-xs font-semibold text-slate-700">
+                        {formatRupiah(pk.limit_kredit)}
+                      </td>
+                      <td className="px-5 py-4">
+                        <StatusPK value={pk.status_pk} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* HP: kartu */}
+            <ul className="divide-y divide-slate-100 md:hidden">
+              {latestPK.map((pk) => (
+                <li key={pk.id} className="space-y-2 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 break-words text-sm font-bold text-slate-800">
+                      {pk.nama_debitur || "-"}
+                    </p>
+                    <StatusPK value={pk.status_pk} />
+                  </div>
+
+                  <p className="break-words font-mono text-xs text-slate-500">
+                    {pk.nomor_pk || "Nomor PK belum ada"}
+                  </p>
+
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                    <span>{formatTanggalPK(pk.tanggal_pk)}</span>
+                    <span>{pk.jenis_pengajuan_kredit || "-"}</span>
+                    <span className="font-semibold text-slate-700">
+                      {formatRupiah(pk.limit_kredit)}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
 
@@ -1371,80 +1060,6 @@ export default function AdminDashboardPage() {
           {now ? `Diperbarui ${formatWaktu(now)} WIB` : "Memuat waktu..."}
         </span>
       </footer>
-
-      {/* MODAL MEMO */}
-
-      {memoModalOpen && (
-        <Modal
-          title="Memo Dashboard"
-          onClose={() => {
-            if (!memoSaving) setMemoModalOpen(false);
-          }}
-          width="max-w-xl"
-        >
-          {!memoEditMode ? (
-            <div className="space-y-5">
-              <div className="min-h-28 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                {memo ? (
-                  <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">
-                    {memo}
-                  </p>
-                ) : (
-                  <p className="text-sm text-slate-400">Belum ada memo.</p>
-                )}
-              </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMemoDraft(memo);
-                    setMemoEditMode(true);
-                  }}
-                  className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-800"
-                >
-                  <Pencil size={14} />
-                  Edit Memo
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <textarea
-                value={memoDraft}
-                onChange={(event) => setMemoDraft(event.target.value)}
-                rows={7}
-                autoFocus
-                placeholder="Tulis memo atau informasi penting..."
-                className="w-full resize-y rounded-xl border border-slate-200 px-4 py-3 text-sm leading-6 text-slate-700 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              />
-
-              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  disabled={memoSaving}
-                  onClick={() => {
-                    setMemoDraft(memo);
-                    setMemoEditMode(false);
-                  }}
-                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  Batal
-                </button>
-
-                <button
-                  type="button"
-                  disabled={memoSaving}
-                  onClick={saveMemo}
-                  className="rounded-xl bg-emerald-800 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
-                >
-                  {memoSaving ? "Menyimpan..." : "Simpan Memo"}
-                </button>
-              </div>
-            </div>
-          )}
-        </Modal>
-      )}
 
       {/* MODAL LISTRIK */}
 
@@ -1521,6 +1136,24 @@ export default function AdminDashboardPage() {
           </div>
         </Modal>
       )}
+
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
+  );
+}
+
+function StatusPK({ value }) {
+  const cls =
+    value === "LUNAS"
+      ? "bg-emerald-50 text-emerald-700"
+      : value === "AKTIF"
+        ? "bg-blue-50 text-blue-700"
+        : "bg-slate-100 text-slate-600";
+  return (
+    <span
+      className={`inline-flex shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${cls}`}
+    >
+      {value || "BELUM DITENTUKAN"}
+    </span>
   );
 }

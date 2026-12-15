@@ -26,8 +26,13 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
-  Copy,
-  Printer,
+  Download,
+  ImagePlus,
+  Send,
+  RotateCcw,
+  Pencil,
+  Camera,
+  Eye,
   Trash2,
   RefreshCw,
   Loader2,
@@ -121,6 +126,2235 @@ const mapRow = (row, unitName = "") => ({
   lockedAt: row.locked_at || null,
 });
 
+/* ============================================================
+ * SURAT PENGAMBILAN AGUNAN — konstanta & helper
+ * ============================================================ */
+
+const UNIT_LABELS = {
+  "JKK 1": "Kuamang Kuning 1",
+  "JKK 2": "Kuamang Kuning 2",
+};
+
+const KETERANGAN_OPTIONS = [
+  "TOP UP",
+  "LUNAS",
+  "MIGRASI ULANG",
+  "PENDINGAN NOTARIS SELESAI",
+  "MIGRASI ULANG SAPU BERSIH",
+];
+
+// {NO} dan {TAHUN} diganti otomatis. Template boleh diubah lewat form.
+const DEFAULT_NOMOR_TEMPLATE = "NRF.R02.JBI.Um.JKK/ {NO} /{TAHUN}";
+
+const BULAN_ID = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+const todayISO = () => {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+};
+
+// "2026-10-20" -> "20 Oktober 2026"
+const formatTanggalSurat = (iso) => {
+  const [y, m, d] = String(iso || "")
+    .split("-")
+    .map(Number);
+  if (!y || !m || !d) return "";
+  return `${d} ${BULAN_ID[m - 1]} ${y}`;
+};
+
+// "2026-10-20" -> "20102026" (untuk nama file)
+const formatTanggalFile = (iso) => {
+  const [y, m, d] = String(iso || "").split("-");
+  if (!y || !m || !d) return "";
+  return `${d}${m}${y}`;
+};
+
+const buildNomorSurat = (template, nomorUrut, iso) => {
+  const year =
+    String(iso || "").split("-")[0] || String(new Date().getFullYear());
+  const no = String(nomorUrut ?? "").trim() || "....";
+  return String(template || DEFAULT_NOMOR_TEMPLATE)
+    .replace(/\{NO\}/gi, no)
+    .replace(/\{TAHUN\}/gi, year);
+};
+
+// "SHM NO 1 AN A; SHM NO 2 AN B" / baris baru -> ["SHM NO 1 AN A", "SHM NO 2 AN B"]
+const parseAgunanLines = (value) => {
+  const text = String(value ?? "").trim();
+  if (!text || text === "-") return [];
+
+  return text
+    .split(/\r?\n|;|\|/)
+    .map((line) => line.replace(/^\s*[-•*]\s*/, "").trim())
+    .filter(Boolean);
+};
+
+const sanitizePdfText = (value) =>
+  String(value ?? "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^\x20-\x7E]/g, "")
+    .trim();
+
+const downloadBlob = (blob, filename) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+};
+
+const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+const formatFileSize = (bytes) => {
+  if (!bytes && bytes !== 0) return "";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+// Baca lebar/tinggi PNG dari header (supaya logo tidak gepeng di Word).
+const readPngSize = (bytes) => {
+  try {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  } catch {
+    return { width: 150, height: 48 };
+  }
+};
+
+const fetchLogoBytes = async () => {
+  try {
+    const res = await fetch("/mandiri-logo.png");
+    if (!res.ok) return null;
+    return new Uint8Array(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+};
+
+// Batas ukuran per gambar bukti paid off (maks. 2 MB, dibuat sedikit di bawahnya).
+const MAX_IMAGE_BYTES = 1.9 * 1024 * 1024;
+
+const canvasToJpegBlob = (canvas, quality) =>
+  new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) =>
+        blob ? resolve(blob) : reject(new Error("Gagal memproses gambar.")),
+      "image/jpeg",
+      quality,
+    ),
+  );
+
+const loadImageFromFile = (file) =>
+  new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("File bukan gambar yang valid."));
+    };
+    img.src = url;
+  });
+
+// Gambar apa pun (png/jpg/webp/dll) -> JPEG. Dikompres bertahap (kualitas dan
+// dimensi turun sedikit demi sedikit) sampai <= 2 MB, tetap tajam untuk dibaca.
+const imageFileToJpeg = async (file) => {
+  const img = await loadImageFromFile(file);
+
+  const attempts = [
+    [2200, 0.9],
+    [2000, 0.85],
+    [1800, 0.8],
+    [1600, 0.75],
+    [1400, 0.7],
+    [1200, 0.65],
+    [1000, 0.6],
+  ];
+
+  let last = null;
+
+  for (const [maxSide, quality] of attempts) {
+    const scale = Math.min(
+      1,
+      maxSide / Math.max(img.naturalWidth, img.naturalHeight),
+    );
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await canvasToJpegBlob(canvas, quality);
+    last = { blob, width, height };
+
+    if (blob.size <= MAX_IMAGE_BYTES) break;
+  }
+
+  return last;
+};
+
+// Gabungkan beberapa file menjadi satu ZIP. files = [{ name, blob }]
+const buildZipBlob = async (files) => {
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  for (const file of files) {
+    zip.file(file.name, await file.blob.arrayBuffer());
+  }
+  return zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+};
+
+/* ------------------------------------------------------------
+ * Excel: template, ekspor, dan pembacaan kolom saat import
+ * ---------------------------------------------------------- */
+const IMPORT_FIELDS = [
+  "debitur",
+  "rekening",
+  "label",
+  "status",
+  "agunan",
+  "moral",
+  "mbu",
+];
+
+// Posisi kolom pada file SIATOMIC asli (A, B, C, D, U, X, AC)
+const LEGACY_COLUMNS = {
+  debitur: 0,
+  rekening: 1,
+  label: 2,
+  status: 3,
+  agunan: 20,
+  moral: 23,
+  mbu: 28,
+};
+
+const HEADER_ALIASES = {
+  debitur: ["debitur", "namadebitur", "nama"],
+  rekening: ["rekeningpinjaman", "rekening", "norekening", "nomorrekening"],
+  label: ["label"],
+  status: ["statusdokumen", "status"],
+  agunan: ["agunanutama", "agunan", "jenisagunan"],
+  moral: ["moralobligation", "moral"],
+  mbu: ["mbu", "unit"],
+};
+
+const normalizeHeader = (value) =>
+  String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+// Template baru dibaca lewat nama header; file SIATOMIC lama lewat posisi kolom.
+const resolveImportColumns = (headerRow = []) => {
+  const named = {};
+
+  headerRow.forEach((value, index) => {
+    const key = normalizeHeader(value);
+    if (!key) return;
+
+    for (const field of IMPORT_FIELDS) {
+      if (named[field] === undefined && HEADER_ALIASES[field].includes(key)) {
+        named[field] = index;
+      }
+    }
+  });
+
+  const hasNamedHeader =
+    named.debitur !== undefined && named.rekening !== undefined;
+  const isWide = headerRow.length > 28;
+
+  if (!hasNamedHeader) return { ...LEGACY_COLUMNS, hasHeader: false };
+
+  const result = { hasHeader: true };
+  IMPORT_FIELDS.forEach((field) => {
+    result[field] =
+      named[field] !== undefined
+        ? named[field]
+        : isWide
+          ? LEGACY_COLUMNS[field]
+          : -1;
+  });
+  return result;
+};
+
+const EXPORT_HEADERS = [
+  "No",
+  "Debitur",
+  "Rekening Pinjaman",
+  "Label",
+  "Status Dokumen",
+  "Agunan Utama",
+  "Moral Obligation",
+  "MBU",
+  "Status Order",
+  "Dikunci Oleh",
+  "Waktu Dikunci",
+  "Sumber",
+];
+
+const EXPORT_WIDTHS = [6, 30, 20, 10, 18, 50, 22, 28, 14, 24, 20, 16];
+
+const TEMPLATE_HEADERS = [
+  "Debitur",
+  "Rekening Pinjaman",
+  "Label",
+  "Status Dokumen",
+  "Agunan Utama",
+  "Moral Obligation",
+  "MBU",
+];
+
+/* ------------------------------------------------------------
+ * DOCX — mengikuti template AGUNAN_CO_BUNGO
+ * `lib` = hasil `await import("docx")`
+ * ---------------------------------------------------------- */
+const buildLetterDoc = (lib, data) => {
+  const {
+    Document,
+    Paragraph,
+    TextRun,
+    Table,
+    TableRow,
+    TableCell,
+    WidthType,
+    AlignmentType,
+    BorderStyle,
+    VerticalAlign,
+    ShadingType,
+    ImageRun,
+    Tab,
+    TabStopType,
+    TableLayoutType,
+  } = lib;
+
+  const { nomor, tanggalText, rows, unitLabel, penyelia, logoBytes } = data;
+
+  const FONT = "Arial Narrow";
+  const SIZE = 22; // 11pt
+  const CONTENT_WIDTH = 9638;
+
+  const run = (text, options = {}) =>
+    new TextRun({ text, font: FONT, size: SIZE, ...options });
+
+  const para = (children, options = {}) =>
+    new Paragraph({
+      children: Array.isArray(children) ? children : [run(children)],
+      spacing: { before: 0, after: 0, line: 252 },
+      ...options,
+    });
+
+  const blank = (count = 1) =>
+    Array.from({ length: count }, () => para([run("")]));
+
+  const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const noBorders = {
+    top: none,
+    bottom: none,
+    left: none,
+    right: none,
+    insideHorizontal: none,
+    insideVertical: none,
+  };
+
+  const labelLine = (label, value) =>
+    para(
+      [
+        new TextRun({
+          children: [label, new Tab(), ": ", value],
+          font: FONT,
+          size: SIZE,
+        }),
+      ],
+      { tabStops: [{ type: TabStopType.LEFT, position: 1300 }] },
+    );
+
+  /* ---------- Kop: nomor/tanggal (kiri) + logo & alamat (kanan) ---------- */
+  const rightChildren = [];
+
+  if (logoBytes) {
+    const size = readPngSize(logoBytes);
+    const width = 118;
+    const height = Math.round((width * size.height) / size.width);
+
+    rightChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        spacing: { after: 60 },
+        children: [
+          new ImageRun({
+            type: "png",
+            data: logoBytes,
+            transformation: { width, height },
+          }),
+        ],
+      }),
+    );
+  }
+
+  [
+    "PT BANK MANDIRI (Persero) Tbk.",
+    "Kantor Cabang Mikro / Mandiri Mitra Usaha",
+    "Jambi Kuamang Kuning",
+    "Jl. Batanghari RT.06/02",
+    "Ds. Purwasari Kec. Pelepat Ilir",
+    "Bungo - Jambi",
+    "Telp.: 07477326156 / Fax.: 07477326157",
+  ].forEach((line) =>
+    rightChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        spacing: { after: 0, line: 200 },
+        children: [run(line, { bold: true, size: 13 })],
+      }),
+    ),
+  );
+
+  const headerTable = new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    columnWidths: [5000, 4638],
+    layout: TableLayoutType.FIXED,
+    borders: noBorders,
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: 5000, type: WidthType.DXA },
+            borders: noBorders,
+            children: [
+              labelLine("Nomor", nomor),
+              labelLine("Tanggal", tanggalText),
+              labelLine("Lampiran", "-"),
+            ],
+          }),
+          new TableCell({
+            width: { size: 4638, type: WidthType.DXA },
+            borders: noBorders,
+            children: rightChildren,
+          }),
+        ],
+      }),
+    ],
+  });
+
+  /* ---------- Tabel utama ---------- */
+  const COLS = [500, 800, 1900, 1900, 2900, 1638];
+
+  const cell = (children, index, options = {}) =>
+    new TableCell({
+      width: { size: COLS[index], type: WidthType.DXA },
+      verticalAlign: VerticalAlign.CENTER,
+      margins: { top: 50, bottom: 50, left: 80, right: 80 },
+      shading: options.shade
+        ? { type: ShadingType.CLEAR, fill: options.shade, color: "auto" }
+        : undefined,
+      children,
+    });
+
+  const center = (text, options = {}) =>
+    para([run(text, options)], { alignment: AlignmentType.CENTER });
+
+  const headerLabels = [
+    "NO",
+    ["NO", "URUT"],
+    "NAMA DEBITUR",
+    "NO REKENING",
+    "JENIS AGUNAN *)",
+    "KETERANGAN **)",
+  ];
+
+  const headerRow = new TableRow({
+    tableHeader: true,
+    cantSplit: true,
+    children: headerLabels.map((label, index) =>
+      cell(
+        Array.isArray(label)
+          ? label.map((line) => center(line, { bold: true }))
+          : [center(label, { bold: true })],
+        index,
+        { shade: "D9D9D9" },
+      ),
+    ),
+  });
+
+  const bodyRows = rows.map(
+    (row, index) =>
+      new TableRow({
+        cantSplit: true,
+        children: [
+          cell([center(String(index + 1))], 0),
+          cell([center(String(row.noUrut ?? ""))], 1),
+          cell([para([run(String(row.debitur ?? ""))])], 2),
+          cell([para([run(String(row.rekening ?? ""))])], 3),
+          cell(
+            row.agunanLines.length
+              ? row.agunanLines.map(
+                  (line) =>
+                    new Paragraph({
+                      spacing: { after: 0, line: 252 },
+                      tabStops: [{ type: TabStopType.LEFT, position: 284 }],
+                      indent: { left: 284, hanging: 284 },
+                      children: [
+                        new TextRun({
+                          children: ["-", new Tab(), line],
+                          font: FONT,
+                          size: SIZE,
+                        }),
+                      ],
+                    }),
+                )
+              : [para([run("")])],
+            4,
+          ),
+          cell([center(String(row.keterangan || "").toUpperCase())], 5),
+        ],
+      }),
+  );
+
+  const mainTable = new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    columnWidths: COLS,
+    layout: TableLayoutType.FIXED,
+    rows: [headerRow, ...bodyRows],
+  });
+
+  /* ---------- Isi surat ---------- */
+  const children = [
+    headerTable,
+    ...blank(1),
+    para("Kepada,"),
+    para("PT.Bank Mandiri (Persero) Tbk"),
+    para("Micro Business Cluster Jambi Bungo"),
+    para("Jln Sudirman No.58"),
+    para("Muara Bungo"),
+    ...blank(1),
+    para(
+      [
+        new TextRun({
+          children: [
+            "Perihal",
+            new Tab(),
+            ": Pengambilan Agunan Kredit Mikro CO Muara Bungo.",
+          ],
+          font: FONT,
+          size: SIZE,
+        }),
+      ],
+      { tabStops: [{ type: TabStopType.LEFT, position: 800 }] },
+    ),
+    ...blank(1),
+    para(
+      "Menunjuk perihal tersebut diatas, dengan ini mohon bantuannya untuk menyerahkan agunan kredit mikro Branch Kuamang Kuning kepada kami, selanjutnya agunan dimaksud akan kami tindak lanjuti sebagaimana mestinya, dengan rician sebagai berikut :",
+      { alignment: AlignmentType.JUSTIFIED },
+    ),
+    para([run("")], { spacing: { after: 60 } }),
+    mainTable,
+    ...blank(2),
+    para(
+      "Demikian permohonan kami atas bantuan dan kerjasamanya kami ucapkan terima kasih.",
+    ),
+    ...blank(1),
+    para("PT.Bank Mandiri (Persero) Tbk"),
+    para("KCP Jambi Kuamang Kuning"),
+    ...blank(4),
+    para([run(penyelia || "", { underline: {} })]),
+    para(`Penyelia Unit ${unitLabel}`),
+    ...blank(1),
+    para("Keterangan :"),
+    para(
+      "*)  Jenis agunan cukup diisi SHM No,BPKB No.SK, an.dll tanpa alamat.",
+    ),
+    para(
+      "**) Kolom keterangan diisi posisi agunan (Bundel,MAP,No.BAST, & No.Urut atau abjat)",
+    ),
+  ];
+
+  return new Document({
+    creator: "Order Agunan",
+    title: "Pengambilan Agunan Kredit Mikro CO Muara Bungo",
+    styles: { default: { document: { run: { font: FONT, size: SIZE } } } },
+    sections: [
+      {
+        properties: {
+          page: {
+            size: { width: 11906, height: 16838 },
+            margin: { top: 850, bottom: 850, left: 1417, right: 851 },
+          },
+        },
+        children,
+      },
+    ],
+  });
+};
+
+/* ------------------------------------------------------------
+ * PDF paid off — 1 halaman per gambar, nama debitur di atas gambar
+ * `lib` = hasil `await import("pdf-lib")`
+ * entries = [{ name, images: [{ blob, width, height }] }]
+ * ---------------------------------------------------------- */
+const buildPaidOffPdf = async (lib, entries) => {
+  const { PDFDocument, StandardFonts, rgb } = lib;
+
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.HelveticaBold);
+
+  const PAGE_W = 595.28;
+  const PAGE_H = 841.89;
+  const MARGIN = 36;
+  const TITLE_AREA = 34;
+  const availW = PAGE_W - MARGIN * 2;
+  const availH = PAGE_H - MARGIN * 2 - TITLE_AREA;
+
+  for (const entry of entries) {
+    const baseName = sanitizePdfText(entry.name).toUpperCase() || "-";
+
+    for (let i = 0; i < entry.images.length; i++) {
+      const image = entry.images[i];
+      const page = pdf.addPage([PAGE_W, PAGE_H]);
+
+      const title =
+        entry.images.length > 1
+          ? `${baseName} (${i + 1}/${entry.images.length})`
+          : baseName;
+
+      let titleSize = 14;
+      while (
+        titleSize > 8 &&
+        font.widthOfTextAtSize(title, titleSize) > availW
+      ) {
+        titleSize -= 0.5;
+      }
+
+      page.drawText(title, {
+        x: MARGIN,
+        y: PAGE_H - MARGIN - titleSize,
+        size: titleSize,
+        font,
+        color: rgb(0, 0, 0),
+      });
+
+      const embedded = await pdf.embedJpg(await image.blob.arrayBuffer());
+      const scale = Math.min(availW / image.width, availH / image.height);
+      const w = image.width * scale;
+      const h = image.height * scale;
+      const x = MARGIN + (availW - w) / 2;
+      const y = PAGE_H - MARGIN - TITLE_AREA - h;
+
+      page.drawImage(embedded, { x, y, width: w, height: h });
+      page.drawRectangle({
+        x,
+        y,
+        width: w,
+        height: h,
+        borderColor: rgb(0.75, 0.75, 0.75),
+        borderWidth: 0.5,
+      });
+    }
+  }
+
+  return new Blob([await pdf.save()], { type: "application/pdf" });
+};
+
+/* ============================================================
+ * MODAL PREVIEW (gambar / PDF) — tanpa membuka tab baru
+ * ============================================================ */
+function PreviewModal({ preview, onClose, onDownload }) {
+  useEffect(() => {
+    if (!preview) return undefined;
+
+    const onKey = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [preview, onClose]);
+
+  if (!preview) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/70 p-0 md:p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="bg-white w-full md:max-w-4xl h-[92vh] md:h-[88vh] rounded-t-2xl md:rounded-2xl flex flex-col shadow-2xl overflow-hidden"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+          <h3 className="font-bold text-slate-800 text-sm break-words min-w-0">
+            {preview.title}
+          </h3>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onDownload && (
+              <button
+                type="button"
+                onClick={onDownload}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#003d79] hover:bg-[#002b57] text-white text-xs font-bold"
+              >
+                <Download className="w-3.5 h-3.5" /> Unduh
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup"
+              className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 bg-slate-200">
+          {preview.type === "image" ? (
+            <div className="w-full h-full overflow-auto flex items-center justify-center p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={preview.url}
+                alt={preview.title}
+                className="max-w-full max-h-full object-contain"
+              />
+            </div>
+          ) : (
+            <iframe
+              src={preview.url}
+              title={preview.title}
+              className="w-full h-full bg-white"
+            />
+          )}
+        </div>
+
+        {preview.type === "pdf" && (
+          <div className="px-4 py-2 border-t border-slate-200 text-[10.5px] text-slate-500">
+            Jika PDF tidak tampil penuh di HP, gunakan tombol Unduh.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+ * PREVIEW SURAT (tampilan seperti Word / A4)
+ * ============================================================ */
+function LetterPreview({ nomor, tanggalText, rows, unitLabel, penyelia }) {
+  const wrapRef = useRef(null);
+  const [fitZoom, setFitZoom] = useState(1);
+  const [actualSize, setActualSize] = useState(false);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+
+    const update = () => {
+      const width = el.clientWidth - 16;
+      setFitZoom(Math.min(1, Math.max(0.3, width / 794)));
+    };
+    update();
+
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const zoom = actualSize ? 1 : fitZoom;
+
+  const cellStyle = {
+    border: "1px solid #000",
+    padding: "3px 5px",
+    verticalAlign: "middle",
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex justify-end sm:hidden">
+        <button
+          type="button"
+          onClick={() => setActualSize((v) => !v)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 text-[11px] font-bold text-slate-700 bg-white"
+        >
+          {actualSize ? "Pas layar" : "Ukuran asli (geser)"}
+        </button>
+      </div>
+
+      <div
+        ref={wrapRef}
+        className={`w-full bg-slate-300 rounded-xl p-2 ${
+          actualSize ? "overflow-x-auto" : "overflow-hidden"
+        }`}
+      >
+        <div style={{ zoom }}>
+          <div
+            style={{
+              width: 794,
+              minHeight: 1123,
+              margin: "0 auto",
+              background: "#fff",
+              color: "#000",
+              boxShadow: "0 2px 12px rgba(0,0,0,.25)",
+              padding: "57px 57px 57px 94px",
+              fontFamily:
+                '"Arial Narrow","Liberation Sans Narrow","Nimbus Sans Narrow",Arial,sans-serif',
+              fontSize: 14.6,
+              lineHeight: 1.25,
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Kop */}
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <div>
+                <div>
+                  <span style={{ display: "inline-block", width: 86 }}>
+                    Nomor
+                  </span>
+                  : {nomor}
+                </div>
+                <div>
+                  <span style={{ display: "inline-block", width: 86 }}>
+                    Tanggal
+                  </span>
+                  : {tanggalText}
+                </div>
+                <div>
+                  <span style={{ display: "inline-block", width: 86 }}>
+                    Lampiran
+                  </span>
+                  : -
+                </div>
+              </div>
+
+              <div
+                style={{ textAlign: "right", fontSize: 8.5, fontWeight: 700 }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/mandiri-logo.png"
+                  alt="Bank Mandiri"
+                  style={{ width: 118, height: "auto", marginLeft: "auto" }}
+                />
+                <div>PT BANK MANDIRI (Persero) Tbk.</div>
+                <div>Kantor Cabang Mikro / Mandiri Mitra Usaha</div>
+                <div>Jambi Kuamang Kuning</div>
+                <div>Jl. Batanghari RT.06/02</div>
+                <div>Ds. Purwasari Kec. Pelepat Ilir</div>
+                <div>Bungo - Jambi</div>
+                <div>Telp.: 07477326156 / Fax.: 07477326157</div>
+              </div>
+            </div>
+
+            <div style={{ marginTop: 18 }}>
+              <div>Kepada,</div>
+              <div>PT.Bank Mandiri (Persero) Tbk</div>
+              <div>Micro Business Cluster Jambi Bungo</div>
+              <div>Jln Sudirman No.58</div>
+              <div>Muara Bungo</div>
+            </div>
+
+            <div style={{ marginTop: 18 }}>
+              <span style={{ display: "inline-block", width: 52 }}>
+                Perihal
+              </span>
+              : Pengambilan Agunan Kredit Mikro CO Muara Bungo.
+            </div>
+
+            <p style={{ marginTop: 18, textAlign: "justify" }}>
+              Menunjuk perihal tersebut diatas, dengan ini mohon bantuannya
+              untuk menyerahkan agunan kredit mikro Branch Kuamang Kuning kepada
+              kami, selanjutnya agunan dimaksud akan kami tindak lanjuti
+              sebagaimana mestinya, dengan rician sebagai berikut :
+            </p>
+
+            <table
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                tableLayout: "fixed",
+                marginTop: 6,
+                fontSize: 13,
+              }}
+            >
+              <colgroup>
+                <col style={{ width: 30 }} />
+                <col style={{ width: 55 }} />
+                <col style={{ width: 108 }} />
+                <col style={{ width: 108 }} />
+                <col />
+                <col style={{ width: 105 }} />
+              </colgroup>
+              <thead>
+                <tr style={{ background: "#d9d9d9", fontWeight: 700 }}>
+                  <th style={{ ...cellStyle, textAlign: "center" }}>NO</th>
+                  <th style={{ ...cellStyle, textAlign: "center" }}>
+                    NO
+                    <br />
+                    URUT
+                  </th>
+                  <th style={{ ...cellStyle, textAlign: "center" }}>
+                    NAMA DEBITUR
+                  </th>
+                  <th style={{ ...cellStyle, textAlign: "center" }}>
+                    NO REKENING
+                  </th>
+                  <th style={{ ...cellStyle, textAlign: "center" }}>
+                    JENIS AGUNAN *)
+                  </th>
+                  <th style={{ ...cellStyle, textAlign: "center" }}>
+                    KETERANGAN **)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, index) => {
+                  const lines = parseAgunanLines(row.agunanText);
+
+                  return (
+                    <tr key={row.id}>
+                      <td style={{ ...cellStyle, textAlign: "center" }}>
+                        {index + 1}
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "center" }}>
+                        {row.noUrut}
+                      </td>
+                      <td style={{ ...cellStyle, wordBreak: "break-word" }}>
+                        {row.debitur}
+                      </td>
+                      <td style={cellStyle}>{row.rekening}</td>
+                      <td style={cellStyle}>
+                        {lines.map((line, i) => (
+                          <div key={i} style={{ display: "flex", gap: 8 }}>
+                            <span>-</span>
+                            <span style={{ wordBreak: "break-word" }}>
+                              {line}
+                            </span>
+                          </div>
+                        ))}
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "center" }}>
+                        {String(row.keterangan || "").toUpperCase() || (
+                          <span style={{ color: "#c00" }}>(pilih)</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            <p style={{ marginTop: 28 }}>
+              Demikian permohonan kami atas bantuan dan kerjasamanya kami
+              ucapkan terima kasih.
+            </p>
+
+            <div style={{ marginTop: 18 }}>
+              <div>PT.Bank Mandiri (Persero) Tbk</div>
+              <div>KCP Jambi Kuamang Kuning</div>
+            </div>
+
+            <div style={{ height: 64 }} />
+
+            <div>
+              <div style={{ textDecoration: "underline", minHeight: 18 }}>
+                {penyelia || (
+                  <span style={{ color: "#c00" }}>(nama penyelia unit)</span>
+                )}
+              </div>
+              <div>Penyelia Unit {unitLabel}</div>
+            </div>
+
+            <div style={{ marginTop: 18 }}>
+              <div>Keterangan :</div>
+              <div>
+                *) Jenis agunan cukup diisi SHM No,BPKB No.SK, an.dll tanpa
+                alamat.
+              </div>
+              <div>
+                **) Kolom keterangan diisi posisi agunan (Bundel,MAP,No.BAST,
+                &amp; No.Urut atau abjat)
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+ * BUILDER: edit agunan -> preview -> submit -> 4 file -> email
+ * ============================================================ */
+const DEFAULT_EMAIL_TO = "sumara.yanti@bankmandiri.co.id";
+
+function AgunanLetterBuilder({
+  items,
+  effectiveJkk,
+  unitList,
+  isAdmin,
+  canManage,
+  paidOff,
+  openPaidOffPicker,
+  removePaidOffImage,
+  showToast,
+  userName,
+  onMoved,
+}) {
+  const [unit, setUnit] = useState(effectiveJkk);
+  const [moving, setMoving] = useState(false);
+  const [preview, setPreview] = useState(null);
+
+  // bebaskan object URL PDF saat modal ditutup / diganti / komponen dilepas
+  useEffect(
+    () => () => {
+      if (preview?.revoke) URL.revokeObjectURL(preview.url);
+    },
+    [preview],
+  );
+
+  const openPdfPreview = (blob, title, filename) =>
+    setPreview({
+      type: "pdf",
+      url: URL.createObjectURL(blob),
+      title,
+      revoke: true,
+      blob,
+      filename,
+    });
+
+  const openImagePreview = (img, title) =>
+    setPreview({
+      type: "image",
+      url: img.url,
+      title,
+      revoke: false,
+      blob: img.blob,
+      filename: img.name || "bukti.jpg",
+    });
+  const [nomorTemplate, setNomorTemplate] = useState(DEFAULT_NOMOR_TEMPLATE);
+  const [nomorUrut, setNomorUrut] = useState("");
+  const [tanggal, setTanggal] = useState(todayISO);
+  const [penyelia, setPenyelia] = useState("");
+  const [penyeliaOptions, setPenyeliaOptions] = useState([]);
+  const [drafts, setDrafts] = useState({});
+  const [applyAll, setApplyAll] = useState("");
+
+  const [building, setBuilding] = useState(false);
+  const [docxBlob, setDocxBlob] = useState(null);
+  const [signedPdf, setSignedPdf] = useState(null);
+  const [built, setBuilt] = useState({
+    busy: false,
+    paidOff: null,
+    zip: null,
+  });
+
+  const [emailTo, setEmailTo] = useState(DEFAULT_EMAIL_TO);
+  const [subjectEdit, setSubjectEdit] = useState(null);
+  const [bodyEdit, setBodyEdit] = useState(null);
+  const [attach, setAttach] = useState({
+    zip: true,
+    docx: false,
+    signed: false,
+    paidOff: false,
+  });
+
+  const penyeliaEditedRef = useRef(false);
+  const signedInputRef = useRef(null);
+
+  const submitted = Boolean(docxBlob);
+  const unitLabel = UNIT_LABELS[unit] || unit;
+
+  useEffect(() => {
+    setUnit(effectiveJkk);
+  }, [effectiveJkk]);
+
+  /* ---------- Nama Penyelia Unit sesuai unit ---------- */
+  useEffect(() => {
+    let cancelled = false;
+    penyeliaEditedRef.current = false;
+    setPenyelia("");
+    setPenyeliaOptions([]);
+
+    const unitId = unitList.find((u) => u.nama === unit && !u.isFallback)?.id;
+    if (!unitId) return undefined;
+
+    (async () => {
+      const names = [];
+      const addName = (name) => {
+        const clean = String(name || "").trim();
+        if (clean && !names.includes(clean)) names.push(clean);
+      };
+
+      try {
+        // 1) RPC (bisa dipakai MKS). SQL ada di supabase_get_penyelia_unit.sql
+        const rpc = await supabase.rpc("get_penyelia_unit", {
+          p_unit_id: unitId,
+        });
+        if (!rpc.error) (rpc.data || []).forEach((row) => addName(row.nama));
+      } catch {
+        /* lanjut ke cara berikutnya */
+      }
+
+      if (!names.length) {
+        try {
+          // 2) Langsung dari tabel (berhasil untuk Admin): role PENGAWAS di unit tsb.
+          const { data: penggunaRows } = await supabase
+            .from("pengguna")
+            .select("pegawai_id")
+            .eq("unit_id", unitId)
+            .eq("role", "PENGAWAS")
+            .eq("aktif", true);
+
+          const ids = (penggunaRows || [])
+            .map((row) => row.pegawai_id)
+            .filter(Boolean);
+
+          if (ids.length) {
+            const { data } = await supabase
+              .from("pegawai")
+              .select("nama")
+              .in("id", ids);
+            (data || []).forEach((row) => addName(row.nama));
+          }
+
+          // 3) Jabatan mengandung "Penyelia"
+          const { data: byJabatan } = await supabase
+            .from("pegawai")
+            .select("nama")
+            .eq("unit_id", unitId)
+            .ilike("jabatan", "%penyelia%");
+          (byJabatan || []).forEach((row) => addName(row.nama));
+        } catch {
+          /* nama bisa diketik manual */
+        }
+      }
+
+      if (cancelled) return;
+      setPenyeliaOptions(names);
+      if (names.length && !penyeliaEditedRef.current) setPenyelia(names[0]);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [unit, unitList]);
+
+  /* ---------- Baris surat: hanya agunan & keterangan yang bisa diubah ---------- */
+  const rows = useMemo(
+    () =>
+      items.map((item) => {
+        const d = drafts[item.id] || {};
+        const noUrut =
+          item.label && item.label !== "-" ? item.label : (item.noUrut ?? "");
+
+        return {
+          id: item.id,
+          noUrut: String(noUrut),
+          debitur: item.debitur,
+          rekening: item.rekeningPinjaman,
+          agunanText:
+            d.agunanText ?? parseAgunanLines(item.agunanUtama).join("\n"),
+          keterangan: d.keterangan ?? "",
+        };
+      }),
+    [items, drafts],
+  );
+
+  const setField = (id, field, value) =>
+    setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], [field]: value } }));
+
+  const handleApplyAll = (value) => {
+    setApplyAll(value);
+    if (!value) return;
+    setDrafts((prev) => {
+      const next = { ...prev };
+      items.forEach((item) => {
+        next[item.id] = { ...next[item.id], keterangan: value };
+      });
+      return next;
+    });
+  };
+
+  const nomor = buildNomorSurat(nomorTemplate, nomorUrut, tanggal);
+  const tanggalText = formatTanggalSurat(tanggal);
+  const fileDate = formatTanggalFile(tanggal);
+
+  const fileNames = {
+    docx: `AGUNAN_CO_BUNGO_${fileDate}.docx`,
+    signed: `AGUNAN_CO_BUNGO_${fileDate}_TTD.pdf`,
+    paidOff: `paid_off_${fileDate}.pdf`,
+    zip: `ORDER ${unit} ${fileDate}.zip`,
+  };
+
+  const paidOffCount = rows.filter((r) => paidOff[r.id]?.length).length;
+  const missingPaidOff = rows.filter((r) => !paidOff[r.id]?.length);
+
+  /* ---------- Submit -> Word ---------- */
+  const validate = () => {
+    if (!items.length) return "Belum ada data terkunci.";
+    if (!String(nomorUrut).trim()) return "Isi nomor surat terlebih dahulu.";
+    if (!tanggalText) return "Tanggal surat tidak valid.";
+    if (!penyelia.trim()) return "Nama Penyelia Unit belum diisi.";
+
+    for (let i = 0; i < rows.length; i++) {
+      if (!rows[i].keterangan) {
+        return `Baris ${i + 1} (${rows[i].debitur}): pilih keterangan.`;
+      }
+    }
+    return null;
+  };
+
+  const handleSubmit = async () => {
+    const error = validate();
+    if (error) {
+      showToast(error, "error");
+      return;
+    }
+
+    setBuilding(true);
+    try {
+      const lib = await import("docx");
+      const logoBytes = await fetchLogoBytes();
+
+      const doc = buildLetterDoc(lib, {
+        nomor,
+        tanggalText,
+        unitLabel,
+        penyelia: penyelia.trim(),
+        logoBytes,
+        rows: rows.map((r) => ({
+          noUrut: r.noUrut,
+          debitur: r.debitur.trim(),
+          rekening: r.rekening.trim(),
+          agunanLines: parseAgunanLines(r.agunanText),
+          keterangan: r.keterangan,
+        })),
+      });
+
+      const blob = await lib.Packer.toBlob(doc);
+      setDocxBlob(blob);
+      downloadBlob(blob, fileNames.docx);
+      showToast(
+        "File Word berhasil dibuat. Lanjut upload PDF bertanda tangan.",
+      );
+    } catch (err) {
+      showToast(
+        /docx|Cannot find module/i.test(err?.message || "")
+          ? "Paket belum terpasang. Jalankan: npm install docx pdf-lib jszip"
+          : err?.message || "Gagal membuat file Word.",
+        "error",
+      );
+    } finally {
+      setBuilding(false);
+    }
+  };
+
+  const handleSignedPdf = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const isPdf =
+      file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+    if (!isPdf) {
+      showToast("File harus berformat PDF.", "error");
+      return;
+    }
+    setSignedPdf(file);
+    showToast("PDF bertanda tangan siap.");
+  };
+
+  /* ---------- Siapkan PDF paid off + ZIP otomatis ---------- */
+  const paidOffSignature = rows
+    .map((r) => `${r.id}:${(paidOff[r.id] || []).map((i) => i.uid).join(",")}`)
+    .join("|");
+
+  useEffect(() => {
+    if (!docxBlob) return undefined;
+
+    let cancelled = false;
+    setBuilt((prev) => ({ ...prev, busy: true }));
+
+    (async () => {
+      try {
+        const entries = rows
+          .filter((r) => paidOff[r.id]?.length)
+          .map((r) => ({ name: r.debitur, images: paidOff[r.id] }));
+
+        let paidOffBlob = null;
+        if (entries.length) {
+          const lib = await import("pdf-lib");
+          paidOffBlob = await buildPaidOffPdf(lib, entries);
+        }
+
+        const zipFiles = [{ name: fileNames.docx, blob: docxBlob }];
+        if (signedPdf)
+          zipFiles.push({ name: fileNames.signed, blob: signedPdf });
+        if (paidOffBlob)
+          zipFiles.push({ name: fileNames.paidOff, blob: paidOffBlob });
+
+        const zipBlob = await buildZipBlob(zipFiles);
+
+        if (!cancelled) {
+          setBuilt({ busy: false, paidOff: paidOffBlob, zip: zipBlob });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setBuilt({ busy: false, paidOff: null, zip: null });
+          showToast(
+            /jszip|pdf-lib|Cannot find module/i.test(err?.message || "")
+              ? "Paket belum terpasang. Jalankan: npm install docx pdf-lib jszip"
+              : err?.message || "Gagal menyiapkan file.",
+            "error",
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docxBlob, signedPdf, paidOffSignature, fileDate, unit]);
+
+  const handleMergePaidOff = () => {
+    if (!built.paidOff) return;
+
+    if (
+      missingPaidOff.length &&
+      !window.confirm(
+        `${missingPaidOff.length} debitur belum punya bukti paid off:\n${missingPaidOff
+          .map((r) => `- ${r.debitur}`)
+          .join("\n")}\n\nTetap unduh yang sudah ada?`,
+      )
+    ) {
+      return;
+    }
+    downloadBlob(built.paidOff, fileNames.paidOff);
+  };
+
+  const availableFiles = () => {
+    const list = [];
+    if (docxBlob)
+      list.push({ key: "docx", name: fileNames.docx, blob: docxBlob });
+    if (signedPdf)
+      list.push({ key: "signed", name: fileNames.signed, blob: signedPdf });
+    if (built.paidOff)
+      list.push({
+        key: "paidOff",
+        name: fileNames.paidOff,
+        blob: built.paidOff,
+      });
+    if (built.zip)
+      list.push({ key: "zip", name: fileNames.zip, blob: built.zip });
+    return list;
+  };
+
+  const handleDownloadAll = async () => {
+    const files = availableFiles();
+    if (!files.length) return;
+
+    for (let i = 0; i < files.length; i++) {
+      downloadBlob(files[i].blob, files[i].name);
+      if (i < files.length - 1) await wait(700);
+    }
+    showToast(`${files.length} file diunduh.`);
+  };
+
+  /* ---------- Email ---------- */
+  const defaultSubject = `ORDER AGUNAN ${unit} (${fileDate})`;
+  const defaultBody = `Assalamualaikum mbak, izin order agunan ${unit} tanggal ${fileDate}`;
+  const emailSubject = subjectEdit ?? defaultSubject;
+  const emailBody = bodyEdit ?? defaultBody;
+
+  const emailComplete =
+    submitted &&
+    Boolean(signedPdf) &&
+    missingPaidOff.length === 0 &&
+    rows.length > 0 &&
+    Boolean(built.zip) &&
+    !built.busy;
+
+  const selectedAttachments = () =>
+    availableFiles().filter((f) => attach[f.key]);
+
+  const validateEmail = () => {
+    if (!/^\S+@\S+\.\S+$/.test(emailTo.trim().split(/[;,]/)[0] || "")) {
+      showToast("Alamat email penerima tidak valid.", "error");
+      return null;
+    }
+    const files = selectedAttachments();
+    if (!files.length) {
+      showToast("Pilih minimal satu lampiran.", "error");
+      return null;
+    }
+    return files;
+  };
+
+  const downloadAttachments = async (files) => {
+    for (let i = 0; i < files.length; i++) {
+      downloadBlob(files[i].blob, files[i].name);
+      if (i < files.length - 1) await wait(700);
+    }
+  };
+
+  const handleOpenMailApp = async () => {
+    const files = validateEmail();
+    if (!files) return;
+
+    await downloadAttachments(files);
+
+    const url = `mailto:${encodeURIComponent(emailTo.trim())}?subject=${encodeURIComponent(
+      emailSubject,
+    )}&body=${encodeURIComponent(emailBody)}`;
+    window.location.href = url;
+
+    showToast(
+      `Aplikasi email dibuka. Lampirkan file yang baru terunduh: ${files
+        .map((f) => f.name)
+        .join(", ")}`,
+    );
+  };
+
+  const handleOpenGmail = async () => {
+    const files = validateEmail();
+    if (!files) return;
+
+    // Buka tab dulu (dalam klik pengguna) agar tidak diblokir popup blocker.
+    const tab = window.open("about:blank", "_blank");
+
+    await downloadAttachments(files);
+
+    const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+      emailTo.trim(),
+    )}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
+
+    if (tab) tab.location.href = url;
+    else window.open(url, "_blank");
+
+    showToast(
+      `Gmail dibuka. Lampirkan file yang baru terunduh: ${files
+        .map((f) => f.name)
+        .join(", ")}`,
+    );
+  };
+
+  const canShareFiles = () => {
+    try {
+      const files = selectedAttachments().map(
+        (f) =>
+          new File([f.blob], f.name, {
+            type: f.blob.type || "application/octet-stream",
+          }),
+      );
+      return (
+        typeof navigator !== "undefined" &&
+        typeof navigator.canShare === "function" &&
+        files.length > 0 &&
+        navigator.canShare({ files })
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const handleShare = async () => {
+    const files = validateEmail();
+    if (!files) return;
+
+    const fileObjects = files.map(
+      (f) =>
+        new File([f.blob], f.name, {
+          type: f.blob.type || "application/octet-stream",
+        }),
+    );
+
+    try {
+      await navigator.share({
+        files: fileObjects,
+        title: emailSubject,
+        text: `${emailBody}\n\nKepada: ${emailTo.trim()}`,
+      });
+    } catch (err) {
+      if (err?.name !== "AbortError") {
+        showToast("Perangkat ini tidak mendukung berbagi file.", "error");
+      }
+    }
+  };
+
+  const inputCls =
+    "w-full px-2.5 py-2 rounded-lg border border-slate-300 text-base sm:text-xs focus:ring-2 focus:ring-[#003d79] focus:outline-none bg-white";
+
+  /* ---------- Pindahkan ke History ---------- */
+  const handleMoveToHistory = async () => {
+    if (!emailComplete || moving) return;
+
+    const unitId = items[0]?.unitId;
+    if (!unitId || String(unitId).startsWith("fallback-")) {
+      showToast("Unit data belum terdaftar di database.", "error");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Pindahkan ${rows.length} data ke History Order Agunan?\n\n` +
+        "• Data akan hilang dari daftar SIATOMIC dan daftar yang bisa di-order\n" +
+        "• PDF bertanda tangan ikut disimpan di folder History (tanggal hari ini)\n" +
+        "• Pastikan email order sudah terkirim\n" +
+        "• Jika orderan tidak datang, data bisa dikembalikan lewat tombol Rollback",
+    );
+    if (!confirmed) return;
+
+    setMoving(true);
+    try {
+      // 1) folder tahun > bulan > tanggal (dibuat otomatis bila belum ada)
+      const { data: folderId, error: folderError } = await supabase.rpc(
+        "ensure_history_folder",
+        {
+          p_unit_id: unitId,
+          p_tanggal: todayISO(),
+          p_user_name: userName || null,
+        },
+      );
+      if (folderError) throw folderError;
+
+      // 2) simpan PDF bertanda tangan
+      const pdfPath = `${unitId}/${folderId}/${Date.now()}-${fileNames.signed}`;
+      const { error: uploadError } = await supabase.storage
+        .from("history-order-agunan")
+        .upload(pdfPath, signedPdf, {
+          contentType: "application/pdf",
+          upsert: false,
+        });
+      if (uploadError) {
+        throw new Error(
+          /size|exceed|too large/i.test(uploadError.message || "")
+            ? "PDF bertanda tangan melebihi 10 MB."
+            : uploadError.message,
+        );
+      }
+
+      // 3) pindahkan data (atomik: semua berhasil atau tidak sama sekali)
+      const { data: moved, error: moveError } = await supabase.rpc(
+        "pindahkan_ke_history",
+        {
+          p_unit_id: unitId,
+          p_folder_id: folderId,
+          p_items: rows.map((r) => ({
+            id: r.id,
+            keterangan: r.keterangan,
+            agunan_surat: parseAgunanLines(r.agunanText).join("\n"),
+          })),
+          p_pdf_path: pdfPath,
+          p_pdf_name: fileNames.signed,
+          p_pdf_size: signedPdf.size,
+          p_user_name: userName || null,
+        },
+      );
+      if (moveError) {
+        await supabase.storage
+          .from("history-order-agunan")
+          .remove([pdfPath])
+          .catch(() => {});
+        throw moveError;
+      }
+
+      const movedIds = rows.map((r) => r.id);
+
+      setDocxBlob(null);
+      setSignedPdf(null);
+      setDrafts({});
+      setApplyAll("");
+      setNomorUrut("");
+      setBuilt({ busy: false, paidOff: null, zip: null });
+
+      onMoved?.(movedIds);
+      showToast(
+        `${moved ?? movedIds.length} data dipindahkan ke History Order Agunan.`,
+      );
+    } catch (error) {
+      showToast(error?.message || "Gagal memindahkan ke History.", "error");
+    } finally {
+      setMoving(false);
+    }
+  };
+
+  const toggleAttach = (key) =>
+    setAttach((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  return (
+    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-5 space-y-5">
+      <div className="flex items-start gap-2 border-b border-slate-100 pb-3">
+        <FileText className="w-4 h-4 text-[#003d79] mt-1 shrink-0" />
+        <div>
+          <h2 className="text-sm sm:text-base font-bold text-slate-900">
+            Surat Pengambilan Agunan ({effectiveJkk})
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            <b>{items.length} data terkunci</b> · ubah jenis agunan &amp;
+            keterangan, preview langsung menyesuaikan
+          </p>
+        </div>
+      </div>
+
+      {/* PENGATURAN SURAT */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Template nomor surat
+          </label>
+          <input
+            type="text"
+            value={nomorTemplate}
+            onChange={(e) => setNomorTemplate(e.target.value)}
+            className={`${inputCls} font-mono`}
+          />
+          <p className="text-[10.5px] text-slate-500 mt-1">
+            Gunakan <code>{"{NO}"}</code> untuk nomor surat dan{" "}
+            <code>{"{TAHUN}"}</code> untuk tahun otomatis.
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Nomor surat *
+          </label>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={nomorUrut}
+            onChange={(e) => setNomorUrut(e.target.value)}
+            placeholder="492"
+            className={inputCls}
+          />
+          <p className="text-[10.5px] text-slate-500 mt-1 break-all">
+            Hasil: <b className="font-mono">{nomor}</b>
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Tanggal surat (default hari ini)
+          </label>
+          <input
+            type="date"
+            value={tanggal}
+            onChange={(e) => setTanggal(e.target.value)}
+            className={inputCls}
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Unit
+          </label>
+          <select
+            value={unit}
+            disabled={!isAdmin}
+            onChange={(e) => setUnit(e.target.value)}
+            className={inputCls}
+          >
+            {JKK_TABS.map((jkk) => (
+              <option key={jkk} value={jkk}>
+                {UNIT_LABELS[jkk]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Nama Penyelia Unit *
+          </label>
+          <input
+            type="text"
+            list="penyelia-options"
+            value={penyelia}
+            onChange={(e) => {
+              penyeliaEditedRef.current = true;
+              setPenyelia(e.target.value);
+            }}
+            placeholder="Terisi otomatis sesuai unit"
+            className={inputCls}
+          />
+          <datalist id="penyelia-options">
+            {penyeliaOptions.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          {!penyelia && (
+            <p className="text-[10.5px] text-amber-700 mt-1">
+              Penyelia {unitLabel} belum ditemukan di database, ketik manual.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* EDIT: JENIS AGUNAN + KETERANGAN */}
+      <div className="space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 className="text-xs font-bold text-slate-800 uppercase">
+            Jenis agunan &amp; keterangan
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={applyAll}
+              onChange={(e) => handleApplyAll(e.target.value)}
+              className="flex-1 sm:flex-none px-2 py-2 rounded-lg border border-slate-300 text-base sm:text-xs bg-white"
+            >
+              <option value="">Isi semua keterangan…</option>
+              {KETERANGAN_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setDrafts({});
+                setApplyAll("");
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Reset
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          {rows.map((row, index) => (
+            <div
+              key={row.id}
+              className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 text-xs">
+                  <div className="font-bold text-slate-900 break-words">
+                    <span className="text-slate-400 mr-1.5">{index + 1}.</span>
+                    {row.debitur}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                    {row.rekening} · No Urut {row.noUrut || "-"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="sm:col-span-2">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">
+                    Jenis Agunan (satu agunan per baris)
+                  </label>
+                  <textarea
+                    rows={Math.max(2, parseAgunanLines(row.agunanText).length)}
+                    value={row.agunanText}
+                    onChange={(e) =>
+                      setField(row.id, "agunanText", e.target.value)
+                    }
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">
+                    Keterangan
+                  </label>
+                  <select
+                    value={row.keterangan}
+                    onChange={(e) =>
+                      setField(row.id, "keterangan", e.target.value)
+                    }
+                    className={`${inputCls} ${row.keterangan ? "" : "border-red-300"}`}
+                  >
+                    <option value="">Pilih…</option>
+                    {KETERANGAN_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* PREVIEW */}
+      <div className="space-y-2">
+        <h3 className="text-xs font-bold text-slate-800 uppercase">
+          Preview surat
+        </h3>
+        <LetterPreview
+          nomor={nomor}
+          tanggalText={tanggalText}
+          rows={rows}
+          unitLabel={unitLabel}
+          penyelia={penyelia}
+        />
+      </div>
+
+      {/* SUBMIT */}
+      {canManage && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-blue-50 border border-blue-200">
+          <p className="text-xs text-blue-900">
+            Jika preview sudah sesuai, tekan <b>Submit</b> untuk membuat file
+            Word ({fileNames.docx}).
+          </p>
+          <button
+            type="button"
+            disabled={building}
+            onClick={handleSubmit}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-xl bg-[#003d79] hover:bg-[#002b57] text-white font-bold text-sm shadow disabled:opacity-60"
+          >
+            {building ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4 text-amber-400" />
+            )}
+            {building
+              ? "Membuat Word..."
+              : submitted
+                ? "Submit Ulang"
+                : "Submit"}
+          </button>
+        </div>
+      )}
+
+      {/* FILE 1-4 */}
+      {submitted && (
+        <div className="space-y-4">
+          <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-slate-800 uppercase">
+                File 1 · Word
+              </h3>
+              <button
+                type="button"
+                onClick={() => downloadBlob(docxBlob, fileNames.docx)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              >
+                <Download className="w-3.5 h-3.5" /> Unduh Word
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 break-all">
+              {fileNames.docx}
+            </p>
+          </div>
+
+          <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-slate-800 uppercase">
+                File 2 · PDF bertanda tangan
+              </h3>
+              <div>
+                <input
+                  ref={signedInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={handleSignedPdf}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => signedInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {signedPdf ? "Ganti PDF" : "Upload PDF TTD"}
+                </button>
+              </div>
+            </div>
+            {signedPdf ? (
+              <div className="flex items-center justify-between gap-2 text-xs bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                <span className="min-w-0 break-words">
+                  <b>{signedPdf.name}</b> · {formatFileSize(signedPdf.size)}
+                </span>
+                <span className="flex gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPdfPreview(
+                        signedPdf,
+                        signedPdf.name,
+                        fileNames.signed,
+                      )
+                    }
+                    className="p-2 rounded-md hover:bg-emerald-100"
+                    title="Lihat"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadBlob(signedPdf, fileNames.signed)}
+                    className="p-2 rounded-md hover:bg-emerald-100"
+                    title="Unduh"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSignedPdf(null)}
+                    className="p-2 rounded-md hover:bg-red-100 text-red-600"
+                    title="Hapus"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Cetak surat Word, tanda tangani, lalu unggah hasil scan di sini.
+              </p>
+            )}
+          </div>
+
+          <div className="border border-slate-200 rounded-xl p-3 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-800 uppercase">
+                  File 3 · PDF Paid Off
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {paidOffCount} dari {rows.length} debitur sudah ada buktinya.
+                  Gambar otomatis dikompres (maks. 2 MB per gambar).
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={built.busy || !built.paidOff}
+                  onClick={() =>
+                    openPdfPreview(
+                      built.paidOff,
+                      "PDF Paid Off",
+                      fileNames.paidOff,
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Lihat
+                </button>
+                <button
+                  type="button"
+                  disabled={built.busy || !built.paidOff}
+                  onClick={handleMergePaidOff}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#003d79] hover:bg-[#002b57] text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {built.busy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  Unduh PDF Paid Off
+                </button>
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+              {rows.map((row, index) => {
+                const images = paidOff[row.id] || [];
+                return (
+                  <div key={row.id} className="p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs min-w-0 break-words">
+                        <span className="text-slate-400 font-bold mr-1.5">
+                          {index + 1}.
+                        </span>
+                        <b className="text-slate-900">{row.debitur}</b>
+                      </div>
+                      {canManage && (
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openPaidOffPicker(row.id, "camera")}
+                            className="md:hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 text-[11px] font-bold text-slate-800 hover:bg-slate-50"
+                          >
+                            <Camera className="w-3.5 h-3.5" /> Kamera
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openPaidOffPicker(row.id, "gallery")}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 text-[11px] font-bold text-slate-800 hover:bg-slate-50"
+                          >
+                            <ImagePlus className="w-3.5 h-3.5" />
+                            <span className="md:hidden">Galeri</span>
+                            <span className="hidden md:inline">
+                              Unggah bukti
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {images.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {images.map((img) => (
+                          <div
+                            key={img.uid}
+                            className="relative w-20 h-20 rounded-lg border border-slate-200 overflow-hidden bg-slate-50"
+                            title={`${img.name} · ${formatFileSize(img.blob.size)}`}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={img.url}
+                              alt={img.name}
+                              onClick={() =>
+                                openImagePreview(
+                                  img,
+                                  `Bukti paid off · ${row.debitur}`,
+                                )
+                              }
+                              className="w-full h-full object-cover cursor-zoom-in"
+                            />
+                            <span className="absolute bottom-0 inset-x-0 bg-black/55 text-white text-[9px] text-center py-0.5">
+                              {formatFileSize(img.blob.size)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                removePaidOffImage(row.id, img.uid)
+                              }
+                              className="absolute top-0.5 right-0.5 p-1 rounded-full bg-black/60 text-white"
+                              title="Hapus"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-slate-800 uppercase">
+                File 4 · ZIP (gabungan 3 file)
+              </h3>
+              <button
+                type="button"
+                disabled={!built.zip || built.busy}
+                onClick={() => downloadBlob(built.zip, fileNames.zip)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {built.busy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                Unduh ZIP
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 break-all">
+              {fileNames.zip}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={built.busy}
+            onClick={handleDownloadAll}
+            className="w-full sm:w-auto sm:ml-auto flex items-center justify-center gap-2 px-4 py-3 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold text-xs shadow-sm disabled:opacity-60"
+          >
+            <Download className="w-4 h-4" /> Unduh Semua File (Word, PDF TTD,
+            Paid Off, ZIP)
+          </button>
+
+          {/* EMAIL */}
+          <div className="border border-blue-200 bg-blue-50/60 rounded-xl p-3 sm:p-4 space-y-3">
+            <div>
+              <h3 className="text-xs font-bold text-slate-800 uppercase">
+                Kirim via Email
+              </h3>
+              {!emailComplete && (
+                <p className="text-[11px] text-amber-800 mt-1">
+                  Aktif setelah lengkap: Word dibuat, PDF TTD diunggah, dan
+                  semua debitur punya bukti paid off.
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Kepada
+                </label>
+                <input
+                  type="email"
+                  value={emailTo}
+                  onChange={(e) => setEmailTo(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Subjek
+                </label>
+                <input
+                  type="text"
+                  value={emailSubject}
+                  onChange={(e) => setSubjectEdit(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Pesan
+                </label>
+                <textarea
+                  rows={3}
+                  value={emailBody}
+                  onChange={(e) => setBodyEdit(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-medium text-slate-700 mb-1.5">
+                Lampiran
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {[
+                  ["zip", `ZIP · ${fileNames.zip}`],
+                  ["docx", `Word · ${fileNames.docx}`],
+                  ["signed", `PDF TTD · ${fileNames.signed}`],
+                  ["paidOff", `PDF Paid Off · ${fileNames.paidOff}`],
+                ].map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-white text-[11px] cursor-pointer break-all"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={attach[key]}
+                      onChange={() => toggleAttach(key)}
+                      className="w-4 h-4 shrink-0"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              {canShareFiles() && (
+                <button
+                  type="button"
+                  disabled={!emailComplete}
+                  onClick={handleShare}
+                  className="flex items-center justify-center gap-2 px-4 py-3 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" /> Bagikan ke Email (lampiran
+                  otomatis)
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!emailComplete}
+                onClick={handleOpenMailApp}
+                className="flex items-center justify-center gap-2 px-4 py-3 sm:py-2.5 rounded-xl bg-[#003d79] hover:bg-[#002b57] text-white font-bold text-xs disabled:opacity-50"
+              >
+                <Send className="w-4 h-4 text-amber-400" /> Buka Aplikasi Email
+              </button>
+              <button
+                type="button"
+                disabled={!emailComplete}
+                onClick={handleOpenGmail}
+                className="flex items-center justify-center gap-2 px-4 py-3 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" /> Buka Gmail
+              </button>
+            </div>
+
+            <p className="text-[10.5px] text-slate-500">
+              Browser tidak bisa menempelkan lampiran ke email desktop secara
+              otomatis. Tombol Aplikasi Email dan Gmail mengisi penerima,
+              subjek, pesan, lalu mengunduh lampiran terpilih untuk Anda tempel.
+              Di HP, tombol Bagikan melampirkan file langsung.
+            </p>
+          </div>
+
+          {/* PINDAHKAN KE HISTORY */}
+          <div className="border border-amber-300 bg-amber-50/70 rounded-xl p-3 sm:p-4 space-y-2.5">
+            <div>
+              <h3 className="text-xs font-bold text-slate-800 uppercase">
+                Selesai? Pindahkan ke History
+              </h3>
+              <p className="text-[11px] text-slate-600 mt-1">
+                Setelah email order terkirim, {rows.length} data ini dikeluarkan
+                dari SIATOMIC dan daftar order, lalu disimpan di History Order
+                Agunan (folder tahun / bulan / tanggal hari ini) bersama PDF
+                bertanda tangan. Bisa di-rollback bila orderan tidak datang.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!emailComplete || moving || !canManage}
+              onClick={handleMoveToHistory}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold text-xs shadow-sm disabled:opacity-50"
+            >
+              {moving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+              {moving ? "Memindahkan..." : "Pindahkan ke History"}
+            </button>
+            {!emailComplete && (
+              <p className="text-[10.5px] text-amber-800">
+                Aktif setelah Word dibuat, PDF TTD diunggah, dan semua debitur
+                punya bukti paid off.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      <PreviewModal
+        preview={preview}
+        onClose={() => setPreview(null)}
+        onDownload={() =>
+          preview?.blob && downloadBlob(preview.blob, preview.filename)
+        }
+      />
+    </section>
+  );
+}
+
 export default function OrderAgunanPage() {
   const fileInputRef = useRef(null);
   const { activeUnit } = useUnit();
@@ -153,14 +2387,282 @@ export default function OrderAgunanPage() {
     langsungOrder: true,
   });
 
-  const [bastPenerima, setBastPenerima] = useState("");
-  const [bastCatatan, setBastCatatan] = useState("");
+  // Bukti paid off: { [itemId]: [{ uid, name, blob, url, width, height }] }
+  const paidOffInputRef = useRef(null);
+  const paidOffCameraRef = useRef(null);
+  const paidOffTargetRef = useRef(null);
+  const [paidOff, setPaidOff] = useState({});
+  const paidOffRef = useRef(paidOff);
+
+  useEffect(() => {
+    paidOffRef.current = paidOff;
+  }, [paidOff]);
+
+  useEffect(
+    () => () => {
+      Object.values(paidOffRef.current)
+        .flat()
+        .forEach((img) => URL.revokeObjectURL(img.url));
+    },
+    [],
+  );
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((message, type = "success") => {
     setToast({ message, type });
     window.setTimeout(() => setToast(null), 4000);
   }, []);
+
+  // mode: "gallery" (pilih banyak foto/berkas) atau "camera" (langsung kamera di HP)
+  const openPaidOffPicker = (itemId, mode = "gallery") => {
+    paidOffTargetRef.current = itemId;
+    const input =
+      mode === "camera" ? paidOffCameraRef.current : paidOffInputRef.current;
+    input?.click();
+  };
+
+  const handlePaidOffFiles = async (event) => {
+    const itemId = paidOffTargetRef.current;
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+
+    if (!itemId || !files.length) return;
+
+    const added = [];
+    let failed = 0;
+
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) {
+        failed++;
+        continue;
+      }
+
+      try {
+        const { blob, width, height } = await imageFileToJpeg(file);
+        added.push({
+          uid: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: file.name,
+          blob,
+          width,
+          height,
+          url: URL.createObjectURL(blob),
+        });
+      } catch {
+        failed++;
+      }
+    }
+
+    if (added.length) {
+      setPaidOff((prev) => ({
+        ...prev,
+        [itemId]: [...(prev[itemId] || []), ...added],
+      }));
+    }
+
+    if (failed) {
+      showToast(
+        `${failed} file bukan gambar yang valid dan dilewati.`,
+        "error",
+      );
+    } else if (added.length) {
+      showToast(`${added.length} bukti paid off diunggah.`);
+    }
+  };
+
+  // Dipanggil builder setelah data berhasil dipindahkan ke History.
+  const handleMovedToHistory = (movedIds) => {
+    const idSet = new Set(movedIds);
+
+    Object.entries(paidOffRef.current).forEach(([itemId, images]) => {
+      if (idSet.has(itemId))
+        images.forEach((img) => URL.revokeObjectURL(img.url));
+    });
+
+    setPaidOff((prev) => {
+      const next = { ...prev };
+      movedIds.forEach((id) => delete next[id]);
+      return next;
+    });
+
+    setAgunanList((prev) => prev.filter((item) => !idSet.has(item.id)));
+    setExpandedRowId(null);
+
+    // sinkronkan ulang dengan database di latar belakang
+    loadRows(identity, unitList, activeJkk).catch(() => {});
+  };
+
+  const removePaidOffImage = (itemId, uid) => {
+    const target = (paidOffRef.current[itemId] || []).find(
+      (img) => img.uid === uid,
+    );
+    if (target) URL.revokeObjectURL(target.url);
+
+    setPaidOff((prev) => {
+      const next = (prev[itemId] || []).filter((img) => img.uid !== uid);
+      const copy = { ...prev };
+      if (next.length) copy[itemId] = next;
+      else delete copy[itemId];
+      return copy;
+    });
+  };
+
+  /* ---------- Edit data (nama, rekening, agunan) ---------- */
+  const [editForm, setEditForm] = useState(null);
+
+  const openEditModal = (item) =>
+    setEditForm({
+      id: item.id,
+      jkk: item.jkk,
+      status: item.status,
+      debitur: item.debitur,
+      rekeningPinjaman: item.rekeningPinjaman,
+      agunanUtama:
+        item.agunanUtama && item.agunanUtama !== "-"
+          ? parseAgunanLines(item.agunanUtama).join("\n")
+          : "",
+    });
+
+  const handleEditSubmit = async (event) => {
+    event.preventDefault();
+    if (!editForm) return;
+
+    const debitur = editForm.debitur.trim().toUpperCase();
+    const rekening = editForm.rekeningPinjaman.trim();
+
+    if (!debitur || !rekening) {
+      showToast("Nama debitur dan rekening wajib diisi.", "error");
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const agunanLines = parseAgunanLines(editForm.agunanUtama);
+
+      const { data, error } = await supabase
+        .from("siatomic_data")
+        .update({
+          debitur,
+          rekening_pinjaman: rekening,
+          agunan_utama: agunanLines.length ? agunanLines.join("\n") : "-",
+        })
+        .eq("id", editForm.id)
+        .select("id");
+
+      if (error) {
+        if (error.code === "23505") {
+          throw new Error(
+            "Debitur dan rekening tersebut sudah terdaftar pada unit ini.",
+          );
+        }
+        throw error;
+      }
+
+      // RLS: MKS hanya boleh mengubah data tersedia atau yang dikunci olehnya sendiri.
+      if (!data?.length) {
+        throw new Error(
+          "Data tidak dapat diubah. Data yang dikunci MKS lain hanya bisa diubah oleh Admin atau pemiliknya.",
+        );
+      }
+
+      await loadRows(identity, unitList, editForm.jkk);
+      setEditForm(null);
+      showToast(`Data "${debitur}" berhasil diperbarui.`);
+    } catch (error) {
+      showToast(error.message || "Gagal memperbarui data.", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /* ---------- Template & ekspor Excel ---------- */
+  const handleDownloadTemplate = () => {
+    const wb = XLSX.utils.book_new();
+
+    const sample = [
+      TEMPLATE_HEADERS,
+      [
+        "CONTOH NAMA DEBITUR",
+        "1100100000000",
+        "1689",
+        "Tersedia",
+        "SHM NO 123 AN CONTOH",
+        "SHT I",
+        "KCP MMU Kuamang Kuning 1",
+      ],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(sample);
+    ws["!cols"] = [30, 22, 10, 18, 50, 22, 30].map((wch) => ({ wch }));
+    XLSX.utils.book_append_sheet(wb, ws, "Template");
+
+    const guide = XLSX.utils.aoa_to_sheet([
+      ["PETUNJUK PENGISIAN"],
+      ["1. Isi data mulai baris 2 pada sheet Template. Hapus baris contoh."],
+      ["2. Kolom Debitur dan Rekening Pinjaman wajib diisi."],
+      ["3. Rekening ditulis sebagai teks (jangan format angka ilmiah)."],
+      [
+        "4. Kolom MBU menentukan unit: tulis 'Kuamang Kuning 1' atau 'Kuamang Kuning 2' (atau JKK 1 / JKK 2).",
+      ],
+      [
+        "5. Beberapa agunan dalam satu sel: pisahkan dengan Alt+Enter atau titik koma (;).",
+      ],
+      ["6. Baris dengan Status Dokumen berisi 'Diambil' akan dilewati."],
+    ]);
+    guide["!cols"] = [{ wch: 110 }];
+    XLSX.utils.book_append_sheet(wb, guide, "Petunjuk");
+
+    XLSX.writeFile(wb, "TEMPLATE_IMPORT_ORDER_AGUNAN.xlsx");
+  };
+
+  const handleExportExcel = () => {
+    const targets = isAdmin ? JKK_TABS : [effectiveJkk];
+    const wb = XLSX.utils.book_new();
+    let total = 0;
+
+    targets.forEach((jkk) => {
+      const list = agunanList.filter((item) => item.jkk === jkk);
+      total += list.length;
+
+      const aoa = [
+        EXPORT_HEADERS,
+        ...list.map((item, index) => [
+          index + 1,
+          item.debitur,
+          String(item.rekeningPinjaman ?? ""),
+          item.label === "-" ? "" : item.label,
+          item.statusDokumen === "-" ? "" : item.statusDokumen,
+          item.agunanUtama === "-" ? "" : item.agunanUtama,
+          item.moralObligation === "-" ? "" : item.moralObligation,
+          item.mbu === "-" ? "" : item.mbu,
+          item.status === "LOCKED" ? "Terkunci" : "Tersedia",
+          item.lockedByName || "",
+          item.lockedAt ? formatDate(item.lockedAt) : "",
+          item.sumber === "-" ? "" : item.sumber,
+        ]),
+      ];
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws["!cols"] = EXPORT_WIDTHS.map((wch) => ({ wch }));
+      ws["!autofilter"] = {
+        ref: XLSX.utils.encode_range({
+          s: { r: 0, c: 0 },
+          e: { r: Math.max(1, list.length), c: EXPORT_HEADERS.length - 1 },
+        }),
+      };
+      XLSX.utils.book_append_sheet(wb, ws, jkk);
+    });
+
+    if (!total) {
+      showToast("Belum ada data untuk diekspor.", "error");
+      return;
+    }
+
+    XLSX.writeFile(
+      wb,
+      `DATA_ORDER_AGUNAN_${isAdmin ? "JKK" : effectiveJkk.replace(/\s+/g, "")}_${formatTanggalFile(todayISO())}.xlsx`,
+    );
+    showToast(`${total} data berhasil diekspor ke Excel.`);
+  };
 
   const role = String(identity?.role || "").toUpperCase();
   const isAdmin = role === "ADMIN";
@@ -609,13 +3111,9 @@ export default function OrderAgunanPage() {
         throw new Error("File Excel kosong atau tidak memiliki baris data.");
       }
 
-      const COL_A = 0;
-      const COL_B = 1;
-      const COL_C = 2;
-      const COL_D = 3;
-      const COL_U = 20;
-      const COL_X = 23;
-      const COL_AC = 28;
+      // Template baru dibaca lewat nama header, file SIATOMIC lama lewat posisi kolom.
+      const cols = resolveImportColumns(matrix[0] || []);
+      const cellAt = (row, idx) => (idx >= 0 ? (row[idx] ?? "") : "");
 
       const targetUnits = unitList.filter((unit) =>
         identity.role === "ADMIN"
@@ -639,8 +3137,8 @@ export default function OrderAgunanPage() {
       for (let index = 1; index < matrix.length; index++) {
         const row = matrix[index] || [];
 
-        const debitur = String(row[COL_A] ?? "").trim();
-        const rekening = String(row[COL_B] ?? "").trim();
+        const debitur = String(cellAt(row, cols.debitur)).trim();
+        const rekening = String(cellAt(row, cols.rekening)).trim();
 
         if (!debitur && !rekening) continue;
 
@@ -649,17 +3147,17 @@ export default function OrderAgunanPage() {
           continue;
         }
 
-        const label = String(row[COL_C] ?? "").trim();
-        const statusDokumen = String(row[COL_D] ?? "").trim();
+        const label = String(cellAt(row, cols.label)).trim();
+        const statusDokumen = String(cellAt(row, cols.status)).trim();
 
         if (normalizeText(statusDokumen).includes("diambil")) {
           skippedDiambil++;
           continue;
         }
 
-        const agunanUtama = String(row[COL_U] ?? "").trim();
-        const moralObligation = String(row[COL_X] ?? "").trim();
-        const mbu = String(row[COL_AC] ?? "").trim();
+        const agunanUtama = String(cellAt(row, cols.agunan)).trim();
+        const moralObligation = String(cellAt(row, cols.moral)).trim();
+        const mbu = String(cellAt(row, cols.mbu)).trim();
 
         const detectedJkk = detectJkkCategory(mbu);
 
@@ -877,35 +3375,6 @@ export default function OrderAgunanPage() {
   const countJkk1 = agunanList.filter((item) => item.jkk === "JKK 1").length;
   const countJkk2 = agunanList.filter((item) => item.jkk === "JKK 2").length;
 
-  const buildBastText = () => {
-    if (!lockedJkkItems.length) return "";
-
-    const lines = lockedJkkItems.map(
-      (item, index) =>
-        `${index + 1}. ${item.debitur} | Rek: ${item.rekeningPinjaman} | Label: ${item.label} | Status Dokumen: ${item.statusDokumen} | Agunan: ${item.agunanUtama} | Moral Obl.: ${item.moralObligation} | MBU: ${item.mbu} | Order: ${item.lockedByName || "-"}`,
-    );
-
-    return [
-      "BERITA ACARA SERAH TERIMA (BAST) ORDER AGUNAN",
-      `Kategori: ${effectiveJkk} (${lockedJkkItems.length} Data Terkunci)`,
-      `Penerima BAST: ${bastPenerima || "-"}`,
-      bastCatatan ? `Catatan: ${bastCatatan}` : "",
-      "--- DAFTAR DATA ORDER AGUNAN ---",
-      ...lines,
-    ]
-      .filter(Boolean)
-      .join("\n");
-  };
-
-  const handleCopyBast = async () => {
-    try {
-      await navigator.clipboard.writeText(buildBastText());
-      showToast("Teks BAST berhasil disalin.");
-    } catch {
-      showToast("Gagal menyalin teks BAST.", "error");
-    }
-  };
-
   const openManualModal = () => {
     resetManualForm(effectiveJkk);
     setIsManualModalOpen(true);
@@ -945,7 +3414,7 @@ export default function OrderAgunanPage() {
     );
   }
 
-  const showBastAtLockedSection =
+  const showLetterBuilder =
     statusFilter === "LOCKED" && lockedJkkItems.length > 0;
 
   return (
@@ -1054,6 +3523,23 @@ export default function OrderAgunanPage() {
               className="hidden"
             />
 
+            <input
+              ref={paidOffInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handlePaidOffFiles}
+              className="hidden"
+            />
+            <input
+              ref={paidOffCameraRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handlePaidOffFiles}
+              className="hidden"
+            />
+
             {canManage && (
               <div className="hidden md:flex items-center gap-2">
                 <button
@@ -1080,6 +3566,26 @@ export default function OrderAgunanPage() {
               </div>
             )}
           </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2 print:hidden">
+          {canManage && (
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs shadow-sm"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Template
+              Excel
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs shadow-sm"
+          >
+            <Download className="w-4 h-4 text-[#003d79]" /> Ekspor Excel
+          </button>
         </div>
 
         {isPengawas && (
@@ -1338,6 +3844,41 @@ export default function OrderAgunanPage() {
                             </button>
                           )}
 
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => openEditModal(item)}
+                            className="py-2.5 px-3 rounded-xl bg-slate-200 active:bg-slate-300 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
+                          >
+                            <Pencil className="w-3.5 h-3.5" /> Edit
+                          </button>
+
+                          {isLocked && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPaidOffPicker(item.id, "camera")
+                                }
+                                className="py-2.5 px-3 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                              >
+                                <Camera className="w-3.5 h-3.5" /> Kamera
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPaidOffPicker(item.id, "gallery")
+                                }
+                                className="py-2.5 px-3 rounded-xl bg-emerald-600 active:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                              >
+                                <ImagePlus className="w-3.5 h-3.5" /> Galeri
+                                {paidOff[item.id]?.length
+                                  ? ` (${paidOff[item.id].length})`
+                                  : ""}
+                              </button>
+                            </>
+                          )}
+
                           {isAdmin && (
                             <button
                               type="button"
@@ -1358,35 +3899,40 @@ export default function OrderAgunanPage() {
           )}
         </div>
 
-        {/* DESKTOP TABLE */}
-        <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto print:hidden">
-          <table className="w-full border-collapse text-left text-xs">
+        {/* DESKTOP TABLE — tanpa geser horizontal */}
+        <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm print:hidden">
+          <table className="w-full table-fixed border-collapse text-left text-xs">
+            <colgroup>
+              <col className="w-9" />
+              <col className="w-[19%]" />
+              <col className="w-[6%]" />
+              <col className="w-[22%]" />
+              <col className="w-[19%]" />
+              <col className="w-[13%]" />
+              <col />
+            </colgroup>
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10.5px]">
-                <th className="py-3 px-3 w-12 text-center">No</th>
-                <th className="py-3 px-3 min-w-[190px]">
-                  Debitur &amp; Rekening
-                </th>
-                <th className="py-3 px-3">Label</th>
-                <th className="py-3 px-3 min-w-[140px]">Status Dokumen</th>
-                <th className="py-3 px-3 min-w-[220px]">Agunan Utama</th>
-                <th className="py-3 px-3 min-w-[170px]">Moral Obligation</th>
-                <th className="py-3 px-3 min-w-[170px]">MBU</th>
-                <th className="py-3 px-3 min-w-[130px]">Status Order</th>
-                <th className="py-3 px-3 text-right">Aksi</th>
+                <th className="py-3 px-2 text-center">No</th>
+                <th className="py-3 px-2">Debitur &amp; Rekening</th>
+                <th className="py-3 px-2">Label</th>
+                <th className="py-3 px-2">Agunan Utama</th>
+                <th className="py-3 px-2">Dokumen · Moral · MBU</th>
+                <th className="py-3 px-2">Status Order</th>
+                <th className="py-3 px-2 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
                     <Loader2 className="w-5 h-5 animate-spin inline-block mr-2" />
                     Memuat data...
                   </td>
                 </tr>
               ) : displayedData.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
                     Tidak ada data yang sesuai.
                   </td>
                 </tr>
@@ -1402,41 +3948,46 @@ export default function OrderAgunanPage() {
                         isLocked ? "bg-amber-50/30" : "hover:bg-slate-50/80"
                       }
                     >
-                      <td className="py-3 px-3 text-center font-semibold text-slate-500 align-top">
+                      <td className="py-3 px-2 text-center font-semibold text-slate-500 align-top">
                         {startRowNumber + index}
                       </td>
-                      <td className="py-3 px-3 align-top">
+                      <td className="py-3 px-2 align-top break-words">
                         <div className="font-bold text-slate-900">
                           {item.debitur}
                         </div>
-                        <div className="text-[11px] font-mono text-slate-600 mt-0.5">
+                        <div className="text-[11px] font-mono text-slate-600 mt-0.5 break-all">
                           {item.rekeningPinjaman}
                         </div>
                       </td>
-                      <td className="py-3 px-3 align-top">
-                        <span className="inline-block font-bold text-[#003d79] bg-blue-50 border border-blue-100 px-2 py-0.5 rounded">
+                      <td className="py-3 px-2 align-top">
+                        <span className="inline-block font-bold text-[#003d79] bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded break-all">
                           {item.label}
                         </span>
                       </td>
-                      <td className="py-3 px-3 align-top text-slate-700">
-                        {item.statusDokumen}
-                      </td>
-                      <td className="py-3 px-3 align-top font-semibold text-slate-800">
+                      <td className="py-3 px-2 align-top font-semibold text-slate-800 break-words whitespace-pre-line">
                         {item.agunanUtama}
                       </td>
-                      <td className="py-3 px-3 align-top text-slate-700">
-                        {item.moralObligation}
+                      <td className="py-3 px-2 align-top text-[11px] text-slate-700 space-y-0.5 break-words">
+                        <div>
+                          <span className="text-slate-400">Dok:</span>{" "}
+                          {item.statusDokumen}
+                        </div>
+                        <div>
+                          <span className="text-slate-400">Moral:</span>{" "}
+                          {item.moralObligation}
+                        </div>
+                        <div>
+                          <span className="text-slate-400">MBU:</span>{" "}
+                          {item.mbu}
+                        </div>
                       </td>
-                      <td className="py-3 px-3 align-top font-semibold text-slate-800">
-                        {item.mbu}
-                      </td>
-                      <td className="py-3 px-3 align-top">
+                      <td className="py-3 px-2 align-top">
                         {isLocked ? (
                           <div>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-100 text-amber-900">
                               <Lock className="w-3 h-3" /> Terkunci
                             </span>
-                            <div className="text-[11px] font-semibold text-slate-800 mt-1">
+                            <div className="text-[11px] font-semibold text-slate-800 mt-1 break-words">
                               {item.lockedByName || "-"}
                             </div>
                             <div className="text-[10px] text-slate-500">
@@ -1449,8 +4000,8 @@ export default function OrderAgunanPage() {
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 align-top text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                      <td className="py-3 px-2 align-top">
+                        <div className="flex flex-wrap items-center justify-end gap-1">
                           {canManage &&
                             (isLocked ? (
                               allowableCancel ? (
@@ -1458,31 +4009,55 @@ export default function OrderAgunanPage() {
                                   type="button"
                                   disabled={saving}
                                   onClick={() => handleCancelOrder(item)}
-                                  className="inline-flex items-center gap-1 bg-amber-600 hover:bg-amber-700 text-white font-bold px-2.5 py-1.5 rounded-lg text-xs transition whitespace-nowrap disabled:opacity-50"
+                                  className="inline-flex items-center gap-1 bg-amber-600 hover:bg-amber-700 text-white font-bold px-2 py-1.5 rounded-lg text-[11px] transition disabled:opacity-50"
                                 >
                                   <Unlock className="w-3.5 h-3.5" /> Batalkan
                                 </button>
                               ) : (
-                                <button
-                                  type="button"
-                                  disabled
+                                <span
                                   title="Hanya MKS pemesan atau Admin yang dapat membatalkan"
-                                  className="inline-flex items-center gap-1 bg-slate-200 text-slate-500 font-semibold px-2.5 py-1.5 rounded-lg text-xs cursor-not-allowed whitespace-nowrap"
+                                  className="inline-flex items-center gap-1 bg-slate-200 text-slate-500 font-semibold px-2 py-1.5 rounded-lg text-[11px]"
                                 >
                                   <Lock className="w-3.5 h-3.5" /> Terkunci
-                                </button>
+                                </span>
                               )
                             ) : (
                               <button
                                 type="button"
                                 disabled={saving}
                                 onClick={() => handleSelectOrder(item)}
-                                className="inline-flex items-center gap-1 bg-[#003d79] hover:bg-[#002b57] text-white font-bold px-3 py-1.5 rounded-lg text-xs transition disabled:opacity-50"
+                                className="inline-flex items-center gap-1 bg-[#003d79] hover:bg-[#002b57] text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] transition disabled:opacity-50"
                               >
                                 <Check className="w-3.5 h-3.5 text-amber-400" />{" "}
                                 Pilih
                               </button>
                             ))}
+
+                          {canManage && isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => openPaidOffPicker(item.id)}
+                              title="Unggah bukti paid off"
+                              className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2 py-1.5 rounded-lg text-[11px] transition"
+                            >
+                              <ImagePlus className="w-3.5 h-3.5" />
+                              {paidOff[item.id]?.length
+                                ? paidOff[item.id].length
+                                : "Bukti"}
+                            </button>
+                          )}
+
+                          {canManage && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => openEditModal(item)}
+                              title="Edit nama, rekening, agunan"
+                              className="inline-flex items-center bg-slate-100 hover:bg-slate-200 text-slate-700 p-1.5 rounded-lg transition"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {isAdmin && (
                             <button
@@ -1490,9 +4065,9 @@ export default function OrderAgunanPage() {
                               disabled={saving}
                               onClick={() => handleDeleteItem(item)}
                               title="Hapus data (khusus Admin)"
-                              className="inline-flex items-center gap-1 bg-red-600 hover:bg-red-700 text-white font-bold px-2.5 py-1.5 rounded-lg text-xs transition whitespace-nowrap"
+                              className="inline-flex items-center bg-red-600 hover:bg-red-700 text-white p-1.5 rounded-lg transition"
                             >
-                              <Trash2 className="w-3.5 h-3.5" /> Hapus
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
@@ -1548,185 +4123,20 @@ export default function OrderAgunanPage() {
           </div>
         )}
 
-        {showBastAtLockedSection && (
-          <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-100 pb-3 print:hidden">
-              <div>
-                <div className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-[#003d79]" />
-                  <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                    Preview BAST Order Agunan ({effectiveJkk})
-                  </h2>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Menampilkan <b>{lockedJkkItems.length} data terkunci</b>
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyBast}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-xs"
-                >
-                  <Copy className="w-3.5 h-3.5" /> Salin BAST
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#003d79] hover:bg-[#002b57] text-white font-bold text-xs shadow-sm"
-                >
-                  <Printer className="w-3.5 h-3.5 text-amber-400" /> Cetak / PDF
-                  BAST
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 print:hidden">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Penerima BAST
-                </label>
-                <input
-                  type="text"
-                  value={bastPenerima}
-                  onChange={(e) => setBastPenerima(e.target.value)}
-                  placeholder="Nama petugas / unit penerima BAST"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Catatan BAST (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={bastCatatan}
-                  onChange={(e) => setBastCatatan(e.target.value)}
-                  placeholder="Tambahkan catatan serah terima..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="border border-slate-800 rounded-xl p-4 sm:p-5 bg-white text-black text-xs space-y-4 overflow-x-auto">
-              <div className="text-center border-b border-black pb-2">
-                <h3 className="font-bold underline uppercase text-sm">
-                  BERITA ACARA SERAH TERIMA (BAST) ORDER AGUNAN
-                </h3>
-                <p className="text-[11px] text-slate-700 mt-0.5">
-                  Kelompok: <b>{effectiveJkk}</b> · Total Data Terkunci:{" "}
-                  <b>{lockedJkkItems.length}</b>
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px]">
-                <div>
-                  <span className="text-slate-600">Petugas / User Aktif:</span>{" "}
-                  <b>{identity.name}</b>
-                </div>
-                <div>
-                  <span className="text-slate-600">Penerima BAST:</span>{" "}
-                  <b>
-                    {bastPenerima || "........................................"}
-                  </b>
-                </div>
-                {bastCatatan && (
-                  <div className="sm:col-span-2">
-                    <span className="text-slate-600">Catatan:</span>{" "}
-                    <b>{bastCatatan}</b>
-                  </div>
-                )}
-              </div>
-
-              <table className="w-full border-collapse border border-black text-left text-[11px]">
-                <thead>
-                  <tr className="bg-slate-100">
-                    <th className="border border-black px-2 py-1.5 text-center">
-                      No
-                    </th>
-                    <th className="border border-black px-2.5 py-1.5">
-                      Debitur
-                    </th>
-                    <th className="border border-black px-2.5 py-1.5">
-                      Rekening
-                    </th>
-                    <th className="border border-black px-2 py-1.5">Label</th>
-                    <th className="border border-black px-2.5 py-1.5">
-                      Status Dokumen
-                    </th>
-                    <th className="border border-black px-2.5 py-1.5">
-                      Agunan Utama
-                    </th>
-                    <th className="border border-black px-2.5 py-1.5">
-                      Moral Obligation
-                    </th>
-                    <th className="border border-black px-2.5 py-1.5">MBU</th>
-                    <th className="border border-black px-2.5 py-1.5">
-                      Di-order Oleh
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lockedJkkItems.map((item, index) => (
-                    <tr key={item.id}>
-                      <td className="border border-black px-2 py-1.5 text-center font-semibold">
-                        {index + 1}
-                      </td>
-                      <td className="border border-black px-2.5 py-1.5 font-bold">
-                        {item.debitur}
-                      </td>
-                      <td className="border border-black px-2.5 py-1.5 font-mono">
-                        {item.rekeningPinjaman}
-                      </td>
-                      <td className="border border-black px-2.5 py-1.5 text-center">
-                        {item.label}
-                      </td>
-                      <td className="border border-black px-2.5 py-1.5">
-                        {item.statusDokumen}
-                      </td>
-                      <td className="border border-black px-2.5 py-1.5">
-                        {item.agunanUtama}
-                      </td>
-                      <td className="border border-black px-2.5 py-1.5">
-                        {item.moralObligation}
-                      </td>
-                      <td className="border border-black px-2.5 py-1.5">
-                        {item.mbu}
-                      </td>
-                      <td className="border border-black px-2.5 py-1.5">
-                        <div className="font-semibold">
-                          {item.lockedByName || "-"}
-                        </div>
-                        <div className="text-[10px] text-slate-600">
-                          {formatDate(item.lockedAt)}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="grid grid-cols-2 gap-8 pt-4 text-center text-[11.5px]">
-                <div>
-                  <p className="font-semibold">Yang Menyerahkan Order</p>
-                  <div className="h-14" />
-                  <p className="underline font-bold">
-                    ({lockedJkkItems[0]?.lockedByName || identity.name})
-                  </p>
-                </div>
-                <div>
-                  <p className="font-semibold">Yang Menerima BAST</p>
-                  <div className="h-14" />
-                  <p className="underline font-bold">
-                    (
-                    {bastPenerima || "........................................"}
-                    )
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
+        {showLetterBuilder && (
+          <AgunanLetterBuilder
+            items={lockedJkkItems}
+            effectiveJkk={effectiveJkk}
+            unitList={unitList}
+            isAdmin={isAdmin}
+            canManage={canManage}
+            paidOff={paidOff}
+            openPaidOffPicker={openPaidOffPicker}
+            removePaidOffImage={removePaidOffImage}
+            showToast={showToast}
+            userName={identity.name}
+            onMoved={handleMovedToHistory}
+          />
         )}
       </main>
 
@@ -1753,6 +4163,106 @@ export default function OrderAgunanPage() {
           >
             <Plus className="w-4 h-4" /> Input Manual
           </button>
+        </div>
+      )}
+
+      {/* MODAL EDIT DATA */}
+      {editForm && (
+        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 p-0 md:p-4 print:hidden">
+          <form
+            onSubmit={handleEditSubmit}
+            className="bg-white w-full md:max-w-lg rounded-t-2xl md:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-slate-800 text-base">
+                  Edit Data Agunan
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Perbaiki nama, rekening, dan agunan ({editForm.jkk})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditForm(null)}
+                className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Nama Debitur *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.debitur}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({
+                      ...prev,
+                      debitur: e.target.value,
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Rekening Pinjaman *
+                </label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  required
+                  value={editForm.rekeningPinjaman}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({
+                      ...prev,
+                      rekeningPinjaman: e.target.value,
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Agunan Utama (satu agunan per baris)
+                </label>
+                <textarea
+                  rows={5}
+                  value={editForm.agunanUtama}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({
+                      ...prev,
+                      agunanUtama: e.target.value,
+                    }))
+                  }
+                  placeholder={"SHM NO 123 AN NAMA\nSHM NO 124 AN NAMA"}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base"
+                />
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full flex items-center justify-center gap-2 bg-[#003d79] hover:bg-[#002b57] text-white font-bold py-3 rounded-xl text-sm shadow disabled:opacity-60"
+              >
+                {saving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-4 h-4" />
+                )}
+                {saving ? "Menyimpan..." : "Simpan Perubahan"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

@@ -1,17 +1,18 @@
 "use client";
 
 import { useCallback, useRef, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Search,
   RefreshCw,
   Eye,
   Download,
-  Plus,
   ChevronLeft,
   ChevronRight,
   FileText,
   AlertCircle,
-  Pencil,
+  AlertTriangle,
+  FolderOpen,
   Trash2,
   CheckSquare,
   Square,
@@ -24,9 +25,159 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
+import { supabase } from "@/lib/supabase";
 
 const PAGE_SIZE = 10;
 const API_BASE = "/api/admin/penyerahan-agunan-lunas";
+const DRAFT_PAGE_PATH = "/admin/penyerahan-agunan-lunas/draft";
+const BUCKET = "dokumen-penyerahan-agunan-lunas";
+
+// Kolom ringan untuk daftar (data_lengkap yang besar hanya dimuat saat detail dibuka)
+const LIST_COLUMNS =
+  "id, nama_debitur, nomor_rekening_pinjaman, tanggal_penyerahan, tahun_surat, nomor_urut_surat, nama_file_asli, ukuran_file_bytes, tipe_file_asli, created_at, dokumen_path, nomor_bast, nomor_pk, jumlah_foto";
+
+const CACHE_TTL = 30 * 1000; // data dianggap segar 30 detik
+const SIGNED_TTL = 8 * 60 * 1000; // URL PDF dipakai ulang 8 menit
+
+// Cache tingkat modul: bertahan selama pindah halaman tanpa reload
+const unitIdCache = new Map(); // "JKK2" -> uuid
+const listCache = new Map(); // "unit|q|page" -> { rows, total, ts }
+const extraCache = new Map(); // id -> { nomor_bast, nomor_pk, jumlah_foto, data_lengkap }
+const signedCache = new Map(); // path -> { url, ts }
+let adminCache = null;
+
+function unitCandidates(unit) {
+  return [unit?.code, unit?.value, unit?.kode]
+    .map((v) => String(v || "").trim())
+    .filter(Boolean);
+}
+
+async function resolveUnitId(unit) {
+  const candidates = unitCandidates(unit);
+  for (const c of candidates) {
+    if (unitIdCache.has(c)) return unitIdCache.get(c);
+  }
+  if (!candidates.length) return null;
+  const { data, error } = await supabase
+    .from("unit")
+    .select("id, kode_unit")
+    .in("kode_unit", candidates)
+    .limit(1);
+  if (error) throw error;
+  const row = data?.[0];
+  if (!row) return null;
+  candidates.forEach((c) => unitIdCache.set(c, row.id));
+  return row.id;
+}
+
+async function queryPage({ unitId, q, page }) {
+  const from = (page - 1) * PAGE_SIZE;
+  let request = supabase
+    .from("serah_terima_agunan_lunas")
+    .select(LIST_COLUMNS, { count: "exact" })
+    .eq("unit_id", unitId)
+    .order("tanggal_penyerahan", { ascending: false })
+    .order("nomor_urut_surat", { ascending: false })
+    .range(from, from + PAGE_SIZE - 1);
+
+  const safe = String(q || "")
+    .replace(/[%,()*\\]/g, " ")
+    .trim();
+  if (safe) {
+    request = request.or(
+      `nama_debitur.ilike.%${safe}%,nomor_rekening_pinjaman.ilike.%${safe}%,nomor_bast.ilike.%${safe}%`,
+    );
+  }
+
+  const { data, error, count } = await request;
+  if (error) throw error;
+  return { rows: data ?? [], total: count ?? 0 };
+}
+
+async function getSignedUrl(path) {
+  const hit = signedCache.get(path);
+  if (hit && Date.now() - hit.ts < SIGNED_TTL) return hit.url;
+  const { data, error } = await supabase.storage
+    .from(BUCKET)
+    .createSignedUrl(path, 600);
+  if (error || !data?.signedUrl)
+    throw error || new Error("URL dokumen tidak tersedia.");
+  signedCache.set(path, { url: data.signedUrl, ts: Date.now() });
+  return data.signedUrl;
+}
+
+async function prefetchSignedUrls(paths) {
+  const need = paths.filter((path) => {
+    const hit = signedCache.get(path);
+    return path && !(hit && Date.now() - hit.ts < SIGNED_TTL);
+  });
+  if (!need.length) return;
+  const { data } = await supabase.storage
+    .from(BUCKET)
+    .createSignedUrls(need, 600);
+  (data || []).forEach((item) => {
+    if (item?.signedUrl && item.path)
+      signedCache.set(item.path, { url: item.signedUrl, ts: Date.now() });
+  });
+}
+
+function friendlyError(err, fallback) {
+  const message = String(err?.message || "");
+  if (/failed to fetch|networkerror|load failed/i.test(message))
+    return "Koneksi terputus. Periksa internet Anda lalu coba lagi.";
+  return message || fallback;
+}
+
+function Toast({ toast, onClose }) {
+  if (!toast) return null;
+  const isError = toast.type === "error";
+  return (
+    <div className="pointer-events-none fixed inset-x-3 top-3 z-[300] flex justify-center sm:inset-x-auto sm:right-4 sm:justify-end">
+      <style>{`@keyframes stToastIn{from{opacity:0;transform:translateY(-12px) scale(.98)}to{opacity:1;transform:none}}`}</style>
+      <div
+        key={toast.id}
+        role={isError ? "alert" : "status"}
+        style={{ animation: "stToastIn .22s ease-out" }}
+        className={`pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl border p-3.5 shadow-xl ${
+          isError
+            ? "border-red-200 bg-red-50 text-red-900"
+            : "border-emerald-200 bg-emerald-50 text-emerald-900"
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">{isError ? "Gagal" : "Berhasil"}</p>
+          <p className="mt-0.5 break-words text-xs leading-relaxed">
+            {toast.message}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Tutup"
+          className="shrink-0 rounded-lg p-1 opacity-60 hover:opacity-100"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SkeletonRows() {
+  return (
+    <div className="divide-y divide-zinc-100" aria-busy="true">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="flex items-center gap-4 px-4 py-4">
+          <div className="h-4 w-4 animate-pulse rounded bg-zinc-200" />
+          <div className="h-4 w-14 animate-pulse rounded bg-zinc-200" />
+          <div className="h-4 flex-1 animate-pulse rounded bg-zinc-200" />
+          <div className="hidden h-4 w-24 animate-pulse rounded bg-zinc-200 sm:block" />
+          <div className="hidden h-4 w-32 animate-pulse rounded bg-zinc-200 sm:block" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function formatTanggal(value) {
   if (!value) return "-";
@@ -123,7 +274,7 @@ function saveBlobToDevice(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 
-function PdfCanvasViewer({ url, fileName }) {
+function PdfCanvasViewer({ url, fileName, onError }) {
   const containerRef = useRef(null);
   const pagesRef = useRef(null);
 
@@ -150,6 +301,7 @@ function PdfCanvasViewer({ url, fileName }) {
         loadingTask = pdfjs.getDocument({
           url,
           withCredentials: false,
+          rangeChunkSize: 262144,
         });
 
         pdfDocument = await loadingTask.promise;
@@ -195,7 +347,7 @@ function PdfCanvasViewer({ url, fileName }) {
             throw new Error("Browser tidak mendukung render canvas PDF.");
           }
 
-          const outputScale = window.devicePixelRatio || 1;
+          const outputScale = Math.min(window.devicePixelRatio || 1, 2);
 
           canvas.width = Math.floor(viewport.width * outputScale);
           canvas.height = Math.floor(viewport.height * outputScale);
@@ -220,6 +372,9 @@ function PdfCanvasViewer({ url, fileName }) {
 
           renderTasks.push(renderTask);
           await renderTask.promise;
+
+          // Halaman pertama langsung tampil; sisanya dirender sambil dibaca
+          if (pageNumber === 1 && !cancelled) setLoading(false);
         }
 
         if (!cancelled) setLoading(false);
@@ -227,6 +382,7 @@ function PdfCanvasViewer({ url, fileName }) {
         if (!cancelled) {
           setError(err?.message || "Gagal menampilkan PDF.");
           setLoading(false);
+          if (typeof onError === "function") onError(err);
         }
       }
     }
@@ -250,7 +406,7 @@ function PdfCanvasViewer({ url, fileName }) {
         pdfDocument?.destroy();
       } catch {}
     };
-  }, [url]);
+  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="relative h-full min-h-0 bg-slate-200">
@@ -264,13 +420,10 @@ function PdfCanvasViewer({ url, fileName }) {
           touchAction: "pan-y",
         }}
       >
-        <div ref={pagesRef} className="min-h-full">
-          {!loading && !error && (
-            <p className="pb-3 text-center text-xs text-slate-500">
-              {fileName}
-            </p>
-          )}
-        </div>
+        {!loading && !error && (
+          <p className="pb-3 text-center text-xs text-slate-500">{fileName}</p>
+        )}
+        <div ref={pagesRef} className="min-h-full" />
       </div>
 
       {loading && (
@@ -299,7 +452,12 @@ export default function PenyerahanAgunanLunasPage() {
   const { activeUnit } = useUnit();
 
   const [data, setData] = useState([]);
-  const [role, setRole] = useState("");
+  const [isAdmin, setIsAdmin] = useState(adminCache === true);
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+  const reqRef = useRef(0);
+  const previewSourceRef = useRef(null);
+  const [detailExtraLoading, setDetailExtraLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -328,68 +486,121 @@ export default function PenyerahanAgunanLunasPage() {
   const [fileAction, setFileAction] = useState(null);
   const [sharing, setSharing] = useState(false);
 
-  const isAdmin = role?.toUpperCase() === "ADMIN";
   const isPreviewOpen = previewLoading || Boolean(previewUrl);
 
-  const loadData = useCallback(async () => {
-    if (!activeUnit?.code) {
-      setData([]);
-      setPagination({
-        page: 1,
+  const showToast = useCallback((message, type = "success") => {
+    window.clearTimeout(toastTimer.current);
+    setToast({ message, type, id: Date.now() });
+    toastTimer.current = window.setTimeout(
+      () => setToast(null),
+      type === "error" ? 6500 : 3800,
+    );
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  const unitKey = activeUnit?.code || activeUnit?.value || "";
+
+  // Hak akses: dicek sekali lalu disimpan di cache
+  useEffect(() => {
+    if (adminCache !== null) return;
+    let alive = true;
+    supabase.rpc("is_active_admin").then(({ data, error: rpcError }) => {
+      adminCache = !rpcError && data === true;
+      if (alive) setIsAdmin(adminCache);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Stale-while-revalidate: tampilkan cache seketika, segarkan di latar belakang
+  const loadData = useCallback(
+    async (options) => {
+      const force = options?.force === true;
+
+      if (!unitKey) {
+        setData([]);
+        setPagination({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
+        return;
+      }
+
+      const ticket = ++reqRef.current;
+      const key = `${unitKey}|${query}|${page}`;
+      const cached = listCache.get(key);
+      const toPagination = (total) => ({
+        page,
         limit: PAGE_SIZE,
-        total: 0,
-        totalPages: 0,
-      });
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-
-    try {
-      const params = new URLSearchParams({
-        unitCode: activeUnit.code,
-        q: query,
-        page: String(page),
-        limit: String(PAGE_SIZE),
+        total,
+        totalPages: Math.ceil(total / PAGE_SIZE),
       });
 
-      const response = await fetch(`${API_BASE}?${params.toString()}`, {
-        method: "GET",
-        cache: "no-store",
-      });
+      if (cached && !force) {
+        setData(cached.rows);
+        setPagination(toPagination(cached.total));
+        setError("");
+        setLoading(false);
+        if (Date.now() - cached.ts < CACHE_TTL) return;
+      } else {
+        setLoading(true);
+      }
+      if (force || !cached) setError("");
 
-      const result = await readJsonResponse(
-        response,
-        "Data serah terima gagal dimuat.",
-      );
+      try {
+        const unitId = await resolveUnitId(activeUnit);
+        if (!unitId) throw new Error("Unit kerja tidak ditemukan.");
 
-      setData(result.data ?? []);
-      setPagination(
-        result.pagination ?? {
-          page,
-          limit: PAGE_SIZE,
-          total: 0,
-          totalPages: 0,
-        },
-      );
+        const result = await queryPage({ unitId, q: query, page });
+        if (ticket !== reqRef.current) return;
 
-      if (result.role) setRole(result.role);
-    } catch (err) {
-      setData([]);
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Terjadi kesalahan saat memuat data.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [activeUnit?.code, query, page]);
+        listCache.set(key, { ...result, ts: Date.now() });
+        setData(result.rows);
+        setPagination(toPagination(result.total));
+
+        // Muat halaman berikutnya diam-diam agar tombol Berikutnya instan
+        const totalPages = Math.ceil(result.total / PAGE_SIZE);
+        if (page < totalPages) {
+          const nextKey = `${unitKey}|${query}|${page + 1}`;
+          if (!listCache.has(nextKey)) {
+            queryPage({ unitId, q: query, page: page + 1 })
+              .then((next) =>
+                listCache.set(nextKey, { ...next, ts: Date.now() }),
+              )
+              .catch(() => {});
+          }
+        }
+
+        // Siapkan URL PDF untuk halaman ini (khusus Admin) agar preview terasa instan
+        if (adminCache === true) {
+          prefetchSignedUrls(
+            result.rows.map((row) => row.dokumen_path).filter(Boolean),
+          ).catch(() => {});
+        }
+      } catch (err) {
+        if (ticket !== reqRef.current) return;
+        if (!cached) {
+          setData([]);
+          setError(friendlyError(err, "Terjadi kesalahan saat memuat data."));
+        }
+      } finally {
+        if (ticket === reqRef.current) setLoading(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [unitKey, query, page],
+  );
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Admin: siapkan URL PDF halaman aktif supaya preview terbuka seketika
+  useEffect(() => {
+    if (!isAdmin || !data.length) return;
+    prefetchSignedUrls(
+      data.map((row) => row.dokumen_path).filter(Boolean),
+    ).catch(() => {});
+  }, [isAdmin, data]);
 
   useEffect(() => {
     setSelectedIds([]);
@@ -444,27 +655,31 @@ export default function PenyerahanAgunanLunasPage() {
     };
   }, [previewUrl]);
 
+  // Pencarian langsung saat mengetik (debounce 250 ms)
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const next = search.trim();
+      if (next !== query) {
+        setPage(1);
+        setQuery(next);
+      }
+    }, 250);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
   function handleSearch(event) {
     event.preventDefault();
     const nextQuery = search.trim();
 
     if (nextQuery === query) {
       if (page !== 1) setPage(1);
-      else loadData();
+      else loadData({ force: true });
       return;
     }
 
     setPage(1);
     setQuery(nextQuery);
-  }
-
-  function openCreate() {
-    window.location.href = "/admin/penyerahan-agunan-lunas/tambah";
-  }
-
-  function openEdit(id) {
-    // Pastikan halaman edit memang tersedia pada rute ini.
-    window.location.href = `/admin/penyerahan-agunan-lunas/${encodeURIComponent(id)}/edit`;
   }
 
   function toggleSelected(id) {
@@ -551,28 +766,32 @@ export default function PenyerahanAgunanLunasPage() {
   }
 
   async function openDetail(id) {
-    setDetail(null);
-    setDetailLoading(true);
-    setError("");
+    const row = data.find((item) => item.id === id);
+    if (!row) return;
 
+    // Data dasar sudah ada di daftar, jadi detail langsung tampil tanpa menunggu server
+    const cachedExtra = extraCache.get(id);
+    setDetail({ ...row, ...(cachedExtra || {}) });
+    setDetailLoading(false);
+    if (cachedExtra) return;
+
+    setDetailExtraLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/${encodeURIComponent(id)}`, {
-        method: "GET",
-        cache: "no-store",
-      });
-
-      const result = await readJsonResponse(
-        response,
-        "Detail data gagal dimuat.",
-      );
-
-      setDetail(result.data);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Detail data gagal dimuat.",
-      );
+      const { data: full } = await supabase
+        .from("serah_terima_agunan_lunas")
+        .select("nomor_bast, nomor_pk, jumlah_foto, data_lengkap")
+        .eq("id", id)
+        .maybeSingle();
+      if (full) {
+        extraCache.set(id, full);
+        setDetail((current) =>
+          current && current.id === id ? { ...current, ...full } : current,
+        );
+      }
+    } catch {
+      /* data lama tidak punya data lengkap; abaikan */
     } finally {
-      setDetailLoading(false);
+      setDetailExtraLoading(false);
     }
   }
 
@@ -580,6 +799,28 @@ export default function PenyerahanAgunanLunasPage() {
     setPreviewUrl("");
     setPreviewName("");
     setPreviewLoading(false);
+  }
+
+  async function previewViaApi(item) {
+    const response = await fetch(
+      `${API_BASE}/${encodeURIComponent(item.id)}/dokumen?inline=1`,
+      { method: "GET", cache: "no-store" },
+    );
+
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.message || "Dokumen PDF gagal dibuka.");
+    }
+
+    const blob = await response.blob();
+    if (!blob.size) throw new Error("Dokumen PDF kosong.");
+
+    const pdfBlob =
+      blob.type === "application/pdf"
+        ? blob
+        : new Blob([blob], { type: "application/pdf" });
+
+    setPreviewUrl(URL.createObjectURL(pdfBlob));
   }
 
   async function previewDocument(item) {
@@ -593,33 +834,35 @@ export default function PenyerahanAgunanLunasPage() {
     setError("");
 
     try {
-      const response = await fetch(
-        `${API_BASE}/${encodeURIComponent(item.id)}/dokumen?inline=1`,
-        { method: "GET", cache: "no-store" },
-      );
-
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.message || "Dokumen PDF gagal dibuka.");
+      // Admin: PDF dibaca langsung dari penyimpanan (streaming, halaman 1 tampil lebih dulu)
+      if (isAdmin && item.dokumen_path) {
+        try {
+          const url = await getSignedUrl(item.dokumen_path);
+          previewSourceRef.current = { item, mode: "signed" };
+          setPreviewUrl(url);
+          return;
+        } catch {
+          /* lanjut ke jalur API */
+        }
       }
 
-      const blob = await response.blob();
-
-      if (!blob.size) throw new Error("Dokumen PDF kosong.");
-
-      const pdfBlob =
-        blob.type === "application/pdf"
-          ? blob
-          : new Blob([blob], { type: "application/pdf" });
-
-      setPreviewUrl(URL.createObjectURL(pdfBlob));
+      previewSourceRef.current = { item, mode: "api" };
+      await previewViaApi(item);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Dokumen PDF gagal dibuka.",
-      );
+      setError(friendlyError(err, "Dokumen PDF gagal dibuka."));
     } finally {
       setPreviewLoading(false);
     }
+  }
+
+  // Bila PDF langsung gagal dirender, ulangi lewat jalur API
+  function handleViewerError() {
+    const source = previewSourceRef.current;
+    if (!source || source.mode !== "signed") return;
+    previewSourceRef.current = { ...source, mode: "api" };
+    previewViaApi(source.item).catch((err) =>
+      setError(friendlyError(err, "Dokumen PDF gagal dibuka.")),
+    );
   }
 
   async function downloadDocument(item) {
@@ -628,6 +871,26 @@ export default function PenyerahanAgunanLunasPage() {
     setError("");
 
     try {
+      if (isAdmin && item.dokumen_path) {
+        try {
+          const url = await getSignedUrl(item.dokumen_path);
+          const direct = await fetch(url);
+          if (direct.ok) {
+            const directBlob = await direct.blob();
+            if (directBlob.size) {
+              setFileAction({
+                blob: directBlob,
+                filename: `Serah Terima Agunan - ${safeFilename(item.nama_debitur)}.pdf`,
+                mimeType: "application/pdf",
+              });
+              return;
+            }
+          }
+        } catch {
+          /* lanjut ke jalur API */
+        }
+      }
+
       const response = await fetch(
         `${API_BASE}/${encodeURIComponent(item.id)}/dokumen`,
         { method: "GET", cache: "no-store" },
@@ -741,18 +1004,22 @@ export default function PenyerahanAgunanLunasPage() {
 
       setSelectedIds((current) => current.filter((id) => id !== item.id));
 
+      listCache.clear();
+      extraCache.delete(item.id);
+
       if (result.storageCleanupWarning) {
-        window.alert(
-          "Data berhasil dihapus, tetapi file penyimpanan belum berhasil dibersihkan. Hubungi administrator.",
+        showToast(
+          "Data dihapus, tetapi file penyimpanan belum berhasil dibersihkan. Hubungi administrator.",
+          "error",
         );
       } else {
-        window.alert("Data serah terima berhasil dihapus.");
+        showToast(`Data ${item.nama_debitur || ""} berhasil dihapus.`);
       }
 
       if (data.length === 1 && page > 1) {
         setPage((current) => Math.max(1, current - 1));
       } else {
-        await loadData();
+        await loadData({ force: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Data gagal dihapus.");
@@ -814,10 +1081,12 @@ export default function PenyerahanAgunanLunasPage() {
         current.filter((id) => !deletedIds.includes(id)),
       );
 
+      listCache.clear();
+
       if (deletedIds.length && data.length <= deletedIds.length && page > 1) {
         setPage((current) => Math.max(1, current - 1));
       } else {
-        await loadData();
+        await loadData({ force: true });
       }
 
       if (failed.length) {
@@ -825,11 +1094,12 @@ export default function PenyerahanAgunanLunasPage() {
           `${deletedIds.length} data berhasil dihapus, ${failed.length} data gagal. Silakan periksa dan coba kembali.`,
         );
       } else if (storageWarningCount) {
-        window.alert(
-          `${deletedIds.length} data berhasil dihapus. Pembersihan penyimpanan perlu diperiksa untuk ${storageWarningCount} data.`,
+        showToast(
+          `${deletedIds.length} data dihapus. Pembersihan penyimpanan perlu diperiksa untuk ${storageWarningCount} data.`,
+          "error",
         );
       } else {
-        window.alert(`${deletedIds.length} data berhasil dihapus.`);
+        showToast(`${deletedIds.length} data berhasil dihapus.`);
       }
     } finally {
       setBulkDeleteLoading(false);
@@ -839,83 +1109,64 @@ export default function PenyerahanAgunanLunasPage() {
   const busy = loading || zipLoading || bulkDeleteLoading;
 
   return (
-    <main className="min-w-0 w-full space-y-4 overflow-x-hidden p-3 sm:space-y-6 sm:p-6 lg:p-8">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <main className="mx-auto w-full min-w-0 max-w-7xl space-y-5 overflow-x-hidden p-3 pb-24 sm:p-6 sm:pb-8 lg:p-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="text-xs font-semibold tracking-wider text-[#174C40]">
-            OPERASIONAL
-          </p>
-          <h1 className="mt-1 text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-[28px]">
             Serah Terima Agunan Lunas
           </h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            Pencatatan dan pemantauan dokumen penyerahan agunan lunas.
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-zinc-500">
+            Bukti penyerahan agunan yang sudah selesai diproses
+            {activeUnit?.name ? ` untuk ${activeUnit.name}` : ""}.
           </p>
         </div>
 
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[#174C40] px-4 text-sm font-semibold text-white hover:bg-[#10382F] sm:w-auto"
-          >
-            <Plus className="h-4 w-4" />
-            Tambah Serah Terima
-          </button>
-        )}
+        <Link
+          href={DRAFT_PAGE_PATH}
+          className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 text-sm font-semibold text-amber-900 outline-none transition-colors hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-amber-400 sm:w-auto"
+        >
+          <FolderOpen className="h-4 w-4" />
+          Draft Penyerahan
+        </Link>
       </header>
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-3 shadow-sm sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-xs text-zinc-500">UNIT AKTIF</p>
-            <p className="mt-1 break-words font-semibold text-zinc-900">
-              {activeUnit?.name ?? "-"}
-            </p>
-            <p className="mt-1 text-xs text-zinc-500">
-              Kode unit: {activeUnit?.code ?? "-"}
-            </p>
-          </div>
-
-          <form
-            onSubmit={handleSearch}
-            className="flex w-full min-w-0 gap-2 sm:max-w-lg"
-          >
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Cari nama / nomor rekening..."
-                aria-label="Cari nama debitur atau nomor rekening"
-                className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-9 pr-2 text-sm outline-none focus:border-[#174C40] focus:bg-white focus:ring-2 focus:ring-[#174C40]/10 sm:pl-10 sm:pr-3"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="h-10 shrink-0 rounded-xl bg-zinc-900 px-3 text-sm font-semibold text-white hover:bg-zinc-700 disabled:opacity-50"
-            >
-              Cari
-            </button>
-
+      <form
+        onSubmit={handleSearch}
+        className="flex items-center gap-2 rounded-2xl border border-zinc-200 bg-white p-2 shadow-sm"
+      >
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-zinc-400" />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Cari nama debitur, rekening, atau nomor BAST"
+            aria-label="Cari nama debitur, nomor rekening, atau nomor BAST"
+            className="h-11 w-full rounded-xl bg-zinc-50 pl-10 pr-10 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:bg-white focus:ring-2 focus:ring-[#174C40]/25"
+          />
+          {search && (
             <button
               type="button"
-              onClick={loadData}
-              disabled={loading}
-              title="Muat ulang"
-              aria-label="Muat ulang data"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 hover:bg-zinc-50 disabled:opacity-50"
+              onClick={() => setSearch("")}
+              aria-label="Hapus pencarian"
+              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-600"
             >
-              <RefreshCw
-                className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
-              />
+              <X className="h-4 w-4" />
             </button>
-          </form>
+          )}
         </div>
-      </section>
+
+        <button
+          type="button"
+          onClick={() => loadData({ force: true })}
+          disabled={loading}
+          title="Muat ulang"
+          aria-label="Muat ulang data"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 outline-none transition-colors hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-[#174C40]/40 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+        </button>
+      </form>
 
       {error && (
         <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
@@ -927,7 +1178,7 @@ export default function PenyerahanAgunanLunasPage() {
               type="button"
               onClick={() => {
                 setError("");
-                loadData();
+                loadData({ force: true });
               }}
               className="mt-2 font-semibold underline"
             >
@@ -946,298 +1197,317 @@ export default function PenyerahanAgunanLunasPage() {
       )}
 
       <section className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-3 py-4 sm:px-5">
-          <div>
-            <h2 className="font-semibold text-zinc-900">Daftar penyerahan</h2>
-            <p className="mt-1 text-xs text-zinc-500">
-              {pagination.total} data ditemukan
+        <div className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-zinc-900">
+              Daftar penyerahan
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              {query
+                ? `${pagination.total} hasil untuk “${query}”`
+                : `${pagination.total} data`}
+              {" · "}
+              {activeUnit?.value === "JKK1" ? "JKK 1" : "JKK 2"}
             </p>
           </div>
-          <span className="rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-semibold text-zinc-700">
-            {activeUnit?.value === "JKK1" ? "JKK 1" : "JKK 2"}
-          </span>
+
+          <button
+            type="button"
+            onClick={toggleSelectCurrentPage}
+            disabled={!data.length || busy}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 outline-none transition-colors hover:border-[#174C40]/50 hover:text-[#174C40] focus-visible:ring-2 focus-visible:ring-[#174C40]/40 disabled:opacity-50 md:hidden"
+          >
+            {allCurrentPageSelected ? (
+              <CheckSquare className="h-4 w-4" />
+            ) : (
+              <Square className="h-4 w-4" />
+            )}
+            {allCurrentPageSelected ? "Batal pilih" : "Pilih semua"}
+          </button>
         </div>
 
-        <div className="space-y-3 border-b border-zinc-100 bg-zinc-50/70 p-3 sm:flex sm:items-center sm:justify-between sm:space-y-0 sm:px-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleSelectCurrentPage}
-              disabled={!data.length || busy}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:border-[#174C40] disabled:opacity-50"
-            >
-              {allCurrentPageSelected ? (
-                <CheckSquare className="h-4 w-4" />
-              ) : (
-                <Square className="h-4 w-4" />
-              )}
-              {allCurrentPageSelected ? "Batal pilih halaman" : "Pilih halaman"}
-            </button>
-            <span className="text-xs text-zinc-500">
-              {selectedIds.length} dipilih
-            </span>
-            {selectedIds.length > 0 && (
+        {selectedIds.length > 0 && (
+          <div className="fixed inset-x-3 bottom-3 z-40 flex items-center justify-between gap-2 rounded-2xl bg-[#174C40] py-2.5 pl-4 pr-2.5 text-white shadow-2xl sm:static sm:z-auto sm:rounded-none sm:px-5 sm:shadow-none">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="text-sm font-semibold">
+                {selectedIds.length} dipilih
+              </span>
               <button
                 type="button"
                 onClick={() => setSelectedIds([])}
-                className="text-xs font-semibold text-zinc-500 underline"
+                className="text-xs font-medium text-white/75 underline-offset-2 hover:text-white hover:underline"
               >
                 Kosongkan
               </button>
-            )}
-          </div>
+            </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:flex">
-            <button
-              type="button"
-              onClick={downloadSelectedZip}
-              disabled={!selectedIds.length || busy}
-              className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[#174C40] px-3 text-xs font-semibold text-white hover:bg-[#10382F] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {zipLoading ? (
-                <RefreshCw className="h-4 w-4 animate-spin" />
-              ) : (
-                <FolderArchive className="h-4 w-4" />
-              )}
-              {zipLoading ? "Membuat ZIP..." : "Unduh ZIP"}
-            </button>
-
-            {isAdmin && (
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                onClick={deleteSelected}
-                disabled={!selectedIds.length || busy}
-                className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={downloadSelectedZip}
+                disabled={busy}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-white px-3.5 text-sm font-semibold text-[#174C40] outline-none transition-colors hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60"
               >
-                {bulkDeleteLoading ? (
+                {zipLoading ? (
                   <RefreshCw className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Trash2 className="h-4 w-4" />
+                  <FolderArchive className="h-4 w-4" />
                 )}
-                {bulkDeleteLoading ? "Menghapus..." : "Hapus pilihan"}
+                {zipLoading ? "Membuat ZIP..." : "Unduh ZIP"}
               </button>
-            )}
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={deleteSelected}
+                  disabled={busy}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-red-600 px-3.5 text-sm font-semibold text-white outline-none transition-colors hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60"
+                >
+                  {bulkDeleteLoading ? (
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-4 w-4" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {bulkDeleteLoading ? "Menghapus..." : "Hapus"}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {loading && data.length === 0 ? (
-          <div className="p-12 text-center text-sm text-zinc-500">
-            <RefreshCw className="mx-auto mb-3 h-6 w-6 animate-spin" />
-            Memuat data...
-          </div>
+          <SkeletonRows />
         ) : data.length === 0 ? (
-          <div className="p-10 text-center">
-            <FileText className="mx-auto mb-3 h-9 w-9 text-zinc-300" />
-            <p className="font-semibold text-zinc-700">
-              Belum ada data penyerahan
+          <div className="flex flex-col items-center border-t border-zinc-100 px-6 py-14 text-center">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400">
+              <FileText className="h-6 w-6" />
+            </span>
+            <p className="mt-4 font-semibold text-zinc-800">
+              {query ? "Data tidak ditemukan" : "Belum ada bukti penyerahan"}
             </p>
-            <p className="mt-1 text-xs text-zinc-500">
-              Data akan muncul setelah penyerahan disimpan.
+            <p className="mt-1 max-w-sm text-sm leading-relaxed text-zinc-500">
+              {query
+                ? "Coba nama, nomor rekening, atau nomor BAST yang lain."
+                : "Data muncul di sini setelah bukti penyerahan diproses dari Draft Penyerahan."}
             </p>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={openCreate}
-                className="mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#174C40] px-4 text-sm font-semibold text-white"
+            {!query && (
+              <Link
+                href={DRAFT_PAGE_PATH}
+                className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-[#174C40] px-4 text-sm font-semibold text-white hover:bg-[#10382F]"
               >
-                <Plus className="h-4 w-4" />
-                Tambah Data Pertama
-              </button>
+                <FolderOpen className="h-4 w-4" />
+                Buka Draft Penyerahan
+              </Link>
             )}
           </div>
         ) : (
           <>
-            {/* MOBILE */}
-            <div className="divide-y divide-zinc-100 sm:hidden">
-              {data.map((item, index) => (
-                <article key={item.id} className="p-3">
-                  <div className="flex items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(item.id)}
-                      onChange={() => toggleSelected(item.id)}
-                      aria-label={`Pilih data ${item.nama_debitur || ""}`}
-                      className="mt-1 h-4 w-4 shrink-0 accent-[#174C40]"
-                    />
+            {/* MOBILE: kartu */}
+            <ul className="divide-y divide-zinc-100 border-t border-zinc-100 md:hidden">
+              {data.map((item) => {
+                const selected = selectedIds.includes(item.id);
+                return (
+                  <li
+                    key={item.id}
+                    className={`px-4 py-4 transition-colors ${selected ? "bg-[#EEF4F1]" : ""}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => toggleSelected(item.id)}
+                        aria-label={`Pilih ${item.nama_debitur || ""}`}
+                        className="mt-1 h-5 w-5 shrink-0 accent-[#174C40]"
+                      />
 
-                    <div className="min-w-0 flex-1">
-                      <button
-                        type="button"
-                        onClick={() => openDetail(item.id)}
-                        className="block w-full text-left"
-                      >
-                        <span className="block break-words text-sm font-bold text-zinc-900">
-                          {item.nama_debitur || "-"}
-                        </span>
-                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(item.id)}
+                            className="min-w-0 break-words text-left text-[15px] font-semibold leading-snug text-zinc-900"
+                          >
+                            {item.nama_debitur || "-"}
+                          </button>
+                          <span className="shrink-0 rounded-md bg-[#EEF4F1] px-2 py-1 text-xs font-semibold tabular-nums text-[#174C40]">
+                            {formatNomorBast(item)}
+                          </span>
+                        </div>
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-                        <span className="inline-flex items-center gap-1">
-                          <FileText className="h-3.5 w-3.5" />
-                          BAST {formatNomorBast(item)}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <CalendarDays className="h-3.5 w-3.5" />
-                          {formatTanggal(item.tanggal_penyerahan)}
-                        </span>
-                      </div>
+                        <dl className="mt-2 space-y-1 text-[13px] text-zinc-600">
+                          <div className="flex items-center gap-2">
+                            <CreditCard className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            <dd className="min-w-0 break-all tabular-nums">
+                              {item.nomor_rekening_pinjaman || "-"}
+                            </dd>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <CalendarDays className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            <dd>{formatTanggal(item.tanggal_penyerahan)}</dd>
+                            {item.jumlah_foto ? (
+                              <dd className="text-zinc-400">
+                                · {item.jumlah_foto} foto
+                              </dd>
+                            ) : null}
+                            {item.ukuran_file_bytes ? (
+                              <dd className="text-zinc-400">
+                                · {formatUkuran(item.ukuran_file_bytes)}
+                              </dd>
+                            ) : null}
+                          </div>
+                        </dl>
 
-                      <div className="mt-2 flex min-w-0 items-start gap-1.5 text-xs text-zinc-500">
-                        <CreditCard className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span className="break-all">
-                          {item.nomor_rekening_pinjaman || "-"}
-                        </span>
-                      </div>
-
-                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <IconButton
-                            label={`Detail ${item.nama_debitur}`}
+                        <div className="mt-3 grid grid-cols-3 gap-2">
+                          <MobileAction
+                            label="Detail"
                             onClick={() => openDetail(item.id)}
                           >
                             <Eye className="h-4 w-4" />
-                          </IconButton>
-
-                          <IconButton
-                            label={`Preview PDF ${item.nama_debitur}`}
+                          </MobileAction>
+                          <MobileAction
+                            label="Preview"
                             onClick={() => previewDocument(item)}
                             disabled={previewLoading}
                           >
                             <FileText className="h-4 w-4" />
-                          </IconButton>
-
-                          <IconButton
-                            label={`Unduh PDF ${item.nama_debitur}`}
+                          </MobileAction>
+                          <MobileAction
+                            label="Unduh"
                             onClick={() => downloadDocument(item)}
                           >
                             <Download className="h-4 w-4" />
-                          </IconButton>
-
-                          {isAdmin && (
-                            <>
-                              <IconButton
-                                label={`Edit ${item.nama_debitur}`}
-                                onClick={() => openEdit(item.id)}
-                                className="text-blue-700 hover:bg-blue-50"
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </IconButton>
-
-                              <IconButton
-                                label={`Hapus ${item.nama_debitur}`}
-                                onClick={() => deleteRecord(item)}
-                                disabled={busy}
-                                className="text-red-700 hover:bg-red-50"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </IconButton>
-                            </>
-                          )}
+                          </MobileAction>
                         </div>
 
-                        <span className="shrink-0 text-[10px] text-zinc-400">
-                          #{(page - 1) * PAGE_SIZE + index + 1}
-                        </span>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => deleteRecord(item)}
+                            disabled={busy}
+                            className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            Hapus data
+                          </button>
+                        )}
                       </div>
                     </div>
-                  </div>
-                </article>
-              ))}
-            </div>
+                  </li>
+                );
+              })}
+            </ul>
 
-            {/* DESKTOP */}
-            <div className="hidden w-full overflow-x-auto sm:block">
-              <table className="w-full min-w-[950px] text-left text-sm">
-                <thead className="bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500">
+            {/* DESKTOP: tabel tanpa geser horizontal */}
+            <div className="hidden border-t border-zinc-100 md:block">
+              <table className="w-full table-fixed text-left text-sm">
+                <colgroup>
+                  <col className="w-12" />
+                  <col className="w-[110px]" />
+                  <col />
+                  <col className="w-[110px]" />
+                  <col className="w-[150px]" />
+                  <col className="w-[148px]" />
+                </colgroup>
+                <thead className="bg-zinc-50/70 text-xs font-medium text-zinc-500">
                   <tr>
-                    <th className="w-12 px-4 py-4">
-                      <span className="sr-only">Pilih</span>
+                    <th className="py-3 pl-5">
+                      <input
+                        type="checkbox"
+                        checked={allCurrentPageSelected}
+                        onChange={toggleSelectCurrentPage}
+                        disabled={busy}
+                        aria-label="Pilih semua data di halaman ini"
+                        className="h-4 w-4 accent-[#174C40]"
+                      />
                     </th>
-                    <th className="px-4 py-4 font-semibold">No.</th>
-                    <th className="px-4 py-4 font-semibold">Nomor BAST</th>
-                    <th className="px-4 py-4 font-semibold">Nama Debitur</th>
-                    <th className="px-4 py-4 font-semibold">Tanggal</th>
-                    <th className="px-4 py-4 font-semibold">Dokumen</th>
-                    <th className="px-4 py-4 font-semibold">Nomor Rekening</th>
-                    <th className="px-4 py-4 text-right font-semibold">Aksi</th>
+                    <th className="px-3 py-3 font-medium">Nomor BAST</th>
+                    <th className="px-3 py-3 font-medium">Debitur</th>
+                    <th className="px-3 py-3 font-medium">Tanggal</th>
+                    <th className="px-3 py-3 font-medium">Dokumen</th>
+                    <th className="py-3 pl-3 pr-5 text-right font-medium">
+                      <span className="sr-only">Aksi</span>
+                    </th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-zinc-100">
-                  {data.map((item, index) => (
-                    <tr key={item.id} className="hover:bg-zinc-50">
-                      <td className="px-4 py-4 align-top">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(item.id)}
-                          onChange={() => toggleSelected(item.id)}
-                          aria-label={`Pilih ${item.nama_debitur || ""}`}
-                          className="h-4 w-4 accent-[#174C40]"
-                        />
-                      </td>
-                      <td className="px-4 py-4 text-zinc-500">
-                        {(page - 1) * PAGE_SIZE + index + 1}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 font-semibold text-[#174C40]">
-                        {formatNomorBast(item)}
-                      </td>
-                      <td className="max-w-[230px] px-4 py-4">
-                        <button
-                          type="button"
-                          onClick={() => openDetail(item.id)}
-                          className="break-words text-left font-semibold text-zinc-900 hover:text-[#174C40]"
-                        >
-                          {item.nama_debitur || "-"}
-                        </button>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-4 text-zinc-600">
-                        {formatTanggal(item.tanggal_penyerahan)}
-                      </td>
-                      <td className="max-w-[210px] px-4 py-4">
-                        <div
-                          className="flex items-center gap-2 truncate text-zinc-600"
-                          title={item.nama_file_asli || "Dokumen penyerahan"}
-                        >
-                          <FileText className="h-4 w-4 shrink-0 text-[#174C40]" />
-                          <span className="truncate">
-                            {item.nama_file_asli || "Dokumen penyerahan"}
+                  {data.map((item) => {
+                    const selected = selectedIds.includes(item.id);
+                    return (
+                      <tr
+                        key={item.id}
+                        className={`transition-colors ${selected ? "bg-[#EEF4F1]" : "hover:bg-zinc-50/80"}`}
+                      >
+                        <td className="py-3.5 pl-5 align-middle">
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => toggleSelected(item.id)}
+                            aria-label={`Pilih ${item.nama_debitur || ""}`}
+                            className="h-4 w-4 accent-[#174C40]"
+                          />
+                        </td>
+                        <td className="px-3 py-3.5 align-middle">
+                          <span className="inline-block rounded-md bg-[#EEF4F1] px-2 py-1 text-xs font-semibold tabular-nums text-[#174C40]">
+                            {formatNomorBast(item)}
                           </span>
-                        </div>
-                      </td>
-                      <td className="break-all px-4 py-4 text-zinc-600">
-                        {item.nomor_rekening_pinjaman || "-"}
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="flex justify-end gap-1.5">
-                          <IconButton
-                            label={`Detail ${item.nama_debitur}`}
+                        </td>
+                        <td className="px-3 py-3.5 align-middle">
+                          <button
+                            type="button"
                             onClick={() => openDetail(item.id)}
+                            title={item.nama_debitur || ""}
+                            className="block max-w-full truncate text-left font-semibold text-zinc-900 outline-none hover:text-[#174C40] focus-visible:underline"
                           >
-                            <Eye className="h-4 w-4" />
-                          </IconButton>
-                          <IconButton
-                            label={`Preview ${item.nama_debitur}`}
-                            onClick={() => previewDocument(item)}
-                            disabled={previewLoading}
+                            {item.nama_debitur || "-"}
+                          </button>
+                          <p className="mt-0.5 truncate text-xs tabular-nums text-zinc-500">
+                            {item.nomor_rekening_pinjaman || "-"}
+                          </p>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3.5 align-middle tabular-nums text-zinc-600">
+                          {formatTanggal(item.tanggal_penyerahan)}
+                        </td>
+                        <td className="px-3 py-3.5 align-middle">
+                          <div
+                            className="flex items-center gap-2 text-zinc-600"
+                            title={item.nama_file_asli || "Dokumen penyerahan"}
                           >
-                            <FileText className="h-4 w-4" />
-                          </IconButton>
-                          <IconButton
-                            label={`Unduh ${item.nama_debitur}`}
-                            onClick={() => downloadDocument(item)}
-                          >
-                            <Download className="h-4 w-4" />
-                          </IconButton>
-
-                          {isAdmin && (
-                            <>
-                              <IconButton
-                                label={`Edit ${item.nama_debitur}`}
-                                onClick={() => openEdit(item.id)}
-                                className="text-blue-700 hover:bg-blue-50"
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </IconButton>
+                            <FileText className="h-4 w-4 shrink-0 text-[#174C40]" />
+                            <span className="truncate text-[13px]">
+                              {item.jumlah_foto
+                                ? `${item.jumlah_foto} foto`
+                                : "PDF"}
+                              {item.ukuran_file_bytes
+                                ? ` · ${formatUkuran(item.ukuran_file_bytes)}`
+                                : ""}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 pl-3 pr-5 align-middle">
+                          <div className="flex justify-end gap-1">
+                            <IconButton
+                              label={`Detail ${item.nama_debitur}`}
+                              onClick={() => openDetail(item.id)}
+                            >
+                              <Eye className="h-4 w-4" />
+                            </IconButton>
+                            <IconButton
+                              label={`Preview ${item.nama_debitur}`}
+                              onClick={() => previewDocument(item)}
+                              disabled={previewLoading}
+                            >
+                              <FileText className="h-4 w-4" />
+                            </IconButton>
+                            <IconButton
+                              label={`Unduh ${item.nama_debitur}`}
+                              onClick={() => downloadDocument(item)}
+                            >
+                              <Download className="h-4 w-4" />
+                            </IconButton>
+                            {isAdmin && (
                               <IconButton
                                 label={`Hapus ${item.nama_debitur}`}
                                 onClick={() => deleteRecord(item)}
@@ -1246,34 +1516,40 @@ export default function PenyerahanAgunanLunasPage() {
                               >
                                 <Trash2 className="h-4 w-4" />
                               </IconButton>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </>
         )}
 
-        <div className="flex flex-col gap-3 border-t border-zinc-100 px-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex items-center justify-between gap-3 border-t border-zinc-100 px-4 py-3 sm:px-5">
           <p className="text-xs text-zinc-500">
-            Halaman {pagination.totalPages === 0 ? 0 : page} dari{" "}
-            {pagination.totalPages}
+            {data.length
+              ? `${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + data.length} dari ${pagination.total}`
+              : "Tidak ada data"}
           </p>
 
-          <div className="flex items-center justify-between gap-2 sm:justify-end">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={page <= 1 || loading}
               onClick={() => setPage((current) => Math.max(1, current - 1))}
-              className="inline-flex h-9 items-center gap-1 rounded-lg border border-zinc-200 px-3 text-xs disabled:opacity-40 sm:text-sm"
+              aria-label="Halaman sebelumnya"
+              className="inline-flex h-10 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-700 outline-none transition-colors hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-[#174C40]/40 disabled:opacity-40"
             >
               <ChevronLeft className="h-4 w-4" />
-              Sebelumnya
+              <span className="hidden sm:inline">Sebelumnya</span>
             </button>
+
+            <span className="min-w-[56px] text-center text-xs tabular-nums text-zinc-500">
+              {pagination.totalPages === 0 ? 0 : page} / {pagination.totalPages}
+            </span>
 
             <button
               type="button"
@@ -1287,19 +1563,22 @@ export default function PenyerahanAgunanLunasPage() {
                   Math.min(pagination.totalPages, current + 1),
                 )
               }
-              className="inline-flex h-9 items-center gap-1 rounded-lg border border-zinc-200 px-3 text-xs disabled:opacity-40 sm:text-sm"
+              aria-label="Halaman berikutnya"
+              className="inline-flex h-10 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-700 outline-none transition-colors hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-[#174C40]/40 disabled:opacity-40"
             >
-              Berikutnya
+              <span className="hidden sm:inline">Berikutnya</span>
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         </div>
       </section>
 
+      <Toast toast={toast} onClose={() => setToast(null)} />
+
       {/* DETAIL */}
       {(detailLoading || detail) && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/50 p-3 sm:p-6"
+          className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto overscroll-contain bg-black/50 sm:items-center sm:p-6"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !detailLoading) {
               setDetail(null);
@@ -1310,19 +1589,21 @@ export default function PenyerahanAgunanLunasPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="detail-title"
-            className="my-auto max-h-[90dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl"
+            className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl"
             style={{ WebkitOverflowScrolling: "touch" }}
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-100 bg-white px-4 py-4 sm:px-6">
-              <div>
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-zinc-100 bg-white px-4 py-4 sm:px-6">
+              <div className="min-w-0">
                 <h2
                   id="detail-title"
-                  className="font-bold text-zinc-900 sm:text-lg"
+                  className="break-words text-lg font-bold leading-snug text-zinc-900"
                 >
-                  Detail Serah Terima
+                  {detail?.nama_debitur || "Detail penyerahan"}
                 </h2>
                 <p className="mt-1 text-xs text-zinc-500">
-                  Informasi dokumen penyerahan agunan lunas
+                  {detail
+                    ? `BAST ${detail.nomor_bast || formatNomorBast(detail)} · ${formatTanggal(detail.tanggal_penyerahan)}`
+                    : "Memuat..."}
                 </p>
               </div>
               <button
@@ -1330,7 +1611,7 @@ export default function PenyerahanAgunanLunasPage() {
                 onClick={() => setDetail(null)}
                 disabled={detailLoading}
                 aria-label="Tutup detail"
-                className="rounded-lg border border-zinc-200 p-2 text-zinc-500 hover:bg-zinc-50"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 text-zinc-500 outline-none hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-[#174C40]/40"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1385,7 +1666,38 @@ export default function PenyerahanAgunanLunasPage() {
                     label="Dibuat Pada"
                     value={formatTanggalWaktu(detail.created_at)}
                   />
+                  {detail.nomor_bast ? (
+                    <DetailField
+                      label="Nomor BAST Lengkap"
+                      value={detail.nomor_bast}
+                      wide
+                    />
+                  ) : null}
+                  {detail.nomor_pk ? (
+                    <DetailField label="Nomor PK" value={detail.nomor_pk} />
+                  ) : null}
+                  {detail.jumlah_foto ? (
+                    <DetailField
+                      label="Jumlah Foto Bukti"
+                      value={`${detail.jumlah_foto} foto`}
+                    />
+                  ) : null}
                 </div>
+
+                {detailExtraLoading && !detail.data_lengkap ? (
+                  <div
+                    className="space-y-2 border-t border-zinc-100 px-4 py-4 sm:px-6"
+                    aria-busy="true"
+                  >
+                    <div className="h-3 w-40 animate-pulse rounded bg-zinc-200" />
+                    <div className="h-3 w-full animate-pulse rounded bg-zinc-100" />
+                    <div className="h-3 w-2/3 animate-pulse rounded bg-zinc-100" />
+                  </div>
+                ) : null}
+
+                {detail.data_lengkap?.ringkasan ? (
+                  <FullDataSection ringkasan={detail.data_lengkap.ringkasan} />
+                ) : null}
 
                 <div className="flex flex-col-reverse gap-2 border-t border-zinc-100 p-4 sm:flex-row sm:justify-end sm:px-6">
                   <button
@@ -1476,6 +1788,7 @@ export default function PenyerahanAgunanLunasPage() {
                   key={previewUrl}
                   url={previewUrl}
                   fileName={previewName}
+                  onError={handleViewerError}
                 />
               ) : (
                 <div className="flex h-full items-center justify-center text-sm text-slate-500">
@@ -1599,17 +1912,109 @@ function IconButton({
       disabled={disabled}
       title={label}
       aria-label={label}
-      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:border-[#174C40] hover:text-[#174C40] disabled:opacity-50 ${className}`}
+      className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-zinc-600 outline-none transition-colors hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-[#174C40]/40 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
     >
       {children}
     </button>
   );
 }
 
+function MobileAction({ label, onClick, disabled = false, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white text-[13px] font-semibold text-zinc-700 outline-none transition-colors active:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-[#174C40]/40 disabled:opacity-40"
+    >
+      {children}
+      {label}
+    </button>
+  );
+}
+
+function FullDataSection({ ringkasan }) {
+  const deb = ringkasan.debitur || {};
+  const pp = ringkasan.pihak_pertama || {};
+  const pihak = Array.isArray(ringkasan.pihak_kedua)
+    ? ringkasan.pihak_kedua
+    : [];
+  const agunan = Array.isArray(ringkasan.agunan) ? ringkasan.agunan : [];
+
+  return (
+    <div className="space-y-4 border-t border-zinc-100 px-4 py-4 sm:px-6">
+      <p className="text-xs font-semibold uppercase tracking-wider text-[#174C40]">
+        Data Lengkap Draft
+      </p>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <DetailField label="NIK Debitur" value={deb.nik} />
+        <DetailField
+          label="Pihak Pertama"
+          value={
+            pp.nama ? `${pp.nama}${pp.jabatan ? ` - ${pp.jabatan}` : ""}` : ""
+          }
+        />
+        <DetailField label="Alamat Debitur" value={deb.alamat} wide />
+      </div>
+
+      {pihak.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-semibold text-zinc-600">
+            Pihak Kedua / Terkait ({pihak.length})
+          </p>
+          <ul className="space-y-2">
+            {pihak.map((p, index) => (
+              <li
+                key={index}
+                className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-800"
+              >
+                <span className="font-semibold">{p.nama || "-"}</span>
+                {p.hubungan ? (
+                  <span className="text-zinc-500"> ({p.hubungan})</span>
+                ) : null}
+                {p.nik ? (
+                  <span className="block text-xs text-zinc-600">
+                    NIK: {p.nik}
+                  </span>
+                ) : null}
+                {p.alamat ? (
+                  <span className="block text-xs text-zinc-600">
+                    {p.alamat}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {agunan.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-semibold text-zinc-600">
+            Agunan ({agunan.length})
+          </p>
+          <ol className="space-y-1.5">
+            {agunan.map((text, index) => (
+              <li
+                key={index}
+                className="flex gap-2 rounded-xl bg-zinc-50 p-3 text-sm text-zinc-800"
+              >
+                <span className="shrink-0 font-bold">{index + 1}.</span>
+                <span className="min-w-0 break-words">{text}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DetailField({ label, value, wide = false }) {
   return (
     <div
-      className={`min-w-0 rounded-xl border border-zinc-100 bg-zinc-50 p-3 ${
+      className={`min-w-0 rounded-xl bg-zinc-50 px-3.5 py-3 ${
         wide ? "sm:col-span-2" : ""
       }`}
     >
