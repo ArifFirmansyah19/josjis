@@ -14,10 +14,13 @@ const FIELDS = [
   { key: "limit_kredit", label: "Limit kredit", type: "money" },
 ];
 
-export default function PkTambahModal({ unit, mksOptions, onClose, onCreated, toast }) {
+export default function PkTambahModal({ unit, mksOptions, mksId = null, onClose, onCreated, toast }) {
   const [values, setValues] = useState({ jenis_pengajuan_kredit: "KUR", jenis_pinjaman: "Baru" });
   const [saving, setSaving] = useState(false);
-  const fields = FIELDS.map((f) => (f.key === "mks_id" ? { ...f, options: mksOptions } : f));
+  // MKS tidak memilih MKS: PK otomatis atas namanya sendiri.
+  const fields = FIELDS.filter((f) => !(mksId && f.key === "mks_id")).map((f) =>
+    f.key === "mks_id" ? { ...f, options: mksOptions } : f,
+  );
 
   async function submit(e) {
     e.preventDefault();
@@ -27,7 +30,7 @@ export default function PkTambahModal({ unit, mksOptions, onClose, onCreated, to
     }
     setSaving(true);
     try {
-      const row = await createPk({ ...fromForm(values, fields), unit_id: unit.id });
+      const row = await createPk({ ...fromForm(values, fields), unit_id: unit.id, ...(mksId ? { mks_id: mksId } : {}) });
       toast("PK ditambahkan. Lengkapi datanya di tab yang tersedia.");
       onCreated(row);
     } catch (err) {

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createServerClient } from "@supabase/ssr";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { APP_SESSION_COOKIE, hasValidAppSession } from "@/lib/app-session";
-import DataPKTable from "@/components/mks/DataPKTable";
+import MksPkManager from "@/components/mks/MksPkManager";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -127,23 +127,17 @@ export default async function MksDataPKPage() {
   )
     redirect("/login");
 
-  // Ownership is enforced on the server: the browser never chooses mks_id or unit_id.
-  const { data: rows, error } = await supabaseAdmin
-    .from("pk")
-    .select(
-      "id, created_at, unit_id, mks_id, status_pk, nama_debitur, nomor_pk, nomor_aplikasi, cif, nomor_ktp, rekening_kredit, jenis_pengajuan_kredit, limit_kredit, jangka_waktu, bunga_per_tahun, bunga_per_bulan, tanggal_aplikasi, tanggal_pk",
-    )
-    .eq("mks_id", mks.id)
-    .eq("unit_id", unit.id)
-    .order("created_at", { ascending: false });
-
+  // Data PK diambil di browser lewat RLS: MKS hanya melihat dan mengubah PK miliknya sendiri,
+  // dan tidak bisa mengubah PK yang sudah dikunci Admin.
   return (
-    <DataPKTable
-      rows={rows || []}
-      error={error?.message || ""}
+    <MksPkManager
+      unit={{
+        id: unit.id,
+        kode_unit: unit.kode_unit,
+        nama_unit: unit.nama_unit,
+      }}
+      mksId={mks.id}
       namaMks={pegawai.nama || "MKS"}
-      namaUnit={unit.nama_unit}
-      kodeUnit={unit.kode_unit}
     />
   );
 }

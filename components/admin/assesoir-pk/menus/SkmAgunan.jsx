@@ -179,11 +179,17 @@ function formatTanggal(value) {
 function getProduct(pk) {
   return String(pk?.jenis_pengajuan_kredit || "").toUpperCase();
 }
+// Tipe agunan kini disimpan di tabel master `agunan` (kolom tipe_agunan),
+// bukan lagi di pk_agunan.objek_agunan.
+const tipeAgunan = (item) => item?.agunan?.tipe_agunan || item?.objek_agunan || "";
+
 function isHouseCollateral(pk) {
   return (pk?.pk_agunan || []).some((item) => {
-    const objectName = String(item?.objek_agunan || "").toLowerCase();
+    const objectName = String(tipeAgunan(item)).toLowerCase();
     const isMain = !item?.peran_agunan || item.peran_agunan === "UTAMA";
-    const isBound = ["APHT", "SKMHT"].includes(item?.status_pengikatan);
+    const isBound =
+      ["APHT", "SKMHT"].includes(item?.jenis_pengikatan) ||
+      ["APHT", "SKMHT"].includes(item?.status_pengikatan);
     return (
       isMain && isBound && /rumah|bangunan|ruko|tempat tinggal/.test(objectName)
     );
@@ -680,7 +686,7 @@ export default function SkmAgunan({ onBack }) {
       const { data, error: queryError } = await supabase
         .from("pk")
         .select(
-          `id, unit_id, cif, nama_debitur, nomor_ktp, nomor_aplikasi, nomor_pk, tanggal_pk, jenis_pengajuan_kredit, limit_kredit, status_pk, profesi, pk_agunan (id, jenis_agunan, nama_pemilik, objek_agunan, peran_agunan, status_pengikatan)`,
+          `id, unit_id, cif, nama_debitur, nomor_ktp, nomor_aplikasi, nomor_pk, tanggal_pk, jenis_pengajuan_kredit, limit_kredit, status_pk, profesi, pk_agunan (id, jenis_agunan, nama_pemilik, peran_agunan, status_pengikatan, jenis_pengikatan, nomor_sertifikat, desa_kelurahan, luas_tanah, agunan:agunan_id (tipe_agunan))`,
         )
         .eq("unit_id", activeUnitUuid)
         .order("tanggal_pk", { ascending: false })
@@ -870,30 +876,30 @@ export default function SkmAgunan({ onBack }) {
       limitKredit: pk.limit_kredit ? String(pk.limit_kredit) : old.limitKredit,
       pemilikNama: firstCollateral?.nama_pemilik || old.pemilikNama,
       atasNamaDokumen: firstCollateral?.nama_pemilik || old.atasNamaDokumen,
-      jenisAgunan: firstCollateral?.objek_agunan
+      jenisAgunan: tipeAgunan(firstCollateral)
         ? [
             "Tanah dan Bangunan",
             "Tanah dan Rumah",
             "Tanah Perkebunan",
-          ].includes(titleCase(firstCollateral.objek_agunan))
-          ? titleCase(firstCollateral.objek_agunan)
+          ].includes(titleCase(tipeAgunan(firstCollateral)))
+          ? titleCase(tipeAgunan(firstCollateral))
           : "LAINNYA"
         : old.jenisAgunan,
       jenisAgunanLainnya:
-        firstCollateral?.objek_agunan &&
+        tipeAgunan(firstCollateral) &&
         !["Tanah dan Bangunan", "Tanah dan Rumah", "Tanah Perkebunan"].includes(
-          titleCase(firstCollateral.objek_agunan),
+          titleCase(tipeAgunan(firstCollateral)),
         )
-          ? titleCase(firstCollateral.objek_agunan)
+          ? titleCase(tipeAgunan(firstCollateral))
           : old.jenisAgunanLainnya,
       agunanList: (pk.pk_agunan || []).length
         ? pk.pk_agunan.map((item) => ({
             jenisDokumen: item.jenis_dokumen || item.jenis_agunan || "SHM",
             jenisDokumenLainnya: "",
             nomorDokumen: item.nomor_dokumen || item.nomor_sertifikat || "",
-            desaAgunan: item.desa_agunan || item.desa || "",
+            desaAgunan: item.desa_agunan || item.desa_kelurahan || item.desa || "",
             atasNamaDokumen: item.nama_pemilik || "",
-            luasAgunan: String(item.luas_agunan || item.luas || "").replace(
+            luasAgunan: String(item.luas_agunan || item.luas_tanah || item.luas || "").replace(
               /[^0-9]/g,
               "",
             ),
