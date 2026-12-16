@@ -10,7 +10,6 @@ import {
   Eye,
   FileSpreadsheet,
   Loader2,
-  MessageCircle,
   RefreshCw,
   Trash2,
   UploadCloud,
@@ -40,8 +39,6 @@ const STATUS_DEBITUR = ["Menikah", "Belum Menikah", "Janda", "Duda"];
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const SATU_HARI = 24 * 60 * 60 * 1000;
-const BUCKET_SEMENTARA = "update-japs-temp";
-const BATAS_DETIK = 10 * 60;
 
 const normalisasi = (v) =>
   String(v ?? "")
@@ -429,10 +426,6 @@ export default function UpdateJapsPage() {
   const [sibuk, setSibuk] = useState("");
   const [toast, setToast] = useState(null);
   const [seret, setSeret] = useState(false);
-  const [fileSiap, setFileSiap] = useState(null);
-  const [bisaBagikan, setBisaBagikan] = useState(true);
-  const [shareGagal, setShareGagal] = useState(false);
-  const [ponsel, setPonsel] = useState(null);
 
   const bufRef = useRef(null);
   const inputRef = useRef(null);
@@ -646,54 +639,6 @@ export default function UpdateJapsPage() {
   const ubah = (rn, patch) =>
     setPilihan((prev) => ({ ...prev, [rn]: { ...prev[rn], ...patch } }));
 
-  useEffect(() => {
-    setPonsel(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
-    try {
-      const uji = new File(["x"], "uji.xlsx", { type: XLSX_MIME });
-      setBisaBagikan(Boolean(navigator.canShare?.({ files: [uji] })));
-    } catch {
-      setBisaBagikan(false);
-    }
-  }, []);
-
-  /* Siapkan file hasil lebih awal supaya tombol kirim langsung bisa dipakai. */
-  const tandaTulis = barisTulis
-    .map((b) => `${b.row}:${b.kodeAgen}:${b.status}`)
-    .join("|");
-  useEffect(() => {
-    if (!info || !bufRef.current || !semuaLengkap) {
-      setFileSiap(null);
-      return undefined;
-    }
-    let batal = false;
-    (async () => {
-      try {
-        const blob = await tulisWorkbook(
-          bufRef.current,
-          info,
-          barisTulis.map((b) => ({
-            row: b.row,
-            kodeAgen: b.kodeAgen,
-            status: b.status,
-          })),
-        );
-        if (!batal) {
-          setFileSiap(
-            new File([blob], meta?.nama || "Update JAPS.xlsx", {
-              type: XLSX_MIME,
-            }),
-          );
-        }
-      } catch {
-        if (!batal) setFileSiap(null);
-      }
-    })();
-    return () => {
-      batal = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, semuaLengkap, tandaTulis, meta?.nama]);
-
   const buatFile = async () => {
     const blob = await tulisWorkbook(
       bufRef.current,
@@ -728,77 +673,6 @@ export default function UpdateJapsPage() {
       tampilToast("Excel berhasil dibuat dan diunduh.");
     } catch (e) {
       tampilToast(e?.message || "Excel gagal dibuat.", "error");
-    } finally {
-      setSibuk("");
-    }
-  };
-
-  /* Kirim file langsung: panggilan menu bagikan dibuat segera setelah klik
-   * (file sudah disiapkan sebelumnya) agar tidak ditolak browser. */
-  const aksiWhatsApp = async () => {
-    if (!semuaLengkap || sibuk) return;
-    if (!bisaBagikan) {
-      setShareGagal(true);
-      tampilToast(
-        "Browser ini tidak bisa mengirim file langsung ke WhatsApp. Buka dari HP (Chrome atau Safari), atau pakai tombol tautan.",
-        "error",
-      );
-      return;
-    }
-    if (!fileSiap) {
-      tampilToast("File sedang disiapkan. Coba tekan lagi sebentar.", "error");
-      return;
-    }
-    try {
-      await navigator.share({ files: [fileSiap] });
-    } catch (e) {
-      if (e?.name === "AbortError") return;
-      setShareGagal(true);
-      tampilToast(
-        `Menu bagikan gagal dibuka (${e?.name || "error"}${e?.message ? `: ${e.message}` : ""}). Coba tombol tautan.`,
-        "error",
-      );
-    }
-  };
-
-  const aksiTautan = async () => {
-    if (!semuaLengkap || sibuk) return;
-    setSibuk("tautan");
-    // Jendela dibuka lebih dulu agar tidak diblokir browser; isinya diisi
-    // setelah file selesai diunggah.
-    const jendela = window.open("", "_blank");
-    let path = "";
-    try {
-      const { blob, nama } = await buatFile();
-      path = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}.xlsx`;
-
-      const up = await supabase.storage
-        .from(BUCKET_SEMENTARA)
-        .upload(path, blob, { contentType: XLSX_MIME, upsert: false });
-      if (up.error) throw up.error;
-
-      const tautan = await supabase.storage
-        .from(BUCKET_SEMENTARA)
-        .createSignedUrl(path, BATAS_DETIK, { download: nama });
-      if (tautan.error) throw tautan.error;
-
-      // Pesan hanya berisi tautan file. File dihapus otomatis oleh server
-      // setelah 10 menit; hapus lebih awal juga dicoba dari halaman ini.
-      const tujuan = `https://wa.me/?text=${encodeURIComponent(tautan.data.signedUrl)}`;
-      if (jendela && !jendela.closed) jendela.location.href = tujuan;
-      else window.location.href = tujuan;
-
-      const hapusPath = path;
-      setTimeout(() => {
-        supabase.storage.from(BUCKET_SEMENTARA).remove([hapusPath]);
-      }, BATAS_DETIK * 1000);
-      tampilToast(
-        "WhatsApp dibuka dengan tautan file. Tautan berlaku 10 menit, lalu file dihapus otomatis.",
-      );
-    } catch (e) {
-      if (jendela && !jendela.closed) jendela.close();
-      if (path) supabase.storage.from(BUCKET_SEMENTARA).remove([path]);
-      tampilToast(e?.message || "File gagal disiapkan untuk WhatsApp.", "error");
     } finally {
       setSibuk("");
     }
@@ -1130,52 +1004,22 @@ export default function UpdateJapsPage() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <p className="px-1 text-xs text-zinc-500">
                 {semuaLengkap
-                  ? "Data sudah lengkap. File siap diunduh atau dikirim ke WhatsApp."
+                  ? "Data sudah lengkap. File siap diunduh."
                   : `Lengkapi MKS dan status untuk ${baris.length - jumlahLengkap} data lagi.`}
               </p>
-              <div className="grid grid-cols-2 gap-2 sm:flex">
-                <button
-                  type="button"
-                  onClick={aksiUnduh}
-                  disabled={!semuaLengkap || Boolean(sibuk)}
-                  className="flex h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {sibuk === "unduh" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Download className="h-4 w-4" />
-                  )}
-                  Unduh Excel
-                </button>
-                <button
-                  type="button"
-                  onClick={ponsel === false ? aksiTautan : aksiWhatsApp}
-                  disabled={!semuaLengkap || Boolean(sibuk)}
-                  className="flex h-11 items-center justify-center gap-2 rounded-xl bg-green-700 px-5 text-sm font-semibold text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {sibuk === "tautan" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <MessageCircle className="h-4 w-4" />
-                  )}
-                  {ponsel === false ? "Kirim ke WA (tautan)" : "Kirim ke WA"}
-                </button>
-                {ponsel && (shareGagal || !bisaBagikan) && (
-                  <button
-                    type="button"
-                    onClick={aksiTautan}
-                    disabled={!semuaLengkap || Boolean(sibuk)}
-                    className="col-span-2 flex h-11 items-center justify-center gap-2 rounded-xl border border-green-700 px-5 text-sm font-semibold text-green-800 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-40 sm:col-auto"
-                  >
-                    {sibuk === "tautan" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <MessageCircle className="h-4 w-4" />
-                    )}
-                    Kirim tautan (10 menit)
-                  </button>
+              <button
+                type="button"
+                onClick={aksiUnduh}
+                disabled={!semuaLengkap || Boolean(sibuk)}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {sibuk === "unduh" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
                 )}
-              </div>
+                Unduh Excel
+              </button>
             </div>
           </div>
         </>
