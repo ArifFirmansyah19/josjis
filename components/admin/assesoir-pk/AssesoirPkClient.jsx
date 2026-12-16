@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Building2,
   ChevronRight,
+  Calculator,
 } from "lucide-react";
 
 import SkmAgunan from "./menus/SkmAgunan";
@@ -21,6 +22,7 @@ import KolaseFotoOts from "./menus/KolaseFotoOts";
 import KolaseFotoPk from "./menus/KolaseFotoPk";
 import OrderMagi from "./menus/OrderMagi";
 import OrderAsuransiKebakaran from "./menus/OrderAsuransiKebakaran";
+import AngsuranManualFlatKum from "./menus/AngsuranManualFlatKum";
 
 const MENU_COMPONENTS = {
   "surat-asn-polri": SuratAsnPolri,
@@ -33,6 +35,7 @@ const MENU_COMPONENTS = {
   "kolase-foto-pk": KolaseFotoPk,
   "order-magi": OrderMagi,
   "order-asuransi-kebakaran": OrderAsuransiKebakaran,
+  "angsuran-manual-flat-kum": AngsuranManualFlatKum,
 };
 
 const MENUS = [
@@ -95,6 +98,12 @@ const MENUS = [
     name: "Order Asuransi Kebakaran",
     category: "Order",
     icon: Building2,
+  },
+  {
+    id: "angsuran-manual-flat-kum",
+    name: "Angsuran Manual Flat KUM",
+    category: "Perhitungan",
+    icon: Calculator,
   },
 ];
 

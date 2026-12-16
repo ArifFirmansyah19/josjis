@@ -36,6 +36,7 @@ import {
   History,
   X,
   ListTodo,
+  ClipboardList,
 } from "lucide-react";
 
 // ======================================================
@@ -154,9 +155,19 @@ const menuSections = [
         icon: FileSpreadsheet,
       },
       {
+        label: "Laporan AGF Cukup Belum Posting",
+        href: "/admin/laporan-agf",
+        icon: ClipboardList,
+      },
+      {
         label: "Laporan Upgrade",
         href: "/admin/laporan-upgrade",
         icon: TrendingUp,
+      },
+      {
+        label: "Update JAPS",
+        href: "/admin/update-japs",
+        icon: FileSpreadsheet,
       },
       {
         label: "Laporan Booking dan Aktivasi",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import {
   Download,
@@ -10,6 +10,11 @@ import {
   Loader2,
   FileText,
   Copy,
+  ListChecks,
+  X,
+  Search,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 const today = () => {
@@ -64,16 +69,79 @@ const hariTanggal = (value) => {
   };
 };
 
+// Contoh hasil: "SHM NO 658 AN AZIZA" (huruf besar, mengikuti template Word).
 const buatUraianAgunan = (agunan = []) =>
   agunan
     .map((a) => {
       const jenis = (a.jenis || "").trim().toUpperCase();
-      const nomor = (a.nomor || "").trim();
-      const pemilik = toTitleCase(a.namaPemilik || "").trim();
+      const nomor = (a.nomor || "").trim().toUpperCase();
+      const pemilik = (a.namaPemilik || "").trim().toUpperCase();
 
-      return `${jenis} No. ${nomor} An. ${pemilik}`;
+      return [jenis, "NO", nomor, pemilik ? `AN ${pemilik}` : ""]
+        .filter(Boolean)
+        .join(" ");
     })
     .join("\n");
+
+const JENIS_SERTIFIKAT = ["SHM", "SHGB", "SHGU", "SHP", "NIB", "BPKB", "LAINNYA"];
+
+// Data Pending Notaris menyimpan agunan sebagai satu teks, misalnya
+// "APHT/SHM No. 2706/Dwi Karya Bakti An. Suwarto".
+// Fungsi ini memecahnya menjadi jenis order, jenis sertifikat, nomor, dan pemilik.
+function uraiAgunanPending(a) {
+  let teks = String(a.nomor_agunan || "").trim();
+  let order = "";
+
+  const mo = teks.match(
+    /^(APHT\s*\+\s*ROYA|APHT|SKMHT|ROYA|BALIK NAMA)\s*\/\s*(.*)$/i,
+  );
+
+  if (mo) {
+    order = mo[1].toUpperCase().replace(/\s+/g, " ");
+    teks = mo[2];
+  }
+
+  let jenis = String(a.jenis_agunan || "").trim().toUpperCase();
+  let nomor = teks;
+  let pemilik = String(a.nama_pemilik || "").trim();
+
+  const mj = teks.match(/^(SHM|SHGB|SHGU|SHP|NIB|BPKB)\b\s*(?:No\.?|Nomor)?\s*(.*)$/i);
+
+  if (mj) {
+    jenis = mj[1].toUpperCase();
+    nomor = mj[2];
+  }
+
+  const mp = nomor.match(/^(.*?)\s+an\.?\s+(.+)$/i);
+
+  if (mp) {
+    nomor = mp[1];
+    if (!pemilik) pemilik = mp[2];
+  }
+
+  if (!JENIS_SERTIFIKAT.includes(jenis)) jenis = "LAINNYA";
+
+  return {
+    order,
+    agunan: {
+      id: uid(),
+      pendingId: a.id,
+      jenis,
+      nomor: nomor.trim(),
+      namaPemilik: toTitleCase(pemilik).trim(),
+    },
+  };
+}
+
+function tentukanOrder(daftar) {
+  const unik = [...new Set(daftar.filter(Boolean))];
+
+  if (!unik.length) return "APHT";
+  if (unik.length === 2 && unik.includes("APHT") && unik.includes("ROYA"))
+    return "APHT + ROYA";
+
+  return unik[0];
+}
 
 const inputClass =
   "min-h-11 w-full min-w-0 rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
@@ -85,8 +153,721 @@ const Field = ({ label, children }) => (
   </label>
 );
 
+/* ============================================================
+ * KERTAS BAST — dipakai dua kali dari data yang sama:
+ * 1) pratinjau yang terlihat, 2) salinan tersembunyi untuk dibuat PDF.
+ * ============================================================ */
+const BastPaper = forwardRef(function BastPaper({ d, preview = false }, ref) {
+  const {
+    nomorSurat,
+    hari,
+    tanggalPanjang,
+    lokasiUnit,
+    mka,
+    unitKerja,
+    unitLabel,
+    namaPihakKedua,
+    ktpNotaris,
+    jabatanPihakKedua,
+    alamatNotaris,
+    debitur,
+  } = d;
+
+  return (
+    <div ref={ref} className={`bast-paper${preview ? " bast-preview" : ""}`}>
+      {/* JUDUL DAN LOGO */}
+      <div className="bast-header">
+        <div className="bast-title-area">
+          <div className="bast-title">BERITA ACARA</div>
+          <div className="bast-title bast-title-bold">
+            SERAH TERIMA DOKUMEN
+          </div>
+          <div className="bast-nomor">Nomor : {nomorSurat}</div>
+        </div>
+
+        <div className="bast-company">
+          <img
+            src="/images/mandiri-logo.png"
+            alt="Logo Bank Mandiri"
+            crossOrigin="anonymous"
+            className="bast-logo"
+          />
+
+          <div className="bast-company-name">
+            PT BANK MANDIRI (Persero) Tbk.
+          </div>
+          <div>Mandiri Mitra Usaha</div>
+          <div>{lokasiUnit}</div>
+          <div>Jl. Batanghari RT.06/02</div>
+          <div>Ds. Purwasari Kec. Pelepat Ilir</div>
+          <div>Bungo - Jambi</div>
+          <div>Telp.: 07477326156 / Fax.:</div>
+        </div>
+      </div>
+
+      {/* PEMBUKAAN */}
+      <p className="bast-paragraph bast-opening">
+        Pada hari ini {hari} tanggal {tanggalPanjang} bertempat di PT Bank
+        Mandiri (Persero) Tbk. Kantor Cabang Mikro / Mandiri Mitra Usaha Jambi
+        Kuamang Kuning beralamat di Jalan Batang Hari RT/TW 006/002, Desa
+        Purwasari, Kec. Pelepat Ilir, Kab. Bungo - Jambi, telah dilakukan
+        serah terima dokumen antara:
+      </p>
+
+      {/* PIHAK PERTAMA */}
+      <div className="bast-identity bast-party-one">
+        <div className="bast-identity-row">
+          <span>I.</span>
+          <span>Nama</span>
+          <span>:</span>
+          <span>{mka?.nama || "................................"}</span>
+        </div>
+
+        <div className="bast-identity-row">
+          <span></span>
+          <span>NIP</span>
+          <span>:</span>
+          <span>{mka?.nip || "................................"}</span>
+        </div>
+
+        <div className="bast-identity-row">
+          <span></span>
+          <span>Unit Kerja</span>
+          <span>:</span>
+          <span>{unitKerja}</span>
+        </div>
+
+        <div className="bast-identity-closing">
+          Selanjutnya disebut “PIHAK PERTAMA”
+        </div>
+      </div>
+
+      {/* PIHAK KEDUA */}
+      <div className="bast-identity bast-party-two">
+        <div className="bast-identity-row">
+          <span>II.</span>
+          <span>Nama</span>
+          <span>:</span>
+          <span>{namaPihakKedua || "................................"}</span>
+        </div>
+
+        <div className="bast-identity-row">
+          <span></span>
+          <span>KTP</span>
+          <span>:</span>
+          <span>{ktpNotaris || "................................"}</span>
+        </div>
+
+        <div className="bast-identity-row">
+          <span></span>
+          <span>Jabatan</span>
+          <span>:</span>
+          <span>{jabatanPihakKedua}</span>
+        </div>
+
+        <div className="bast-identity-row">
+          <span></span>
+          <span>Alamat</span>
+          <span>:</span>
+          <span>{alamatNotaris || "................................"}</span>
+        </div>
+
+        <div className="bast-identity-closing">
+          Selanjutnya disebut “PIHAK KEDUA”
+        </div>
+      </div>
+
+      <div className="bast-intro-table">
+        Atas Dokumen dengan Keterangan sebagai berikut:
+      </div>
+
+      {/* KETENTUAN */}
+      <div className="bast-clauses">
+        <div className="bast-clause">
+          <span>1.</span>
+          <span>
+            Bahwa PIHAK PERTAMA telah menyerahkan kepada PIHAK KEDUA{" "}
+            <strong>dokumen asli</strong> milik {debitur.length} debitur.
+          </span>
+        </div>
+
+        <div className="bast-clause">
+          <span>2.</span>
+          <span>
+            Bahwa mulai sejak tanggal serah terima ini maka PIHAK KEDUA
+            bertanggung jawab untuk menyelesaikan proses Roya, Balik Nama,
+            SKMHT dan APHT tersebut.
+          </span>
+        </div>
+
+        <div className="bast-clause">
+          <span>3.</span>
+          <span>
+            PIHAK KEDUA akan menyerahkan kembali sertifikat tersebut kepada
+            pihak pertama setelah selesainya proses Roya, Balik Nama, SKMHT
+            dan APHT tersebut sesuai penjelasan jangka waktu yang tertera di
+            Cover Note.
+          </span>
+        </div>
+      </div>
+
+      {/* TABEL DOKUMEN */}
+      <table className="bast-table">
+        <colgroup>
+          <col className="col-no" />
+          <col className="col-nama" />
+          <col className="col-tanggal" />
+          <col className="col-order" />
+          <col className="col-uraian" />
+        </colgroup>
+
+        <thead>
+          <tr>
+            <th>NO</th>
+            <th>NAMA</th>
+            <th>TGL ORDER</th>
+            <th>ORDER</th>
+            <th>URAIAN SERTIPIKAT</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {debitur.map((item, index) => (
+            <tr key={item.id}>
+              <td className="bast-center">{index + 1}</td>
+              <td className="bast-center">{item.nama.toUpperCase()}</td>
+              <td className="bast-center">
+                {formatTanggal(item.tanggalOrder)}
+              </td>
+              <td className="bast-center">{item.order}</td>
+              <td className="bast-uraian">{buatUraianAgunan(item.agunan)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* PENUTUP + TANDA TANGAN: selalu berpindah halaman bersama-sama */}
+      <div className="bast-akhir">
+      <p className="bast-closing">
+        Demikian Berita Acara Serah Terima Agunan ini dibuat dengan sebenarnya
+        dan ditandatangani di tempat pada hari dan tanggal tersebut di atas.
+      </p>
+
+      {/* TANDA TANGAN */}
+      <div className="bast-signatures">
+        <div className="bast-signature-party">
+          <div className="bast-signature-heading">PIHAK PERTAMA</div>
+
+          <div>PT BANK MANDIRI (Persero) Tbk.</div>
+          <div>KCM {unitLabel}</div>
+
+          <div className="bast-signature-space" />
+
+          <div className="bast-signature-name">{mka?.nama || ""}</div>
+
+          <div className="bast-signature-unit">MKA</div>
+        </div>
+
+        <div className="bast-signature-party bast-signature-second">
+          <div className="bast-signature-heading">PIHAK KEDUA</div>
+
+          <div className="bast-signature-space" />
+        </div>
+      </div>
+      </div>
+    </div>
+  );
+});
+
+const PAPER_PX = 794; // lebar A4 (210 mm) pada 96 dpi
+const PAGE_PX = 1122.5; // tinggi A4 (297 mm) pada 96 dpi
+const PAD_PX = 45.35; // ruang kosong kertas atas/bawah (12 mm)
+
+// Membagi isi surat menjadi halaman. Baris tabel, butir, dan tanda tangan
+// tidak dipotong di tengah, dan halaman tanpa isi tidak dibuat.
+// Dipakai oleh pratinjau dan PDF supaya hasilnya sama.
+function hitungPotongan(paper, skala = 1) {
+  const atas = paper.getBoundingClientRect().top;
+
+  const blok = [
+    ...paper.querySelectorAll(
+      ".bast-table tbody tr, .bast-clause, .bast-akhir, .bast-identity, .bast-paragraph, .bast-intro-table",
+    ),
+  ].map((el) => {
+    const r = el.getBoundingClientRect();
+
+    return { top: (r.top - atas) / skala, bottom: (r.bottom - atas) / skala };
+  });
+
+  const dasar = blok.reduce((m, b) => Math.max(m, b.bottom), 0);
+  const halaman = [];
+  let y0 = 0;
+
+  while (y0 < dasar - 1 && halaman.length < 30) {
+    const pertama = halaman.length === 0;
+    const kapasitas = pertama ? PAGE_PX - PAD_PX : PAGE_PX - 2 * PAD_PX;
+    let y1 = y0 + kapasitas;
+
+    if (y1 >= dasar) {
+      y1 = dasar;
+    } else {
+      const menabrak = blok.filter(
+        (b) => b.top < y1 && b.bottom > y1 && b.top > y0 + 40,
+      );
+
+      if (menabrak.length) y1 = Math.min(...menabrak.map((b) => b.top));
+    }
+
+    halaman.push({ y0, y1, tujuan: pertama ? 0 : PAD_PX });
+    y0 = y1;
+  }
+
+  return halaman.length ? halaman : [{ y0: 0, y1: PAGE_PX, tujuan: 0 }];
+}
+
+function PreviewKertas({ children }) {
+  const wrapRef = useRef(null);
+  const innerRef = useRef(null);
+  const [mode, setMode] = useState("fit");
+  const [scale, setScale] = useState(1);
+  const [tinggi, setTinggi] = useState(PAGE_PX);
+  const [potongan, setPotongan] = useState([]);
+
+  useEffect(() => {
+    const ukur = () => {
+      const lebar = wrapRef.current?.clientWidth || PAPER_PX;
+
+      const skala = mode === "fit" ? Math.min(1, lebar / PAPER_PX) : 1;
+      const kertas = innerRef.current?.querySelector(".bast-paper");
+
+      setScale(skala);
+      setTinggi(innerRef.current?.offsetHeight || PAGE_PX);
+      setPotongan(kertas ? hitungPotongan(kertas, skala) : []);
+    };
+
+    ukur();
+
+    const ro = new ResizeObserver(ukur);
+
+    if (wrapRef.current) ro.observe(wrapRef.current);
+    if (innerRef.current) ro.observe(innerRef.current);
+
+    return () => ro.disconnect();
+  }, [mode]);
+
+  const halaman = Math.max(1, potongan.length);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-gray-500">
+          {halaman} halaman · garis putus-putus = perkiraan batas halaman
+        </span>
+
+        <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-xs font-medium sm:hidden">
+          {[
+            ["fit", "Sesuai layar"],
+            ["asli", "Ukuran asli"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={mode === key}
+              onClick={() => setMode(key)}
+              className={`rounded-md px-3 py-1.5 ${
+                mode === key ? "bg-gray-900 text-white" : "text-gray-600"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-gray-100 p-2 sm:p-4">
+        <div ref={wrapRef} className="w-full">
+          <div
+            className="relative mx-auto"
+            style={{ width: PAPER_PX * scale, height: tinggi * scale }}
+          >
+            <div
+              ref={innerRef}
+              style={{
+                width: PAPER_PX,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+              }}
+            >
+              {children}
+            </div>
+
+            {potongan.slice(0, -1).map((p, i) => (
+              <div
+                key={i}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-gray-400"
+                style={{ top: p.y1 * scale }}
+              >
+                <span className="absolute right-1 top-0.5 rounded bg-gray-100/90 px-1 text-[10px] text-gray-500">
+                  Halaman {i + 2}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+ * PEMILIH DATA PENDING NOTARIS (ceklis)
+ * 10 data per halaman, diambil per halaman dari server.
+ * ============================================================ */
+const PICKER_PAGE = 10;
+
+function PendingPicker({
+  unitId,
+  notarisList,
+  notarisAktif,
+  sudahDipakai,
+  onAdd,
+  onClose,
+}) {
+  const [q, setQ] = useState("");
+  const [qAktif, setQAktif] = useState("");
+  const [filterNotaris, setFilterNotaris] = useState(notarisAktif || "");
+  const [page, setPage] = useState(1);
+  const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+  const [dipilih, setDipilih] = useState({}); // id agunan -> { row, a }
+  const [menambah, setMenambah] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setQAktif(q.trim().replace(/[%,()]/g, " "));
+      setPage(1);
+    }, 350);
+
+    return () => clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    let alive = true;
+
+    async function muat() {
+      setLoading(true);
+      setErr("");
+
+      let query = supabase
+        .from("pending_notaris")
+        .select(
+          "id,nama,norek,produk,pk_id,notaris_id,nomor_covernote,status_pending_pengikatan,pending_notaris_agunan(id,jenis_agunan,nomor_agunan,nama_pemilik,status_pengikatan)",
+          { count: "exact" },
+        )
+        .eq("unit_id", unitId)
+        .in("status_pending_pengikatan", ["PENDING", "SELESAI_SEBAGIAN"]);
+
+      if (filterNotaris) query = query.eq("notaris_id", filterNotaris);
+      if (qAktif) query = query.ilike("nama", `%${qAktif}%`);
+
+      const dari = (page - 1) * PICKER_PAGE;
+      const { data, count, error } = await query
+        .order("urutan_tampil", { ascending: false })
+        .range(dari, dari + PICKER_PAGE - 1);
+
+      if (!alive) return;
+
+      if (error) {
+        setErr(error.message);
+        setRows([]);
+        setTotal(0);
+      } else {
+        setRows(data || []);
+        setTotal(count || 0);
+      }
+
+      setLoading(false);
+    }
+
+    muat();
+
+    return () => {
+      alive = false;
+    };
+  }, [unitId, filterNotaris, qAktif, page]);
+
+  const namaNotaris = (id) =>
+    notarisList.find((n) => n.id === id)?.nama_notaris || "Tanpa notaris";
+
+  const daftarDipilih = Object.values(dipilih);
+  // Satu BAST hanya untuk satu Notaris, jadi pilihan pertama mengunci notarisnya.
+  const kunci = daftarDipilih.length
+    ? daftarDipilih[0].row.notaris_id || ""
+    : null;
+
+  const bisaDipilih = (row) =>
+    (row.pending_notaris_agunan || []).filter(
+      (a) => a.status_pengikatan !== "SELESAI" && !sudahDipakai.has(a.id),
+    );
+
+  const terkunci = (row) => kunci !== null && (row.notaris_id || "") !== kunci;
+
+  const toggleAgunan = (row, a) => {
+    setDipilih((old) => {
+      const next = { ...old };
+
+      if (next[a.id]) delete next[a.id];
+      else next[a.id] = { row, a };
+
+      return next;
+    });
+  };
+
+  const toggleRow = (row) => {
+    const daftar = bisaDipilih(row);
+    const semua = daftar.length > 0 && daftar.every((a) => dipilih[a.id]);
+
+    setDipilih((old) => {
+      const next = { ...old };
+
+      daftar.forEach((a) => {
+        if (semua) delete next[a.id];
+        else next[a.id] = { row, a };
+      });
+
+      return next;
+    });
+  };
+
+  const jumlahHalaman = Math.max(1, Math.ceil(total / PICKER_PAGE));
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
+      <div className="flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:max-w-2xl sm:rounded-2xl">
+        <div className="flex items-start justify-between gap-3 border-b p-4">
+          <div>
+            <h3 className="font-semibold text-gray-900">
+              Ambil dari Pending Notaris
+            </h3>
+            <p className="mt-0.5 text-xs text-gray-500">
+              Centang debitur atau agunan yang diserahkan ke Notaris. Tanggal
+              order diambil dari tanggal perjanjian kredit di database PK.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup"
+            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 border-b p-3 sm:grid-cols-2">
+          <div className="relative">
+            <Search
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+            />
+            <input
+              className={`${inputClass} pl-9`}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Cari nama debitur"
+            />
+          </div>
+
+          <select
+            className={inputClass}
+            value={filterNotaris}
+            onChange={(e) => {
+              setFilterNotaris(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">Semua notaris</option>
+            {notarisList.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.nama_notaris}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          {err && (
+            <div className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {err}
+            </div>
+          )}
+
+          {loading && !rows.length ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-500">
+              <Loader2 size={18} className="animate-spin" />
+              Memuat data...
+            </div>
+          ) : !rows.length ? (
+            <p className="py-10 text-center text-sm text-gray-500">
+              Tidak ada data pending notaris yang cocok.
+            </p>
+          ) : (
+            <ul className={`space-y-2 ${loading ? "opacity-60" : ""}`}>
+              {rows.map((row) => {
+                const daftar = bisaDipilih(row);
+                const semua =
+                  daftar.length > 0 && daftar.every((a) => dipilih[a.id]);
+                const sebagian = daftar.some((a) => dipilih[a.id]);
+                const nonaktif = terkunci(row) || daftar.length === 0;
+
+                return (
+                  <li
+                    key={row.id}
+                    className={`rounded-xl border p-3 ${
+                      nonaktif
+                        ? "border-gray-100 bg-gray-50 opacity-60"
+                        : "border-gray-200 bg-white"
+                    }`}
+                  >
+                    <label className="flex cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1 h-5 w-5 shrink-0"
+                        checked={semua}
+                        ref={(el) => {
+                          if (el) el.indeterminate = !semua && sebagian;
+                        }}
+                        disabled={nonaktif}
+                        onChange={() => toggleRow(row)}
+                      />
+
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold text-gray-900">
+                          {row.nama}
+                        </span>
+                        <span className="block text-xs text-gray-500">
+                          {row.produk || "-"} · {row.norek || "-"} ·{" "}
+                          {namaNotaris(row.notaris_id)}
+                        </span>
+                        {terkunci(row) && (
+                          <span className="mt-1 block text-xs text-amber-700">
+                            Beda notaris dengan pilihan sebelumnya.
+                          </span>
+                        )}
+                        {!terkunci(row) && daftar.length === 0 && (
+                          <span className="mt-1 block text-xs text-gray-500">
+                            Semua agunan sudah selesai atau sudah dipilih.
+                          </span>
+                        )}
+                      </span>
+                    </label>
+
+                    {(row.pending_notaris_agunan || []).length > 0 && (
+                      <ul className="mt-2 space-y-1 pl-8">
+                        {row.pending_notaris_agunan.map((a) => {
+                          const pakai =
+                            a.status_pengikatan === "SELESAI" ||
+                            sudahDipakai.has(a.id);
+
+                          return (
+                            <li key={a.id}>
+                              <label
+                                className={`flex items-start gap-2 text-xs ${
+                                  pakai || nonaktif
+                                    ? "text-gray-400"
+                                    : "cursor-pointer text-gray-700"
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="mt-0.5 h-4 w-4 shrink-0"
+                                  checked={Boolean(dipilih[a.id])}
+                                  disabled={pakai || terkunci(row)}
+                                  onChange={() => toggleAgunan(row, a)}
+                                />
+                                <span className="min-w-0 break-words">
+                                  {a.nomor_agunan || a.jenis_agunan || "-"}
+                                  {a.status_pengikatan === "SELESAI" &&
+                                    " (selesai)"}
+                                  {sudahDipakai.has(a.id) && " (sudah ditambahkan)"}
+                                </span>
+                              </label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="space-y-3 border-t p-3">
+          <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
+            <span>
+              {total} debitur · halaman {page} dari {jumlahHalaman}
+            </span>
+
+            <div className="flex gap-1">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => p - 1)}
+                aria-label="Halaman sebelumnya"
+                className="rounded-lg border border-gray-200 p-2 disabled:opacity-40"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                disabled={page >= jumlahHalaman || loading}
+                onClick={() => setPage((p) => p + 1)}
+                aria-label="Halaman berikutnya"
+                className="rounded-lg border border-gray-200 p-2 disabled:opacity-40"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm text-gray-700">
+              {daftarDipilih.length} agunan dipilih
+              {kunci !== null && (
+                <span className="block text-xs text-gray-500">
+                  Notaris: {namaNotaris(kunci)}
+                </span>
+              )}
+            </span>
+
+            <button
+              type="button"
+              disabled={!daftarDipilih.length || menambah}
+              onClick={async () => {
+                setMenambah(true);
+                await onAdd(daftarDipilih);
+                setMenambah(false);
+              }}
+              className="min-h-11 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {menambah ? "Menambahkan..." : "Tambahkan ke BAST"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function BastNotarisPage() {
   const paperRef = useRef(null);
+  const [showPicker, setShowPicker] = useState(false);
 
   const [units, setUnits] = useState([]);
   const [pegawai, setPegawai] = useState([]);
@@ -193,15 +974,114 @@ export default function BastNotarisPage() {
       ? "Jambi Kuamang Kuning 2"
       : "Jambi Kuamang Kuning 1";
 
-  const namaUnitTandaTangan =
-    unit?.kode_unit === "JKK2"
-      ? "MKA KUAMANG KUNING 2"
-      : "MKA KUAMANG KUNING 1";
+  const unitLabel =
+    unit?.kode_unit === "JKK2" ? "Kuamang Kuning 2" : "Kuamang Kuning 1";
 
   const nomorSurat =
     nomorMode === "manual"
       ? nomorManual.trim()
       : `CSB.R02.JBI.JKK/${nomor || "___"}/${tahun || "____"}`;
+
+  const docProps = {
+    nomorSurat,
+    hari,
+    tanggalPanjang,
+    lokasiUnit,
+    mka,
+    unitKerja: `MKA ${unitLabel}`,
+    unitLabel,
+    namaPihakKedua,
+    ktpNotaris,
+    jabatanPihakKedua,
+    alamatNotaris,
+    debitur,
+  };
+
+  const sudahDipakai = new Set(
+    debitur.flatMap((item) =>
+      item.agunan.map((a) => a.pendingId).filter(Boolean),
+    ),
+  );
+
+  const tambahDariPending = async (terpilih) => {
+    if (!terpilih.length) return;
+
+    const perDebitur = new Map();
+
+    terpilih.forEach(({ row, a }) => {
+      if (!perDebitur.has(row.id)) perDebitur.set(row.id, { row, daftar: [] });
+      perDebitur.get(row.id).daftar.push(a);
+    });
+
+    // Tanggal order = tanggal perjanjian kredit (tanggal PK) debitur.
+    // Dicari lewat pk_id, lalu lewat nomor rekening kredit bila pk_id kosong.
+    const barisUnik = [...perDebitur.values()].map((v) => v.row);
+    const pkIds = [...new Set(barisUnik.map((r) => r.pk_id).filter(Boolean))];
+    const noreks = [...new Set(barisUnik.map((r) => r.norek).filter(Boolean))];
+    const tglById = {};
+    const tglByNorek = {};
+
+    try {
+      const [byId, byNorek] = await Promise.all([
+        pkIds.length
+          ? supabase
+              .from("pk")
+              .select("id,rekening_kredit,tanggal_pk")
+              .in("id", pkIds)
+          : { data: [] },
+        noreks.length
+          ? supabase
+              .from("pk")
+              .select("id,rekening_kredit,tanggal_pk")
+              .in("rekening_kredit", noreks)
+              .order("tanggal_pk", { ascending: false })
+          : { data: [] },
+      ]);
+
+      (byId.data || []).forEach((p) => {
+        if (p.tanggal_pk) tglById[p.id] = String(p.tanggal_pk).slice(0, 10);
+      });
+
+      (byNorek.data || []).forEach((p) => {
+        if (p.tanggal_pk && !tglByNorek[p.rekening_kredit])
+          tglByNorek[p.rekening_kredit] = String(p.tanggal_pk).slice(0, 10);
+      });
+    } catch (err) {
+      console.error("Gagal mengambil tanggal PK:", err);
+    }
+
+    const baru = [];
+
+    perDebitur.forEach(({ row, daftar }) => {
+      const hasil = daftar.map(uraiAgunanPending);
+
+      baru.push({
+        id: uid(),
+        pendingId: row.id,
+        nama: toTitleCase(row.nama || ""),
+        tanggalOrder: tglById[row.pk_id] || tglByNorek[row.norek] || "",
+        order: tentukanOrder(hasil.map((h) => h.order)),
+        agunan: hasil.map((h) => h.agunan),
+      });
+    });
+
+    setDebitur((lama) => {
+      const kosong =
+        lama.length === 1 &&
+        !lama[0].nama.trim() &&
+        lama[0].agunan.every((a) => !a.nomor.trim() && !a.namaPemilik.trim());
+
+      return [...(kosong ? [] : lama), ...baru];
+    });
+
+    const idNotaris = terpilih[0].row.notaris_id;
+
+    if (idNotaris && notarisList.some((n) => n.id === idNotaris)) {
+      setNotarisId(idNotaris);
+    }
+
+    setShowPicker(false);
+  };
 
   // Otomatis memilih MKA berdasarkan unit aktif
   useEffect(() => {
@@ -374,48 +1254,80 @@ export default function BastNotarisPage() {
         );
       }
 
-      const module = await import("jspdf-html2canvas");
-
-      const html2PDF =
-        module.html2PDF || module.default?.html2PDF || module.default;
-
-      if (typeof html2PDF !== "function") {
-        throw new Error("Fungsi pembuat PDF tidak ditemukan.");
-      }
-
       const safeNomor = nomorSurat.replace(/[^\w.-]/g, "_");
 
-      await html2PDF(paperRef.current, {
-        jsPDF: {
-          unit: "mm",
-          format: "a4",
-          orientation: "portrait",
-        },
-        html2canvas: {
-          scale: 3,
-          useCORS: true,
-          allowTaint: false,
-          backgroundColor: "#ffffff",
-          logging: false,
-          scrollX: 0,
-          scrollY: 0,
-          windowWidth: 794,
-          windowHeight: 1123,
-        },
-        imageType: "image/jpeg",
-        imageQuality: 0.98,
-        margin: {
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-        },
-        output: `BAST_Notaris_${safeNomor}.pdf`,
-        filename: `BAST_Notaris_${safeNomor}.pdf`,
-        pagebreak: {
-          mode: ["css", "legacy"],
-        },
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import("html2canvas-pro"),
+        import("jspdf"),
+      ]);
+
+      const kertas = paperRef.current;
+      const potongan = hitungPotongan(kertas);
+
+      const canvas = await html2canvas(kertas, {
+        scale: 3,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: "#ffffff",
+        logging: false,
+        scrollX: 0,
+        scrollY: 0,
+        windowWidth: 794,
+        windowHeight: 1123,
       });
+
+      const f = canvas.width / kertas.getBoundingClientRect().width;
+      const lebarHalaman = canvas.width;
+      const tinggiHalaman = Math.round((lebarHalaman * 297) / 210);
+
+      const pdf = new jsPDF({
+        unit: "mm",
+        format: "a4",
+        orientation: "portrait",
+        compress: true,
+      });
+
+      potongan.forEach((p, index) => {
+        const halaman = document.createElement("canvas");
+
+        halaman.width = lebarHalaman;
+        halaman.height = tinggiHalaman;
+
+        const ctx = halaman.getContext("2d");
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, lebarHalaman, tinggiHalaman);
+
+        const sy = Math.round(p.y0 * f);
+        const sh = Math.max(1, Math.round((p.y1 - p.y0) * f));
+
+        ctx.drawImage(
+          canvas,
+          0,
+          sy,
+          lebarHalaman,
+          sh,
+          0,
+          Math.round(p.tujuan * f),
+          lebarHalaman,
+          sh,
+        );
+
+        if (index > 0) pdf.addPage("a4", "portrait");
+
+        pdf.addImage(
+          halaman.toDataURL("image/jpeg", 0.95),
+          "JPEG",
+          0,
+          0,
+          210,
+          297,
+          undefined,
+          "FAST",
+        );
+      });
+
+      pdf.save(`BAST_Notaris_${safeNomor}.pdf`);
     } catch (err) {
       console.error("Gagal membuat PDF:", err);
       setError(err?.message || "Gagal membuat PDF.");
@@ -443,44 +1355,7 @@ export default function BastNotarisPage() {
             Berita acara serah terima dokumen kepada Notaris/PPAT.
           </p>
         </div>
-
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <button
-            type="button"
-            onClick={resetForm}
-            disabled={downloading}
-            className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700"
-          >
-            <RotateCcw size={16} />
-            Reset
-          </button>
-
-          <button
-            type="button"
-            onClick={downloadPDF}
-            disabled={downloading}
-            className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            {downloading ? (
-              <>
-                <Loader2 size={16} className="animate-spin" />
-                Membuat PDF...
-              </>
-            ) : (
-              <>
-                <Download size={16} />
-                Download PDF
-              </>
-            )}
-          </button>
-        </div>
       </div>
-
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
 
       {/* DATA SURAT */}
       <section className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm sm:p-5">
@@ -701,14 +1576,26 @@ export default function BastNotarisPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={tambahDebitur}
-            className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white"
-          >
-            <Plus size={17} />
-            Tambah Debitur
-          </button>
+          <div className="grid grid-cols-1 gap-2 sm:flex">
+            <button
+              type="button"
+              onClick={() => setShowPicker(true)}
+              disabled={!unitId}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+            >
+              <ListChecks size={17} />
+              Ambil dari Pending Notaris
+            </button>
+
+            <button
+              type="button"
+              onClick={tambahDebitur}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white"
+            >
+              <Plus size={17} />
+              Tambah Debitur
+            </button>
+          </div>
         </div>
 
         {debitur.map((item, index) => (
@@ -755,16 +1642,25 @@ export default function BastNotarisPage() {
                   />
                 </Field>
 
-                <Field label="Tanggal order">
-                  <input
-                    type="date"
-                    className={inputClass}
-                    value={item.tanggalOrder}
-                    onChange={(e) =>
-                      updateDebitur(item.id, "tanggalOrder", e.target.value)
-                    }
-                  />
-                </Field>
+                <div>
+                  <Field label="Tanggal order (tanggal perjanjian kredit)">
+                    <input
+                      type="date"
+                      className={inputClass}
+                      value={item.tanggalOrder}
+                      onChange={(e) =>
+                        updateDebitur(item.id, "tanggalOrder", e.target.value)
+                      }
+                    />
+                  </Field>
+
+                  {item.pendingId && !item.tanggalOrder && (
+                    <p className="mt-1.5 text-xs text-amber-700">
+                      Tanggal perjanjian kredit belum ada di database PK. Isi
+                      manual.
+                    </p>
+                  )}
+                </div>
 
                 <div className="sm:col-span-2">
                   <Field label="Jenis order">
@@ -776,12 +1672,15 @@ export default function BastNotarisPage() {
                       }
                     >
                       {[
-                        "APHT",
-                        "SKMHT",
-                        "ROYA",
-                        "BALIK NAMA",
-                        "APHT + ROYA",
-                        "LAINNYA",
+                        ...new Set([
+                          "APHT",
+                          "SKMHT",
+                          "ROYA",
+                          "BALIK NAMA",
+                          "APHT + ROYA",
+                          "LAINNYA",
+                          item.order,
+                        ]),
                       ].map((v) => (
                         <option key={v} value={v}>
                           {v}
@@ -851,15 +1750,8 @@ export default function BastNotarisPage() {
                               )
                             }
                           >
-                            {[
-                              "SHM",
-                              "SHGB",
-                              "SHGU",
-                              "SHP",
-                              "NIB",
-                              "BPKB",
-                              "LAINNYA",
-                            ].map((v) => (
+                            {[...new Set([...JENIS_SERTIFIKAT, a.jenis])].map(
+                              (v) => (
                               <option key={v} value={v}>
                                 {v}
                               </option>
@@ -927,204 +1819,74 @@ export default function BastNotarisPage() {
         ))}
       </section>
 
-      {/* DOKUMEN CETAK */}
-      <div ref={paperRef} className="bast-paper">
-        {/* JUDUL DAN LOGO */}
-        <div className="bast-header">
-          <div className="bast-title-area">
-            <div className="bast-title">BERITA ACARA</div>
-            <div className="bast-title bast-title-bold">
-              SERAH TERIMA DOKUMEN
-            </div>
-            <div className="bast-nomor">Nomor: {nomorSurat}</div>
-          </div>
-
-          <div className="bast-company">
-            <img
-              src="/images/mandiri-logo.png"
-              alt="Logo Bank Mandiri"
-              crossOrigin="anonymous"
-              className="bast-logo"
-            />
-
-            <div className="bast-company-name">
-              PT BANK MANDIRI (Persero) Tbk.
-            </div>
-            <div>Mandiri Mitra Usaha</div>
-            <div>{lokasiUnit}</div>
-            <div>Jl. Batanghari RT.06/02</div>
-            <div>Ds. Purwasari Kec. Pelepat Ilir</div>
-            <div>Bungo - Jambi</div>
-            <div>Telp.: 07477326156 / Fax.:</div>
-          </div>
+      {/* PRATINJAU */}
+      <section className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm sm:p-5"
+      >
+        <div className="mb-3">
+          <h2 className="font-semibold text-gray-900">Pratinjau Surat</h2>
+          <p className="text-xs text-gray-500">
+            Tampilan ini sama dengan PDF yang akan diunduh.
+          </p>
         </div>
 
-        {/* PEMBUKAAN */}
-        <p className="bast-paragraph bast-opening">
-          Pada hari ini {hari} tanggal {tanggalPanjang} bertempat di PT Bank
-          Mandiri (Persero) Tbk. Kantor Cabang Mikro / Mandiri Mitra Usaha Jambi
-          Kuamang Kuning beralamat di Jalan Batang Hari RT/TW 006/002, Desa
-          Purwasari, Kec. Pelepat Ilir, Kab. Bungo - Jambi, telah dilakukan
-          serah terima dokumen antara:
-        </p>
+        <PreviewKertas>
+          <BastPaper d={docProps} preview />
+        </PreviewKertas>
+      </section>
 
-        {/* PIHAK PERTAMA */}
-        <div className="bast-identity bast-party-one">
-          <div className="bast-identity-row">
-            <span>I.</span>
-            <span>Nama</span>
-            <span>:</span>
-            <span>{mka?.nama || "................................"}</span>
+      {/* TOMBOL DI BAWAH */}
+      <div className="sticky bottom-2 z-10 space-y-2 rounded-2xl border border-gray-200 bg-white/95 p-3 shadow-lg backdrop-blur">
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
           </div>
+        )}
 
-          <div className="bast-identity-row">
-            <span></span>
-            <span>NIP</span>
-            <span>:</span>
-            <span>{mka?.nip || "................................"}</span>
-          </div>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+          <button
+            type="button"
+            onClick={resetForm}
+            disabled={downloading}
+            className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-5 text-sm font-medium text-gray-700 disabled:opacity-60"
+          >
+            <RotateCcw size={16} />
+            Reset
+          </button>
 
-          <div className="bast-identity-row">
-            <span></span>
-            <span>Unit Kerja</span>
-            <span>:</span>
-            <span>{unit?.nama_unit || "................................"}</span>
-          </div>
-
-          <div className="bast-identity-closing">
-            Selanjutnya disebut “PIHAK PERTAMA”
-          </div>
-        </div>
-
-        {/* PIHAK KEDUA */}
-        <div className="bast-identity bast-party-two">
-          <div className="bast-identity-row">
-            <span>II.</span>
-            <span>Nama</span>
-            <span>:</span>
-            <span>{namaPihakKedua || "................................"}</span>
-          </div>
-
-          <div className="bast-identity-row">
-            <span></span>
-            <span>KTP</span>
-            <span>:</span>
-            <span>{ktpNotaris || "................................"}</span>
-          </div>
-
-          <div className="bast-identity-row">
-            <span></span>
-            <span>Jabatan</span>
-            <span>:</span>
-            <span>{jabatanPihakKedua}</span>
-          </div>
-
-          <div className="bast-identity-row">
-            <span></span>
-            <span>Alamat</span>
-            <span>:</span>
-            <span>{alamatNotaris || "................................"}</span>
-          </div>
-
-          <div className="bast-identity-closing">
-            Selanjutnya disebut “PIHAK KEDUA”
-          </div>
-        </div>
-
-        <div className="bast-intro-table">
-          Atas Dokumen dengan Keterangan sebagai berikut:
-        </div>
-
-        {/* KETENTUAN */}
-        <div className="bast-clauses">
-          <div className="bast-clause">
-            <span>1.</span>
-            <span>
-              Bahwa PIHAK PERTAMA telah menyerahkan kepada PIHAK KEDUA dokumen
-              asli milik {debitur.length} debitur.
-            </span>
-          </div>
-
-          <div className="bast-clause">
-            <span>2.</span>
-            <span>
-              Bahwa mulai sejak tanggal serah terima ini maka PIHAK KEDUA
-              bertanggung jawab untuk menyelesaikan proses Roya, Balik Nama,
-              SKMHT dan APHT tersebut.
-            </span>
-          </div>
-
-          <div className="bast-clause">
-            <span>3.</span>
-            <span>
-              PIHAK KEDUA akan menyerahkan kembali sertifikat tersebut kepada
-              pihak pertama setelah selesainya proses Roya, Balik Nama, SKMHT
-              dan APHT tersebut sesuai penjelasan jangka waktu yang tertera di
-              Cover Note.
-            </span>
-          </div>
-        </div>
-
-        {/* TABEL DOKUMEN */}
-        <table className="bast-table">
-          <colgroup>
-            <col className="col-no" />
-            <col className="col-nama" />
-            <col className="col-tanggal" />
-            <col className="col-order" />
-            <col className="col-uraian" />
-          </colgroup>
-
-          <thead>
-            <tr>
-              <th>NO</th>
-              <th>NAMA</th>
-              <th>TGL ORDER</th>
-              <th>ORDER</th>
-              <th>URAIAN SERTIPIKAT</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {debitur.map((item, index) => (
-              <tr key={item.id}>
-                <td className="bast-center">{index + 1}</td>
-                <td className="bast-center">{item.nama}</td>
-                <td className="bast-center">
-                  {formatTanggal(item.tanggalOrder)}
-                </td>
-                <td className="bast-center">{item.order}</td>
-                <td className="bast-uraian">{buatUraianAgunan(item.agunan)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {/* PENUTUP */}
-        <p className="bast-closing">
-          Demikian Berita Acara Serah Terima Agunan ini dibuat dengan sebenarnya
-          dan ditandatangani di tempat pada hari dan tanggal tersebut di atas.
-        </p>
-
-        {/* TANDA TANGAN */}
-        <div className="bast-signatures">
-          <div className="bast-signature-party">
-            <div className="bast-signature-heading">PIHAK PERTAMA</div>
-
-            <div className="bast-signature-space" />
-
-            <div className="bast-signature-name">{mka?.nama || ""}</div>
-
-            <div className="bast-signature-unit">{namaUnitTandaTangan}</div>
-          </div>
-
-          <div className="bast-signature-party bast-signature-second">
-            <div className="bast-signature-heading">PIHAK KEDUA</div>
-
-            <div className="bast-signature-space" />
-          </div>
+          <button
+            type="button"
+            onClick={downloadPDF}
+            disabled={downloading}
+            className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            {downloading ? (
+              <>
+                <Loader2 size={16} className="animate-spin" />
+                Membuat PDF...
+              </>
+            ) : (
+              <>
+                <Download size={16} />
+                Download PDF
+              </>
+            )}
+          </button>
         </div>
       </div>
+
+      {/* SALINAN TERSEMBUNYI UNTUK PDF */}
+      <BastPaper ref={paperRef} d={docProps} />
+
+      {showPicker && (
+        <PendingPicker
+          unitId={unitId}
+          notarisList={notarisList}
+          notarisAktif={notarisId}
+          sudahDipakai={sudahDipakai}
+          onAdd={tambahDariPending}
+          onClose={() => setShowPicker(false)}
+        />
+      )}
 
       <style jsx global>{`
         .bast-paper {
@@ -1208,7 +1970,7 @@ export default function BastNotarisPage() {
           height: 25mm;
           object-fit: contain;
           object-position: right center;
-          margin: 0 -20mm 1mm auto;
+          margin: 0 0 1mm auto;
         }
 
         .bast-company-name {
@@ -1355,6 +2117,11 @@ export default function BastNotarisPage() {
         }
 
         /* PENUTUP */
+        .bast-akhir {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
         .bast-closing {
           margin-top: 4mm;
           margin-bottom: 0;
@@ -1382,12 +2149,12 @@ export default function BastNotarisPage() {
         }
 
         .bast-signature-heading {
-          font-weight: normal;
+          font-weight: bold;
           margin-bottom: 1mm;
         }
 
         .bast-signature-unit {
-          font-size: 9pt;
+          font-size: 10pt;
           font-weight: normal;
         }
 
@@ -1398,10 +2165,18 @@ export default function BastNotarisPage() {
         .bast-signature-name {
           display: inline-block;
           min-width: 35mm;
-          border-bottom: 0.5px solid #000000;
           font-weight: bold;
-          text-decoration: none;
-          padding-bottom: 1px;
+          text-decoration: underline;
+          text-underline-offset: 2px;
+        }
+
+        /* Pratinjau: tampil di halaman, bukan di luar layar */
+        .bast-paper.bast-preview {
+          position: relative;
+          top: auto;
+          left: auto;
+          z-index: auto;
+          box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
         }
 
         @media print {

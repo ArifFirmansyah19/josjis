@@ -267,21 +267,22 @@ function AddressFields({ value, onChange }) {
 
 function addressText(person) {
   if (!person) return "-";
+  const jalan = (person.jalan || "")
+    .trim()
+    .replace(/^(jalan|jln\.?|jl\.?)\s+/i, "");
+  const rt = (person.rt || "").trim();
+  const rw = (person.rw || "").trim();
+  const rtRw = rt || rw ? `RT/RW ${rt || "-"}/${rw || "-"}` : "";
+  const desa = person.desa?.trim() ? `Desa ${titleCase(person.desa)}` : "";
   const parts = [];
-  if (person.jalan?.trim()) parts.push(titleCase(person.jalan));
-  const rtRw = [
-    person.rt?.trim() ? `RT ${person.rt.trim()}` : "",
-    person.rw?.trim() ? `RW ${person.rw.trim()}` : "",
-  ]
-    .filter(Boolean)
-    .join(" / ");
-  if (rtRw) parts.push(rtRw);
-  if (person.desa?.trim()) parts.push(`Desa ${titleCase(person.desa)}`);
+  // Ada jalan: Jalan, RT/RW, Desa. Tanpa jalan: Desa, RT/RW.
+  if (jalan) parts.push(`Jalan ${titleCase(jalan)}`, rtRw, desa);
+  else parts.push(desa, rtRw);
   if (person.kecamatan?.trim())
     parts.push(`Kec. ${titleCase(person.kecamatan)}`);
   if (person.kabupaten?.trim())
     parts.push(`Kab. ${titleCase(person.kabupaten)}`);
-  return parts.join(", ") || "-";
+  return parts.filter(Boolean).join(", ") || "-";
 }
 
 function formatDate(value) {
@@ -411,6 +412,146 @@ function getCollateralItems(form) {
   );
 }
 
+const PAPER_PX = 794; // lebar A4 (210 mm) pada 96 dpi
+const PAGE_PX = 1122.5; // tinggi A4 (297 mm) pada 96 dpi
+const PAD_PX = 96; // margin kertas 1 inci, sama seperti template Word
+
+/* Membagi isi surat menjadi halaman seperti Word: margin 1 inci di setiap
+ * sisi, isi tidak boleh menembus margin bawah. Paragraf, tabel identitas,
+ * baris tabel agunan, dan blok tanda tangan tidak dipotong di tengah; blok
+ * yang tidak muat pindah utuh ke halaman berikutnya. Halaman tanpa isi tidak
+ * dibuat. Dipakai oleh pratinjau dan PDF
+ * agar hasilnya sama. */
+function hitungPotongan(paper, skala = 1) {
+  const atas = paper.getBoundingClientRect().top;
+  const blok = [
+    ...paper.querySelectorAll(
+      ".bast-blok, .bast-collateral tbody tr",
+    ),
+  ].map((el) => {
+    const r = el.getBoundingClientRect();
+    // Baris pertama tabel agunan selalu ikut judul kolomnya.
+    const kepala =
+      el.tagName === "TR" && el.parentElement.firstElementChild === el
+        ? el.closest("table")?.querySelector("thead")
+        : null;
+    const top = kepala ? kepala.getBoundingClientRect().top : r.top;
+    return { top: (top - atas) / skala, bottom: (r.bottom - atas) / skala };
+  });
+
+  const dasar = blok.reduce((m, b) => Math.max(m, b.bottom), 0);
+  const halaman = [];
+  let y0 = 0;
+
+  while (y0 < dasar - 1 && halaman.length < 30) {
+    const pertama = halaman.length === 0;
+    const kapasitas = pertama ? PAGE_PX - PAD_PX : PAGE_PX - 2 * PAD_PX;
+    let y1 = y0 + kapasitas;
+
+    if (y1 >= dasar) {
+      y1 = dasar;
+    } else {
+      const menabrak = blok.filter(
+        (b) => b.top < y1 && b.bottom > y1 && b.top > y0 + 40,
+      );
+      if (menabrak.length) y1 = Math.min(...menabrak.map((b) => b.top));
+    }
+
+    halaman.push({ y0, y1, tujuan: pertama ? 0 : PAD_PX });
+    y0 = y1;
+  }
+
+  return halaman.length ? halaman : [{ y0: 0, y1: PAGE_PX, tujuan: 0 }];
+}
+
+/* "Jumat Tanggal 06 November tahun 2026" */
+function formatHariTanggal(value) {
+  if (!value) return "-";
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  const hari = new Intl.DateTimeFormat("id-ID", { weekday: "long" }).format(
+    date,
+  );
+  const bulan = new Intl.DateTimeFormat("id-ID", { month: "long" }).format(
+    date,
+  );
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  return `${cap(hari)} Tanggal ${String(day).padStart(2, "0")} ${cap(bulan)} tahun ${year}`;
+}
+
+/* Membuat PDF A4 dari kertas BAST (alur tunggal), dipotong per halaman. */
+async function buatPdfBast(kertas, namaFile) {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+    import("html2canvas-pro"),
+    import("jspdf"),
+  ]);
+
+  const logo = kertas.querySelector("img");
+  if (logo && !logo.complete)
+    await new Promise((resolve) => {
+      logo.onload = resolve;
+      logo.onerror = resolve;
+    });
+
+  const potongan = hitungPotongan(kertas);
+  const canvas = await html2canvas(kertas, {
+    scale: 3,
+    useCORS: true,
+    allowTaint: false,
+    backgroundColor: "#ffffff",
+    logging: false,
+    scrollX: 0,
+    scrollY: 0,
+    windowWidth: PAPER_PX,
+    windowHeight: 1123,
+  });
+
+  const f = canvas.width / kertas.getBoundingClientRect().width;
+  const lebarHalaman = canvas.width;
+  const tinggiHalaman = Math.round((lebarHalaman * 297) / 210);
+  const pdf = new jsPDF({
+    unit: "mm",
+    format: "a4",
+    orientation: "portrait",
+    compress: true,
+  });
+
+  potongan.forEach((p, index) => {
+    const halaman = document.createElement("canvas");
+    halaman.width = lebarHalaman;
+    halaman.height = tinggiHalaman;
+    const ctx = halaman.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, lebarHalaman, tinggiHalaman);
+    const sy = Math.round(p.y0 * f);
+    const sh = Math.max(1, Math.round((p.y1 - p.y0) * f));
+    ctx.drawImage(
+      canvas,
+      0,
+      sy,
+      lebarHalaman,
+      sh,
+      0,
+      Math.round(p.tujuan * f),
+      lebarHalaman,
+      sh,
+    );
+    if (index > 0) pdf.addPage("a4", "portrait");
+    pdf.addImage(
+      halaman.toDataURL("image/jpeg", 0.95),
+      "JPEG",
+      0,
+      0,
+      210,
+      297,
+      undefined,
+      "FAST",
+    );
+  });
+
+  pdf.save(namaFile);
+}
+
 function BASTDocument({ form, nomorBast }) {
   const debtor = form.debtor || {};
   const parties = form.pihakKedua || [];
@@ -418,192 +559,183 @@ function BASTDocument({ form, nomorBast }) {
   const collateralItems = getCollateralItems(form);
   const tableItems = collateralItems.length ? collateralItems : ["-"];
 
+  const penerima = [
+    titleCase(debtor.nama_debitur) || "",
+    ...parties.map((p) => titleCase(p.nama) || ""),
+  ];
+  // Sampai 4 tanda tangan sejajar satu baris; 5-6 orang dibagi 3 kolom.
+  const kolom = penerima.length <= 4 ? Math.max(1, penerima.length) : 3;
+
   return (
-    <>
-      {/* HALAMAN PERTAMA */}
-      <article className="bast-document bast-document-page-one">
-        <header className="bast-header">
-          <img src="/images/mandiri-logo.png" alt="Logo Bank Mandiri" />
-          <div className="bast-heading">
-            <h1 className="text-[15px] font-bold tracking-wide">
-              BERITA ACARA
-            </h1>
-            <h2 className="text-[15px] font-bold tracking-wide">
-              SERAH TERIMA AGUNAN KREDIT LUNAS
-            </h2>
-            <p className="mt-1 text-[13px] font-semibold">{nomorBast}</p>
-          </div>
-        </header>
+    <article className="bast-document">
+      <img
+        className="bast-logo"
+        src="/images/mandiri-logo.png"
+        alt="Logo Bank Mandiri"
+      />
 
-        <p className="mt-5 text-justify">
-          Pada hari ini {formatDate(form.tanggal)}, yang bertanda tangan di
-          bawah ini :
-        </p>
+      <header className="bast-heading">
+        <h1>BERITA ACARA</h1>
+        <h1>SERAH TERIMA AGUNAN KREDIT LUNAS</h1>
+        <h1>{nomorBast}</h1>
+      </header>
 
-        <table className="bast-identity mt-4">
+      <p className="bast-blok text-justify">
+        Pada hari ini {formatHariTanggal(form.tanggal)}, yang bertanda tangan di
+        bawah ini :
+      </p>
+
+      <table className="bast-blok bast-identity">
+        <tbody>
+          <tr>
+            <td>Nama</td>
+            <td>:</td>
+            <td>{form.pihakPertamaNama || "................................"}</td>
+          </tr>
+          <tr>
+            <td>Jabatan</td>
+            <td>:</td>
+            <td>
+              {form.pihakPertamaJabatan || "................................"}
+            </td>
+          </tr>
+          <tr>
+            <td>Unit Kerja</td>
+            <td>:</td>
+            <td>{form.unitKerja || "................................"}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p className="bast-blok text-justify">
+        Bertindak dalam jabatan tersebut di atas dan untuk selanjutnya dalam
+        Berita Acara Serah Terima ini disebut PIHAK PERTAMA (yang menyerahkan).
+      </p>
+
+      <table className="bast-blok bast-identity">
+        <tbody>
+          <tr>
+            <td>Nama</td>
+            <td>:</td>
+            <td>{titleCase(debtor.nama_debitur) || "-"}</td>
+          </tr>
+          <tr>
+            <td>Alamat</td>
+            <td>:</td>
+            <td>{addressText(form.alamatDebitur)}</td>
+          </tr>
+          <tr>
+            <td>KTP</td>
+            <td>:</td>
+            <td>{form.nikDebitur || "-"}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      {parties.length > 0 && (
+        <p className="bast-blok text-justify">{relationHeading(parties)}</p>
+      )}
+
+      {parties.map((person, index) => (
+        <table key={person.id} className="bast-blok bast-identity">
           <tbody>
             <tr>
               <td>Nama</td>
               <td>:</td>
-              <td>
-                {form.pihakPertamaNama || "................................"}
-              </td>
-            </tr>
-            <tr>
-              <td>Jabatan</td>
-              <td>:</td>
-              <td>
-                {form.pihakPertamaJabatan || "................................"}
-              </td>
-            </tr>
-            <tr>
-              <td>Unit Kerja</td>
-              <td>:</td>
-              <td>{form.unitKerja || "................................"}</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <p className="mt-4 text-justify">
-          Bertindak dalam jabatan tersebut di atas dan untuk selanjutnya dalam
-          Berita Acara Serah Terima ini disebut PIHAK PERTAMA (yang
-          menyerahkan).
-        </p>
-
-        <table className="bast-identity mt-4">
-          <tbody>
-            <tr>
-              <td>Nama</td>
-              <td>:</td>
-              <td>{titleCase(debtor.nama_debitur) || "-"}</td>
+              <td>{titleCase(person.nama) || `Pihak ${index + 1}`}</td>
             </tr>
             <tr>
               <td>Alamat</td>
               <td>:</td>
-              <td>Jalan {addressText(form.alamatDebitur)}</td>
+              <td>{addressText(person)}</td>
             </tr>
             <tr>
               <td>KTP</td>
               <td>:</td>
-              <td>{form.nikDebitur || "-"}</td>
+              <td>{person.nik || "-"}</td>
             </tr>
           </tbody>
         </table>
+      ))}
 
-        {parties.length > 0 && (
-          <>
-            <p className="mt-4 text-justify">{relationHeading(parties)}</p>
-            <div className="mt-2 space-y-3">
-              {parties.map((person, index) => (
-                <div key={person.id} className="bast-party">
-                  <table className="bast-identity">
-                    <tbody>
-                      <tr>
-                        <td>Nama</td>
-                        <td>:</td>
-                        <td>
-                          {titleCase(person.nama) || `Pihak ${index + 1}`}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>Alamat</td>
-                        <td>:</td>
-                        <td>{addressText(person)}</td>
-                      </tr>
-                      <tr>
-                        <td>KTP</td>
-                        <td>:</td>
-                        <td>{person.nik || "-"}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+      <p className="bast-blok text-justify">
+        Dalam Berita Acara Serah Terima ini disebut PIHAK KEDUA (yang menerima).
+      </p>
 
-        <p className="mt-4 text-justify">
-          Dalam Berita Acara Serah Terima ini disebut PIHAK KEDUA (yang
-          menerima).
-        </p>
+      <p className="bast-blok text-justify">
+        Sehubungan dengan telah lunasnya fasilitas kredit sesuai dengan
+        Perjanjian Kredit {form.nomorPk || "................................"},
+        pada hari dan tanggal sebagaimana disebutkan di atas, telah dilakukan
+        serah terima dokumen agunan dari PIHAK PERTAMA kepada PIHAK KEDUA
+        sebagaimana PIHAK KEDUA mengakui dan menyatakan telah menerima asli
+        dokumen agunan sebagaimana terinci dalam tabel di bawah ini :
+      </p>
 
-        <p className="mt-4 text-justify">
-          Sehubungan dengan telah lunasnya fasilitas kredit sesuai dengan
-          Perjanjian Kredit {form.nomorPk || "................................"}
-          , pada hari dan tanggal sebagaimana disebutkan di atas, telah
-          dilakukan serah terima dokumen agunan dari PIHAK PERTAMA kepada PIHAK
-          KEDUA sebagaimana PIHAK KEDUA mengakui dan menyatakan telah menerima
-          asli dokumen agunan sebagaimana terinci dalam tabel di bawah ini:
-        </p>
-
-        <table className="bast-collateral mt-3">
-          <thead>
-            <tr>
-              <th style={{ width: "8%" }}>No</th>
-              <th>Dokumen</th>
-              <th style={{ width: "31%" }}>Nomor PK</th>
+      <table className="bast-collateral">
+        <thead>
+          <tr>
+            <th style={{ width: "8%" }}>No</th>
+            <th style={{ textAlign: "left" }}>Dokumen</th>
+            <th style={{ width: "34%" }}>No. Perjanjian Kredit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {tableItems.map((text, index) => (
+            <tr key={index}>
+              <td className="bast-no">{index + 1}.</td>
+              <td className="whitespace-pre-wrap">{text}</td>
+              {index === 0 && (
+                <td rowSpan={tableItems.length} className="bast-pk">
+                  {form.nomorPk || "-"}
+                </td>
+              )}
             </tr>
-          </thead>
-          <tbody>
-            {tableItems.map((text, index) => (
-              <tr key={index}>
-                <td className="text-center">{index + 1}.</td>
-                <td className="whitespace-pre-wrap text-justify">{text}</td>
-                {index === 0 && (
-                  <td rowSpan={tableItems.length}>{form.nomorPk || "-"}</td>
-                )}
-              </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <p className="bast-blok text-justify">
+        Dengan demikian, terhitung sejak hari dan tanggal sebagaimana disebutkan
+        pada awal Berita Acara Serah Terima ini, maka segala hak dan tanggung
+        jawab terhadap dokumen sebagaimana tercantum dalam tabel di atas telah
+        beralih dari PIHAK PERTAMA kepada PIHAK KEDUA dan PIHAK KEDUA menyatakan
+        bertanggung jawab sepenuhnya atas keberadaan dokumen agunan tersebut di
+        atas dan membebaskan PIHAK PERTAMA dari segala tuntutan dan gugatan dari
+        pihak manapun juga di kemudian hari terkait dengan penyerahan dokumen
+        agunan di atas.
+      </p>
+
+      <p className="bast-blok text-justify">
+        Demikian Berita Acara Serah Terima ini dibuat dan ditandatangani rangkap
+        2 (dua) yang masing-masing mempunyai kekuatan hukum yang sama.
+      </p>
+
+      {/* Tanda tangan: satu blok, tidak pernah terpotong. */}
+      <div className="bast-blok bast-ttd">
+        <div>
+          <p>PIHAK PERTAMA</p>
+          <div className="bast-ruang" />
+          <p className="bast-nama">{titleCase(form.pihakPertamaNama) || " "}</p>
+          <p>{form.pihakPertamaJabatan}</p>
+        </div>
+        <div>
+          <p>PIHAK KEDUA</p>
+          <div
+            className="bast-ttd-grid"
+            style={{ gridTemplateColumns: `repeat(${kolom}, minmax(0, 1fr))` }}
+          >
+            {penerima.map((nama, i) => (
+              <div key={i}>
+                <div
+                  className={i < kolom ? "bast-ruang" : "bast-ruang bast-ruang-baris"}
+                />
+                <p>{nama || " "}</p>
+              </div>
             ))}
-          </tbody>
-        </table>
-
-        <p className="mt-5 text-justify">
-          Dengan demikian, terhitung sejak hari dan tanggal sebagaimana
-          disebutkan pada awal Berita Acara Serah Terima ini, maka segala hak
-          dan tanggung jawab terhadap dokumen sebagaimana tercantum dalam tabel
-          di atas telah beralih dari PIHAK PERTAMA kepada PIHAK KEDUA dan PIHAK
-          KEDUA menyatakan bertanggung jawab sepenuhnya atas keberadaan dokumen
-          agunan tersebut di atas dan membebaskan PIHAK PERTAMA dari segala
-          tuntutan dan gugatan dari pihak manapun juga di kemudian hari terkait
-          dengan penyerahan dokumen agunan di atas.
-        </p>
-      </article>
-
-      {/* HALAMAN KEDUA: ARTIKEL TERPISAH, BUKAN BAGIAN HALAMAN PERTAMA */}
-      <article className="bast-document bast-document-page-two">
-        <p className="text-justify">
-          Demikian Berita Acara Serah Terima ini dibuat dan ditandatangani
-          rangkap 2 (dua) yang masing-masing mempunyai kekuatan hukum yang sama.
-        </p>
-
-        <div className="mt-12 grid grid-cols-2 gap-8 text-center">
-          <div className="bast-signature">
-            <p className="font-semibold">PIHAK PERTAMA</p>
-            <div className="h-28" />
-            <p className="font-bold underline">
-              {titleCase(form.pihakPertamaNama) || " "}
-            </p>
-            <p>{form.pihakPertamaJabatan}</p>
-          </div>
-
-          <div className="bast-signature">
-            <p className="font-semibold">PIHAK KEDUA</p>
-            <div className="h-28" />
-            <div className="flex flex-wrap items-start justify-center gap-x-5 gap-y-3">
-              <p className="font-bold underline">
-                {titleCase(debtor.nama_debitur) || ""}
-              </p>
-              {parties.map((person) => (
-                <p key={person.id} className="font-bold underline">
-                  {titleCase(person.nama)}
-                </p>
-              ))}
-            </div>
           </div>
         </div>
-      </article>
-    </>
+      </div>
+    </article>
   );
 }
 
@@ -683,13 +815,16 @@ function Toast({ toast, onClose }) {
 
 const BASTDocumentMemo = memo(BASTDocument);
 
-/** Preview dokumen BAST (2 halaman A4) yang menyesuaikan lebar layar. */
+/** Preview dokumen BAST: tiap halaman A4 ditampilkan sebagai lembar sendiri
+ * lengkap dengan margin atas, bawah, kiri, dan kanan seperti di Word. */
 function BastPreview({ form, nomorBast }) {
   const hostRef = useRef(null);
-  const innerRef = useRef(null);
+  const ukurRef = useRef(null);
   const [hostWidth, setHostWidth] = useState(0);
-  const [innerHeight, setInnerHeight] = useState(1123 * 2);
   const [fit, setFit] = useState(true);
+  const [potongan, setPotongan] = useState([
+    { y0: 0, y1: PAGE_PX, tujuan: 0 },
+  ]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -702,17 +837,25 @@ function BastPreview({ form, nomorBast }) {
     return () => observer.disconnect();
   }, []);
 
+  // Ukur salinan dokumen yang tidak terlihat, lalu bagi menjadi halaman.
   useEffect(() => {
-    const el = innerRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) =>
-      setInnerHeight(entry.contentRect.height),
-    );
-    observer.observe(el);
+    const wadah = ukurRef.current;
+    if (!wadah) return;
+    const hitung = () => {
+      const kertas = wadah.querySelector(".bast-document");
+      if (kertas) setPotongan(hitungPotongan(kertas, 1));
+    };
+    hitung();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(hitung);
+    observer.observe(wadah);
     return () => observer.disconnect();
-  }, []);
+  }, [form, nomorBast]);
 
-  const scale = fit ? Math.min(1, Math.max(0.3, (hostWidth || 794) / 794)) : 1;
+  const scale = fit
+    ? Math.min(1, Math.max(0.3, (hostWidth || PAPER_PX) / PAPER_PX))
+    : 1;
+  const tinggiTotal = potongan.length * 1123 + (potongan.length - 1) * 14;
 
   return (
     <div className="rounded-2xl border border-zinc-200 bg-white p-3 shadow-sm sm:p-4">
@@ -723,7 +866,8 @@ function BastPreview({ form, nomorBast }) {
             Preview BAST
           </h2>
           <p className="mt-0.5 truncate text-xs text-zinc-500">
-            {nomorBast || "Nomor BAST belum diisi"} • 2 halaman A4
+            {nomorBast || "Nomor BAST belum diisi"} • {potongan.length} halaman
+            A4
           </p>
         </div>
         <div className="inline-flex shrink-0 overflow-hidden rounded-lg border border-zinc-200 text-xs font-semibold">
@@ -749,26 +893,56 @@ function BastPreview({ form, nomorBast }) {
           </button>
         </div>
       </div>
-      <div ref={hostRef} className="overflow-auto rounded-xl bg-zinc-200 p-2">
+
+      <div
+        ref={hostRef}
+        className="max-h-[75dvh] overflow-auto rounded-xl bg-zinc-200 p-2"
+      >
         <div
           style={{
-            width: 794 * scale,
-            height: innerHeight * scale,
+            width: PAPER_PX * scale,
+            height: tinggiTotal * scale,
             margin: "0 auto",
           }}
         >
           <div
-            ref={innerRef}
-            className="bast-preview"
             style={{
-              width: 794,
+              width: PAPER_PX,
               transform: `scale(${scale})`,
               transformOrigin: "top left",
             }}
           >
-            <BASTDocumentMemo form={form} nomorBast={nomorBast} />
+            {potongan.map((p, i) => (
+              <div key={i} className="bast-halaman">
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: p.tujuan,
+                    width: PAPER_PX,
+                    height: p.y1 - p.y0,
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      top: -p.y0,
+                      width: PAPER_PX,
+                    }}
+                  >
+                    <BASTDocumentMemo form={form} nomorBast={nomorBast} />
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
+      </div>
+
+      <div className="bast-ukur" ref={ukurRef} aria-hidden="true">
+        <BASTDocumentMemo form={form} nomorBast={nomorBast} />
       </div>
     </div>
   );
@@ -1332,24 +1506,12 @@ export default function BastAgunanLunasPage() {
     if (!validate()) return;
     setDownloading(true);
     try {
-      if (!printRef.current) throw new Error("Dokumen BAST belum siap.");
-      const module = await import("jspdf-html2canvas");
-      const html2PDF = module.default || module;
-      await html2PDF(printRef.current, {
-        jsPDF: { format: "a4", orientation: "portrait", unit: "mm", margin: 0 },
-        imageType: "image/jpeg",
-        imageQuality: 0.98,
-        output: `BAST-Agunan-Lunas-${nomorBast.replace(/[^\w.-]/g, "-")}.pdf`,
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          backgroundColor: "#ffffff",
-          logging: false,
-          scrollX: 0,
-          scrollY: 0,
-          windowWidth: 794,
-        },
-      });
+      const kertas = printRef.current?.querySelector(".bast-document");
+      if (!kertas) throw new Error("Dokumen BAST belum siap.");
+      await buatPdfBast(
+        kertas,
+        `BAST-Agunan-Lunas-${nomorBast.replace(/[^\w.-]/g, "-")}.pdf`,
+      );
       showToast("PDF BAST berhasil dibuat.");
     } catch (error) {
       console.error("PDF BAST:", error);
@@ -2100,60 +2262,76 @@ export default function BastAgunanLunasPage() {
           width: 794px;
           min-height: 1123px;
           margin: 0 auto;
-          padding: 66px 74px 60px;
+          padding: 96px;
           background: #fff;
-          color: #111;
+          color: #000;
           font-family: "Times New Roman", Times, serif;
-          font-size: 13px;
-          line-height: 1.55;
+          font-size: 16px;
+          line-height: 1.22;
         }
 
-        .bast-preview .bast-document {
-          margin: 0 0 14px;
-          box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
-        }
-        .bast-preview .bast-document:last-child {
-          margin-bottom: 0;
-        }
-
-        .bast-header {
+        /* Lembar kertas pada preview: satu lembar = satu halaman A4. */
+        .bast-halaman {
           position: relative;
-          min-height: 100px;
-          text-align: center;
+          width: 794px;
+          height: 1123px;
+          overflow: hidden;
+          background: #fff;
+          box-shadow: 0 1px 6px rgba(0, 0, 0, 0.22);
+        }
+        .bast-halaman + .bast-halaman {
+          margin-top: 14px;
+        }
+        .bast-ukur {
+          position: fixed;
+          left: -20000px;
+          top: 0;
+          width: 794px;
+          visibility: hidden;
+          pointer-events: none;
+        }
+
+        .bast-logo {
+          position: absolute;
+          z-index: 2;
+          top: 22px;
+          right: 44px;
+          display: block;
+          width: 186px;
+          height: auto;
+          max-width: none;
         }
 
         .bast-heading {
-          padding-top: 8px;
+          padding-top: 24px;
+          text-align: center;
+        }
+        .bast-heading h1 {
+          margin: 0;
+          font-size: 16px;
+          font-weight: bold;
+          line-height: 1.25;
         }
 
-        /* Logo menempel pada area kertas, bukan dibatasi margin isi. */
-        .bast-header img {
-          position: absolute;
-          z-index: 2;
-          top: -64px;
-          right: -74px;
-          display: block;
-          width: 125px;
-          height: auto;
-          max-width: none;
-          object-fit: contain;
+        .bast-document .bast-blok {
+          margin-top: 16px;
+        }
+        .bast-heading + .bast-blok {
+          margin-top: 20px;
         }
 
         .bast-identity {
           width: 100%;
           border-collapse: collapse;
           table-layout: fixed;
-          font-size: 13px;
         }
-
         .bast-identity td {
-          padding: 1px 3px;
+          padding: 0 3px 0 0;
           vertical-align: top;
           overflow-wrap: anywhere;
         }
-
         .bast-identity td:first-child {
-          width: 105px;
+          width: 96px;
         }
         .bast-identity td:nth-child(2) {
           width: 14px;
@@ -2161,41 +2339,58 @@ export default function BastAgunanLunasPage() {
 
         .bast-collateral {
           width: 100%;
+          margin-top: 10px;
           border-collapse: collapse;
           table-layout: fixed;
-          font-size: 12px;
         }
-
         .bast-collateral th,
         .bast-collateral td {
-          border: 1px solid #222;
-          padding: 7px;
+          border: 1px solid #000;
+          padding: 2px 6px;
           vertical-align: top;
           overflow-wrap: anywhere;
         }
-
         .bast-collateral th {
-          text-align: center;
+          font-size: 14.67px;
           font-weight: bold;
+          text-align: center;
+        }
+        .bast-collateral td {
+          font-size: 12px;
+          line-height: 1.3;
+        }
+        .bast-collateral td.bast-no {
+          text-align: center;
+        }
+        .bast-collateral td.bast-pk {
+          text-align: center;
+          vertical-align: middle;
         }
 
-        .bast-party,
-        .bast-signature {
-          break-inside: avoid;
-          page-break-inside: avoid;
+        .bast-ttd {
+          display: grid;
+          grid-template-columns: 250px 1fr;
         }
-
-        /* Tiap article adalah satu halaman A4 tersendiri. */
-        .bast-document-page-one {
-          break-after: page;
-          page-break-after: always;
+        .bast-ttd p {
+          margin: 0;
         }
-
-        .bast-document-page-two {
-          break-before: page;
-          page-break-before: always;
-          min-height: 1123px;
-          padding-top: 66px;
+        .bast-ruang {
+          height: 53px;
+        }
+        /* Baris tanda tangan kedua dst. diberi ruang sekitar 2,6 cm. */
+        .bast-ruang-baris {
+          height: 100px;
+        }
+        .bast-nama {
+          text-decoration: underline;
+        }
+        .bast-ttd-grid {
+          display: grid;
+          column-gap: 12px;
+          padding-right: 8px;
+        }
+        .bast-ttd-grid p {
+          overflow-wrap: anywhere;
         }
 
         .bast-print-area {
@@ -2210,7 +2405,7 @@ export default function BastAgunanLunasPage() {
         @media print {
           @page {
             size: A4 portrait;
-            margin: 0;
+            margin: 25.4mm;
           }
 
           html,
@@ -2233,45 +2428,27 @@ export default function BastAgunanLunasPage() {
             position: absolute !important;
             left: 0 !important;
             top: 0 !important;
-            width: 210mm !important;
+            width: 100% !important;
             z-index: 999999 !important;
           }
 
           .bast-document {
-            position: relative !important;
-            width: 210mm !important;
-            min-height: 297mm !important;
-            padding: 17mm 19mm 15mm !important;
+            width: 100% !important;
+            min-height: 0 !important;
             margin: 0 !important;
-            font-size: 10pt !important;
+            padding: 0 !important;
+            font-size: 12pt !important;
             box-shadow: none !important;
           }
 
-          .bast-header {
-            min-height: 26mm !important;
+          .bast-logo {
+            top: -20mm !important;
+            right: -22mm !important;
+            width: 49mm !important;
           }
 
-          .bast-header img {
-            top: -17mm !important;
-            right: -19mm !important;
-            width: 33mm !important;
-            max-width: none !important;
-          }
-
-          .bast-document-page-one {
-            break-after: page !important;
-            page-break-after: always !important;
-          }
-
-          .bast-document-page-two {
-            break-before: page !important;
-            page-break-before: always !important;
-            min-height: 297mm !important;
-            padding-top: 20mm !important;
-          }
-
-          .bast-party,
-          .bast-signature {
+          .bast-blok,
+          .bast-collateral tr {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }

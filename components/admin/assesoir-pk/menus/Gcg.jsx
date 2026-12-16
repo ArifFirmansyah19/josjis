@@ -1,705 +1,1205 @@
-import React, { useState } from "react";
-import {
-  ShieldCheck,
-  Edit3,
-  Printer,
-  X,
-  Check,
-  Calculator,
-} from "lucide-react";
+"use client";
 
-export default function SuratGCGBankMandiri() {
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
-    namaKcp: "",
-    tanggalPencairan: "",
-    batasTanggalPencairan: "",
-    noRekening: "",
-    noHpMbm: "082386499902",
-    limitKredit: "",
-    biayaAdmin: "",
-    biayaProvisi: "",
-    biayaAsuransi: "",
-    pemblokiran: "",
-    namaCsr: "",
-    tanggalSerahBuku: "",
-    noWaPengaduan: "081376509049",
-    namaMbm: "",
-    namaDebitur: "",
-    namaPasangan: "",
-    noHpDebitur: "",
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  FileDown,
+  Building2,
+  Database,
+  PencilLine,
+  FolderOpen,
+  ChevronRight,
+} from "lucide-react";
+import { jsPDF } from "jspdf";
+
+import { useUnit } from "@/components/UnitContext";
+import { supabase } from "@/lib/supabase";
+import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
+
+import PkPickerModal, { PK_KOLOM_PICKER } from "./PkPickerModal";
+
+// @@LOGIKA-MULAI
+/* ------------------------------------------------------------
+ * GCG (Good Corporate Governance) — mengikuti template "GCG PK 2 rangkap".
+ * A4, margin atas/bawah 14,2 pt, kiri 50,4 pt, kanan 43,2 pt, huruf 10 pt.
+ *
+ * Tata letak dihitung SEKALI (layoutGcg) lalu dipakai oleh PDF dan oleh
+ * pratinjau layar, sehingga keduanya selalu sama (termasuk pemenggalan baris).
+ * ------------------------------------------------------------ */
+const TITIK = ".".repeat(24);
+
+const todayLocal = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+};
+
+function titleCase(value) {
+  return String(value || "")
+    .toLocaleLowerCase("id-ID")
+    .replace(
+      /(^|[\s'-])([a-zà-ÿ])/g,
+      (match, prefix, letter) => prefix + letter.toLocaleUpperCase("id-ID"),
+    );
+}
+
+function formatTanggal(value) {
+  if (!value) return "";
+
+  return new Date(`${value}T00:00:00`).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function tambahHari(value, hari) {
+  if (!value) return "";
+
+  const d = new Date(`${value}T00:00:00`);
+
+  if (Number.isNaN(d.getTime())) return "";
+
+  d.setDate(d.getDate() + hari);
+
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+// "5.600.230,75" / "5600230.75" -> 5600230.75
+function parseAngka(value) {
+  const text = String(value ?? "").trim();
+
+  if (!text) return 0;
+
+  const bersih = text.includes(",")
+    ? text.replace(/\./g, "").replace(",", ".")
+    : text;
+
+  return Number(bersih.replace(/[^0-9.]/g, "")) || 0;
+}
+
+function formatRupiah(value) {
+  const angka = Number(value) || 0;
+
+  return `Rp ${angka.toLocaleString("id-ID", { maximumFractionDigits: 2 })}`;
+}
+
+const FORM_KOSONG = {
+  unitCode: "JKK1",
+  penyeliaNama: "",
+  penyeliaJabatan: "",
+  penyeliaHp: "",
+
+  namaDebitur: "",
+  namaPasangan: "",
+  hpDebitur: "",
+  jenisKredit: "KUR",
+  tanggalPk: todayLocal(),
+  batasPencairan: tambahHari(todayLocal(), 1),
+  tanggalSerah: todayLocal(),
+  rekeningTabungan: "",
+  namaCsr: "",
+
+  limit: "",
+  biayaAdmin: "",
+  biayaProvisi: "",
+  asuransi: "",
+  angsuran: "",
+  blokirKali: "0",
+};
+
+function formDariPk(pk) {
+  const tanggal = pk.tanggal_pk || todayLocal();
+  const angka = (v) =>
+    v === null || v === undefined || v === ""
+      ? ""
+      : String(Number(v)).replace(".", ",");
+
+  return {
+    ...FORM_KOSONG,
+    tanggalPk: tanggal,
+    batasPencairan: tambahHari(tanggal, 1),
+    tanggalSerah: tanggal,
+    namaDebitur: titleCase(pk.nama_debitur),
+    namaPasangan: titleCase(pk.nama_pasangan),
+    hpDebitur: String(pk.nomor_handphone || "").trim(),
+    jenisKredit: String(pk.jenis_pengajuan_kredit || "KUR").toUpperCase(),
+    rekeningTabungan: String(pk.rekening_tabungan || "").trim(),
+    limit: angka(Math.round(Number(pk.limit_kredit) || 0)).replace(/^0$/, ""),
+    biayaAdmin: angka(pk.biaya_admin).replace(/^0$/, ""),
+    biayaProvisi: angka(pk.biaya_provisi_rupiah).replace(/^0$/, ""),
+    angsuran: angka(pk.angsuran_kredit).replace(/^0$/, ""),
+    blokirKali: String(pk.blokir_angsuran_kali || 0),
+  };
+}
+
+function siapkanData(form) {
+  const kali = Number(form.blokirKali) || 0;
+  const angsuran = parseAngka(form.angsuran);
+  const limit = parseAngka(form.limit);
+  const nominalBlokir = kali * angsuran;
+
+  const rp = (v) => (parseAngka(v) > 0 ? formatRupiah(parseAngka(v)) : "-");
+
+  return {
+    unitCode: form.unitCode,
+    penyeliaNama: titleCase(form.penyeliaNama).trim(),
+    penyeliaJabatan: String(form.penyeliaJabatan || "").trim(),
+    penyeliaHp: String(form.penyeliaHp || "").trim(),
+
+    namaDebitur: titleCase(form.namaDebitur).trim(),
+    namaPasangan: titleCase(form.namaPasangan).trim(),
+    hpDebitur: String(form.hpDebitur || "").trim(),
+    jenisKredit: String(form.jenisKredit || "").toUpperCase(),
+    tanggalPk: formatTanggal(form.tanggalPk),
+    batasPencairan: formatTanggal(form.batasPencairan),
+    tanggalSerah: formatTanggal(form.tanggalSerah),
+    rekeningTabungan: String(form.rekeningTabungan || "").trim(),
+    namaCsr: titleCase(form.namaCsr).trim(),
+
+    limit: limit > 0 ? formatRupiah(limit) : "-",
+    biayaAdmin: rp(form.biayaAdmin),
+    biayaProvisi: rp(form.biayaProvisi),
+    asuransi: rp(form.asuransi),
+    pemblokiran:
+      kali > 0 && angsuran > 0
+        ? `${formatRupiah(nominalBlokir)} (${kali}x angsuran)`
+        : "-",
+    // Total pencairan mengikuti limit kredit.
+    total: limit > 0 ? formatRupiah(limit) : "-",
+  };
+}
+
+const KERTAS = { W: 595.3, H: 841.9 };
+const MARGIN = { kiri: 50.4, kanan: 552.1, atas: 14.2, bawah: 827.7 };
+const X_LABEL = 86.5;
+const X_TITIK_DUA = 190;
+const X_NILAI = 198;
+const X_KOLOM_KANAN = 302;
+const BARIS_BASE = 10.6; // jarak baris-atas ke garis dasar huruf
+
+// Satu tata letak untuk PDF dan pratinjau.
+// f = faktor pemadatan jarak (1 = sesuai template).
+function layoutGcg(d, doc, f = 1) {
+  const STEP = 13.06 * f;
+  const STEP_C = 12.1 * f;
+  const AFTER = 8 * f;
+  const pages = [[]];
+  let y = MARGIN.atas;
+
+  const items = () => pages[pages.length - 1];
+  const gaya = (b) => {
+    doc.setFont("helvetica", b ? "bold" : "normal");
+    doc.setFontSize(10);
+  };
+  const lebarKata = (t, b) => {
+    gaya(b);
+    return doc.getTextWidth(t);
+  };
+  const lebarSpasi = () => {
+    gaya(false);
+    return doc.getTextWidth(" ");
+  };
+  const perlu = (tinggi) => {
+    if (y + tinggi > MARGIN.bawah) {
+      pages.push([]);
+      y = MARGIN.atas;
+    }
+  };
+
+  const token = (segs) => {
+    const out = [];
+
+    segs.forEach((s) =>
+      String(s.t)
+        .split(/\s+/)
+        .filter(Boolean)
+        .forEach((w) => out.push({ t: w, b: Boolean(s.b) })),
+    );
+
+    return out;
+  };
+
+  const bungkus = (toks, lebar) => {
+    const sp = lebarSpasi();
+    const lines = [];
+    let cur = [];
+    let w = 0;
+
+    toks.forEach((tk) => {
+      const tw = lebarKata(tk.t, tk.b);
+
+      if (cur.length && w + sp + tw > lebar + 0.5) {
+        lines.push({ toks: cur, w });
+        cur = [tk];
+        w = tw;
+      } else {
+        w += (cur.length ? sp : 0) + tw;
+        cur.push(tk);
+      }
+    });
+
+    if (cur.length) lines.push({ toks: cur, w });
+
+    return lines;
+  };
+
+  const teks = (t, x, opsi = {}) => {
+    items().push({ kind: "text", t, x, y, b: Boolean(opsi.b) });
+  };
+
+  // Paragraf (rata kiri-kanan secara bawaan).
+  const para = (segs, o = {}) => {
+    const {
+      x = MARGIN.kiri,
+      step = STEP,
+      after = AFTER,
+      justify = true,
+      nomor = null,
+      nomorX = 0,
+    } = o;
+
+    const lines = bungkus(token(segs), MARGIN.kanan - x);
+
+    perlu(step * Math.min(lines.length, 2));
+
+    lines.forEach((ln, i) => {
+      perlu(step);
+
+      if (i === 0 && nomor) teks(nomor, nomorX);
+
+      items().push({
+        kind: "line",
+        toks: ln.toks,
+        x,
+        y,
+        width: MARGIN.kanan - x,
+        justify: justify && i < lines.length - 1,
+      });
+
+      y += step;
+    });
+
+    y += after;
+  };
+
+  const baris = (label, nilai) => {
+    const lines = bungkus(token([{ t: nilai }]), MARGIN.kanan - X_NILAI);
+
+    perlu(STEP);
+    teks(label, X_LABEL);
+    teks(":", X_TITIK_DUA);
+
+    lines.forEach((ln) => {
+      perlu(STEP);
+      items().push({
+        kind: "line",
+        toks: ln.toks,
+        x: X_NILAI,
+        y,
+        width: MARGIN.kanan - X_NILAI,
+        justify: false,
+      });
+      y += STEP;
+    });
+  };
+
+  const titik = (lebar) => {
+    gaya(false);
+
+    return ".".repeat(Math.floor(lebar / doc.getTextWidth(".")));
+  };
+
+  const kosong = (t) => t || TITIK;
+
+  // ---------- ISI SURAT ----------
+  para([{ t: "Kepada yth,", b: true }]);
+  para([{ t: "Nasabah Kredit" }]);
+  para([{ t: "PT. BANK MANDIRI (PERSERO) Tbk" }], { step: STEP_C, after: 0 });
+  para([{ t: "KCP KUAMANG KUNING" }]);
+  para([{ t: "Perihal: Good Corporate Governance Bank Mandiri", b: true }]);
+
+  para([
+    {
+      t: "Kami mengucapkan terimakasih atas kesediaan bapak/ibu menjadi nasabah kredit Bank Mandiri, Kami mengharapkan hubungan kemitraan yang telah terjalin dapat berlangsung dalam jangka panjang dan memberikan manfaat bagi kedua belah pihak. Dalam kesempatan ini kami sampaikan kembali bahwa dalam proses pemberian kredit Mikro di Bank Mandiri, tidak ada pungutan atau biaya apapun, baik sebelum maupun setelah pencairan kredit. Diluar biaya yang telah kami informasikan dalam Perjanjian Kredit (PK). Setiap biaya yang kami bebankan atau tagihkan kepada bapak/ibu adalah sah/resmi apabila ada pemberitahuan tertulis atau bukti tanda terima lainnya.",
+    },
+  ]);
+
+  para([
+    {
+      t: "Sejalan dengan hal tersebut kami informasikan ketentuan Bank Mandiri sebagai berikut :",
+    },
+  ]);
+
+  const butir = (nomor, segs, after = 0) =>
+    para(segs, { x: X_LABEL, nomor, nomorX: 68.4, after });
+
+  butir("1.", [
+    {
+      t: `Pencairan akan dilaksanakan pada ${kosong(d.tanggalPk)} atau selambat2nya tgl ${kosong(d.batasPencairan)} pada rek sdr. No ${kosong(d.rekeningTabungan)} Jika pada tgl tsb belum ada pencairan agar dapat menghubungi pihak Bank di No. ${kosong(d.penyeliaHp)} an. ${kosong(d.penyeliaNama)}`,
+    },
+  ]);
+
+  butir("2.", [{ t: "Berikut disampaikan biaya-biaya dan pencairan sbb:" }]);
+  baris("Limit", d.limit);
+  baris("Biaya administrasi", d.biayaAdmin);
+  baris("Biaya provisi", d.biayaProvisi);
+  baris("Asuransi", d.asuransi);
+  baris("Pemblokiran", d.pemblokiran);
+  baris("Total pencairan", d.total);
+
+  butir("3.", [
+    {
+      t: "Proses pembayaran Angsuran agar tidak dititipkan pada sales/pihak bank lainnya, baik tunai maupun via transfer namun dapat dilakukan pembayaran melalui counter teller dan agen ditunjuk bank.",
+    },
+  ]);
+
+  butir("4.", [
+    {
+      t: `Buku tabungan dan Kartu ATM serta PIN telah diserahkan oleh CSR an ${kosong(d.namaCsr)} pada tanggal ${kosong(d.tanggalSerah)}, Bank tidak bertanggung jawab apa bila atas pencairan digunakan oleh Pihak Ketiga lainnya yang bukan debitur sebenarnya.`,
+    },
+  ]);
+
+  butir("5.", [
+    {
+      t: "Memastikan agar penggunaan Livin telah sesuai dibuat oleh debitur langsung pada No HP terdaftar pada Bank tanpa perantara oleh pihak bank dengan tidak menyerahkan OTP kepada Pihak manapun juga.",
+    },
+  ]);
+
+  butir("6.", [
+    {
+      t: `Penggunaan kredit ${d.jenisKredit || "KUR/KUM"} sesuai tujuan kredit yg terdata pada Perjanjian Kredit (Investasi/Modal Kerja) bukan untuk tujuan konsumtif lainnya.`,
+    },
+  ]);
+
+  butir("7.", [
+    { t: "Bapak/Ibu " },
+    { t: "DILARANG", b: true },
+    {
+      t: " memberikan apapun kepada pegawai atau keluarga pegawai Bank Mandiri",
+    },
+  ]);
+
+  butir(
+    "8.",
+    [
+      { t: "Bapak/Ibu " },
+      { t: "DILARANG", b: true },
+      {
+        t: " melakukan pinjam meminjam uang atau asset apapun atau memiliki keterkaitan bisnis apapun dengan pegawai atau keluarga pegawai Bank Mandiri serta ",
+      },
+      { t: "DILARANG", b: true },
+      {
+        t: " melakukan transaksi antar rekening dengan pegawai atau keluarga pegawai Bank Mandiri.",
+      },
+    ],
+    AFTER,
+  );
+
+  para([
+    {
+      t: "Apa bila ada pihak atau orang yang mengatasnamakan pegawai Bank Mandiri, meminta imbalan atau memungut biaya dalam proses permohonan kredit, baik sebelum maupun setelah pencairan kredit, kami harapkan Bapak/Ibu dapat menyampaikan kepada kami baik secara tertulis, melalui WA/SMS maupun lisan ditujukan kepada :",
+    },
+  ]);
+
+  // Alamat pengaduan (dua kolom)
+  perlu(STEP_C * 5 + AFTER);
+  const kiri = [
+    "Micro Banking Region II Sumatera 2",
+    "PT Bank Mandiri (Persero) Tbk.",
+    "Jl. Kapten A. Rivai No. 1008",
+    "Palembang 30135",
+    "No tlp : (0741) 6053100",
+  ];
+  const kanan = ["atau WA/SMS ditujukan ke", "081376509049", titik(150)];
+
+  kiri.forEach((t, i) => {
+    items().push({ kind: "text", t, x: MARGIN.kiri, y: y + i * STEP_C, b: true });
+  });
+  kanan.forEach((t, i) => {
+    items().push({
+      kind: "text",
+      t,
+      x: X_KOLOM_KANAN,
+      y: y + i * STEP_C,
+      b: true,
+    });
+  });
+  y += STEP_C * 5 + STEP_C;
+
+  para([
+    {
+      t: "Demikian kami sampaikan, atas perhatian dan kerjasama Bapak/Ibu kami ucapkan terimakasih.",
+    },
+  ]);
+
+  // Blok tanda tangan (dijaga utuh dalam satu halaman)
+  const lebarDebitur = d.namaPasangan ? 122 : 240;
+  const namaDeb = bungkus(token([{ t: d.namaDebitur || "Debitur" }]), lebarDebitur);
+  const namaPas = d.namaPasangan
+    ? bungkus(token([{ t: d.namaPasangan }]), 122)
+    : [];
+  const namaPej = bungkus(token([{ t: d.penyeliaNama || "Penyelia" }]), 230);
+  const barisNama = Math.max(namaDeb.length, namaPas.length, namaPej.length);
+
+  perlu(STEP_C * 2 + 49.8 * f + STEP_C * (barisNama + 1) + 4);
+
+  const tulisBaris = (t, x, yy, b = false) =>
+    items().push({ kind: "text", t, x, y: yy, b });
+
+  tulisBaris("PT. Bank Mandiri (Persero) Tbk", MARGIN.kiri, y);
+  tulisBaris("Telah diterima Perjanjian Kredit (PK)", X_KOLOM_KANAN, y);
+  tulisBaris("KCP Kuamang Kuning", MARGIN.kiri, y + STEP_C);
+  tulisBaris("berikut asesoris Perjanjian Kreditnya", X_KOLOM_KANAN, y + STEP_C);
+
+  const yTitik = y + STEP_C + 49.8 * f;
+
+  tulisBaris(titik(190), MARGIN.kiri, yTitik);
+  tulisBaris(titik(200), X_KOLOM_KANAN, yTitik);
+
+  const yNama = yTitik + STEP_C;
+
+  namaPej.forEach((ln, i) =>
+    tulisBaris(ln.toks.map((tk) => tk.t).join(" "), MARGIN.kiri, yNama + i * STEP_C),
+  );
+  namaDeb.forEach((ln, i) =>
+    tulisBaris(
+      ln.toks.map((tk) => tk.t).join(" "),
+      X_KOLOM_KANAN,
+      yNama + i * STEP_C,
+    ),
+  );
+  namaPas.forEach((ln, i) =>
+    tulisBaris(ln.toks.map((tk) => tk.t).join(" "), 430, yNama + i * STEP_C),
+  );
+
+  const yJabatan = yNama + barisNama * STEP_C;
+
+  tulisBaris(
+    d.penyeliaJabatan || "MBM/Penyelia Unit",
+    MARGIN.kiri,
+    yJabatan,
+  );
+  tulisBaris(
+    `No. Handphone : ${d.hpDebitur || TITIK}`,
+    X_KOLOM_KANAN,
+    yJabatan,
+  );
+
+  y = yJabatan + STEP_C;
+
+  return { pages, bawah: y };
+}
+
+// Cari pemadatan terkecil yang membuat surat muat satu halaman (seperti template).
+let gcgPengukur = null;
+
+function susunGcg(d) {
+  if (!gcgPengukur) {
+    gcgPengukur = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  }
+
+  for (let f = 1; f >= 0.6; f -= 0.02) {
+    const hasil = layoutGcg(d, gcgPengukur, f);
+
+    if (hasil.pages.length === 1) return { ...hasil, f };
+  }
+
+  return { ...layoutGcg(d, gcgPengukur, 1), f: 1 };
+}
+
+function namaBerkas(d) {
+  const nama =
+    d.namaDebitur
+      .replace(/[\\/:*?"<>|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || "Debitur";
+
+  return `GCG (${nama}).pdf`;
+}
+
+function createPdf(form) {
+  const d = siapkanData(form);
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "pt",
+    format: "a4",
+    compress: true,
+  });
+  const { pages } = susunGcg(d);
+
+  pages.forEach((page, index) => {
+    if (index > 0) doc.addPage("a4", "portrait");
+
+    page.forEach((item) => {
+      doc.setTextColor(0, 0, 0);
+      doc.setFontSize(10);
+
+      if (item.kind === "text") {
+        doc.setFont("helvetica", item.b ? "bold" : "normal");
+        doc.text(item.t, item.x, item.y + BARIS_BASE);
+        return;
+      }
+
+      // Baris paragraf: kata per kata (rata kiri-kanan bila diminta).
+      const sp = (() => {
+        doc.setFont("helvetica", "normal");
+        return doc.getTextWidth(" ");
+      })();
+      const lebar = item.toks.map((tk) => {
+        doc.setFont("helvetica", tk.b ? "bold" : "normal");
+        return doc.getTextWidth(tk.t);
+      });
+      const jumlah = lebar.reduce((a, b) => a + b, 0);
+      const gap =
+        item.justify && item.toks.length > 1
+          ? Math.max((item.width - jumlah) / (item.toks.length - 1), 1.2)
+          : sp;
+
+      let cx = item.x;
+
+      item.toks.forEach((tk, i) => {
+        doc.setFont("helvetica", tk.b ? "bold" : "normal");
+        doc.text(tk.t, cx, item.y + BARIS_BASE);
+        cx += lebar[i] + gap;
+      });
+    });
   });
 
-  // Helper format angka ke Rupiah saat mengetik
-  const formatRupiah = (angka) => {
-    if (!angka) return "";
-    const numberString = angka.toString().replace(/[^,\d]/g, "");
-    const split = numberString.split(",");
-    const sisa = split[0].length % 3;
-    let rupiah = split[0].substr(0, sisa);
-    const ribuan = split[0].substr(sisa).match(/\d{3}/gi);
+  return { doc, filename: namaBerkas(d) };
+}
+// @@LOGIKA-SELESAI
 
-    if (ribuan) {
-      const separator = sisa ? "." : "";
-      rupiah += separator + ribuan.join(".");
-    }
-    return rupiah ? `Rp ${rupiah}` : "";
-  };
+/* ------------------------------------------------------------
+ * PRATINJAU — halaman digambar dari tata letak yang sama dengan PDF.
+ * 1em = 10 pt; lebar kertas 595,3 pt = 100cqw.
+ * ------------------------------------------------------------ */
+const ptEm = (pt) => `${(pt / 10).toFixed(3)}em`;
 
-  const parseNumber = (val) => {
-    if (!val) return 0;
-    return parseInt(val.toString().replace(/\D/g, ""), 10) || 0;
-  };
-
-  // Hitung otomatis Total Pencairan = Limit - (Admin + Provisi + Asuransi + Pemblokiran)
-  const totalPencairanValue =
-    parseNumber(formData.limitKredit) -
-    (parseNumber(formData.biayaAdmin) +
-      parseNumber(formData.biayaProvisi) +
-      parseNumber(formData.biayaAsuransi) +
-      parseNumber(formData.pemblokiran));
-
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleCurrencyChange = (e) => {
-    const { name, value } = e.target;
-    const rawNumeric = value.replace(/\D/g, "");
-    setFormData((prev) => ({ ...prev, [name]: rawNumeric }));
-  };
-
-  const handlePrint = () => {
-    window.print();
-  };
+function PreviewGcg({ data }) {
+  // "fit"  : lebar kertas mengikuti layar (tidak terpotong)
+  // "asli" : ukuran kertas A4 sebenarnya, digeser ke samping
+  const [mode, setMode] = useState("fit");
+  const { pages } = useMemo(() => susunGcg(data), [data]);
 
   return (
-    <div className="min-h-screen bg-slate-100 pb-24 md:pb-12 font-sans">
-      {/* Header Mobile-Friendly */}
-      <header className="sticky top-0 z-30 bg-[#003d79] text-white px-4 py-3.5 shadow-md flex items-center justify-between print:hidden">
-        <div className="flex items-center gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-amber-400 shrink-0" />
-          <div>
-            <h1 className="text-sm font-bold leading-tight">
-              Surat GCG (PK 2 Rangkap)
-            </h1>
-            <p className="text-[11px] text-blue-200">
-              PT. Bank Mandiri (Persero) Tbk
-            </p>
-          </div>
-        </div>
-        <div className="hidden md:flex gap-2">
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-slate-900 font-semibold text-xs px-3.5 py-2 rounded-lg transition"
-          >
-            <Edit3 className="w-4 h-4" /> Isi Data GCG
-          </button>
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-[#003d79] font-semibold text-xs px-3.5 py-2 rounded-lg transition"
-          >
-            <Printer className="w-4 h-4" /> Unduh PDF / Cetak
-          </button>
-        </div>
-      </header>
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3 px-1">
+        <h3 className="font-semibold text-zinc-900">Pratinjau surat</h3>
+        <span className="text-xs text-zinc-500">
+          {pages.length} halaman · berubah saat data diisi
+        </span>
+      </div>
 
-      {/* Info Banner Mobile */}
-      <div className="max-w-3xl mx-auto px-4 pt-4 print:hidden">
-        <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl p-3 flex items-center justify-between">
-          <span>
-            Total pencairan dihitung otomatis dari Limit dikurangi biaya.
-          </span>
-          <span className="font-bold text-[#003d79] ml-2 shrink-0">A4</span>
+      <div className="flex items-center justify-between gap-3 px-1 sm:hidden">
+        <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 text-xs font-medium">
+          {[
+            ["fit", "Sesuai layar"],
+            ["asli", "Ukuran asli"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setMode(key)}
+              aria-pressed={mode === key}
+              className={`rounded-md px-3 py-1.5 transition ${
+                mode === key
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:bg-zinc-100"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === "asli" && (
+          <span className="text-xs text-zinc-500">Geser ke samping</span>
+        )}
+      </div>
+
+      <div className="overflow-auto rounded-2xl border border-zinc-200 bg-zinc-100 p-3 sm:p-4 xl:max-h-[calc(100vh-9rem)]">
+        {pages.map((page, index) => (
+          <div key={index}>
+            {pages.length > 1 && (
+              <div className="my-3 flex items-center gap-3 text-xs font-medium text-zinc-500 first:mt-0">
+                <span className="h-px flex-1 bg-zinc-300" />
+                Halaman {index + 1} dari {pages.length}
+                <span className="h-px flex-1 bg-zinc-300" />
+              </div>
+            )}
+
+            <div
+              className={`relative mx-auto w-full overflow-hidden bg-white shadow-md ${
+                mode === "asli" ? "max-sm:min-w-[794px]" : ""
+              }`}
+              style={{
+                containerType: "inline-size",
+                aspectRatio: `${KERTAS.W} / ${KERTAS.H}`,
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  fontFamily: 'Arial, Helvetica, "Liberation Sans", sans-serif',
+                  fontSize: `${(10 / KERTAS.W) * 100}cqw`,
+                  color: "#000",
+                }}
+              >
+                {page.map((item, i) => {
+                  const posisi = {
+                    position: "absolute",
+                    left: ptEm(item.x),
+                    top: ptEm(item.y + BARIS_BASE - 8.47),
+                    lineHeight: 1,
+                    whiteSpace: "nowrap",
+                  };
+
+                  if (item.kind === "text") {
+                    return (
+                      <div
+                        key={i}
+                        style={{
+                          ...posisi,
+                          fontWeight: item.b ? 700 : 400,
+                        }}
+                      >
+                        {item.t}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={i}
+                      style={{
+                        ...posisi,
+                        width: ptEm(item.width),
+                        textAlign: item.justify ? "justify" : "left",
+                        textAlignLast: item.justify ? "justify" : "left",
+                      }}
+                    >
+                      {item.toks.map((tk, k) => (
+                        <span key={k}>
+                          {k > 0 ? " " : ""}
+                          <span style={{ fontWeight: tk.b ? 700 : 400 }}>
+                            {tk.t}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+  placeholder = "",
+  numeric = false,
+  uang = false,
+  readOnly = false,
+  hint = "",
+  className = "",
+}) {
+  const kelas =
+    "min-h-12 w-full rounded-xl border border-zinc-200 px-4 py-3 text-[15px] text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10";
+
+  // Tampilan uang: 210000000 -> 210.000.000 (nilai disimpan tanpa titik).
+  const tampil =
+    uang && value && !String(value).includes(",")
+      ? Number(String(value).replace(/\D/g, "")).toLocaleString("id-ID")
+      : (value ?? "");
+
+  return (
+    <label className={`block min-w-0 ${className}`}>
+      <span className="mb-2 block text-sm font-medium text-zinc-700">
+        {label}
+      </span>
+
+      <input
+        type={type}
+        inputMode={numeric || uang ? "decimal" : undefined}
+        value={tampil}
+        readOnly={readOnly}
+        onChange={(e) => {
+          const next = e.target.value;
+
+          if (numeric) onChange(next.replace(/[^0-9]/g, ""));
+          else if (uang) onChange(next.replace(/[^0-9,]/g, ""));
+          else onChange(next);
+        }}
+        placeholder={placeholder}
+        className={`${kelas} ${readOnly ? "cursor-default bg-zinc-50 text-zinc-600" : "bg-white"}`}
+      />
+
+      {hint && <span className="mt-1.5 block text-xs text-zinc-500">{hint}</span>}
+    </label>
+  );
+}
+
+function Section({ title, note, children }) {
+  return (
+    <section className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
+      <div className="mb-5 border-b border-zinc-100 pb-3">
+        <h3 className="font-semibold text-zinc-900">{title}</h3>
+        {note && <p className="mt-1 text-sm text-zinc-500">{note}</p>}
+      </div>
+
+      <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+const GCG_KOLOM = `${PK_KOLOM_PICKER}, rekening_tabungan, limit_kredit, angsuran_kredit, biaya_admin, biaya_provisi_rupiah, blokir_angsuran_kali, nomor_handphone, nama_pasangan`;
+
+// mksId: diisi hanya untuk akun MKS agar hanya debitur miliknya yang muncul.
+export default function Gcg({ onBack, mksId = null }) {
+  const { activeUnit } = useUnit();
+
+  const [metode, setMetode] = useState("manual");
+  const [form, setForm] = useState(() => ({
+    ...FORM_KOSONG,
+    unitCode: activeUnit?.value || "JKK1",
+    tanggalPk: todayLocal(),
+    batasPencairan: tambahHari(todayLocal(), 1),
+    tanggalSerah: todayLocal(),
+  }));
+  const [selectedPk, setSelectedPk] = useState(null);
+  const [showPicker, setShowPicker] = useState(false);
+  const [memuatPejabat, setMemuatPejabat] = useState(false);
+  const [makingPdf, setMakingPdf] = useState(false);
+
+  const activeUnitUuid = UNIT_UUID[activeUnit?.value];
+  const data = useMemo(() => siapkanData(form), [form]);
+
+  const setValue = (key, value) => {
+    setForm((old) => {
+      const next = { ...old, [key]: value };
+
+      // Tanggal PK berubah: batas pencairan (+1 hari) dan tanggal serah buku
+      // ikut berubah selama belum diubah manual.
+      if (key === "tanggalPk") {
+        if (!old.batasPencairan || old.batasPencairan === tambahHari(old.tanggalPk, 1))
+          next.batasPencairan = tambahHari(value, 1);
+        if (!old.tanggalSerah || old.tanggalSerah === old.tanggalPk)
+          next.tanggalSerah = value;
+      }
+
+      return next;
+    });
+  };
+
+  // Nama, jabatan, dan nomor HP penyelia/MBM mengikuti unit yang dipilih.
+  useEffect(() => {
+    let alive = true;
+
+    async function muat() {
+      const unitId = UNIT_UUID[form.unitCode];
+
+      if (!unitId) return;
+
+      setMemuatPejabat(true);
+
+      const { data: rows, error } = await supabase
+        .from("pegawai")
+        .select("nama, jabatan, no_hp")
+        .eq("unit_id", unitId)
+        .eq("jenis_pegawai", "PENGAWAS")
+        .eq("aktif", true)
+        .order("nama")
+        .limit(1);
+
+      if (!alive) return;
+
+      if (error) console.error("Gagal memuat penyelia unit:", error);
+
+      const p = rows?.[0];
+
+      setForm((old) => ({
+        ...old,
+        penyeliaNama: p?.nama ? titleCase(p.nama) : "",
+        penyeliaJabatan: p?.jabatan || "",
+        penyeliaHp: p?.no_hp || "",
+      }));
+      setMemuatPejabat(false);
+    }
+
+    muat();
+
+    return () => {
+      alive = false;
+    };
+  }, [form.unitCode]);
+
+  function choosePk(pk) {
+    const kodeUnit =
+      Object.entries(UNIT_UUID).find(([, uuid]) => uuid === pk.unit_id)?.[0] ||
+      "";
+
+    setSelectedPk(pk);
+    setForm((old) => ({
+      ...formDariPk(pk),
+      unitCode: kodeUnit || old.unitCode,
+      penyeliaNama: old.penyeliaNama,
+      penyeliaJabatan: old.penyeliaJabatan,
+      penyeliaHp: old.penyeliaHp,
+      namaCsr: old.namaCsr,
+    }));
+    setMetode("database");
+    setShowPicker(false);
+  }
+
+  function handleDownload(event) {
+    event.preventDefault();
+    setMakingPdf(true);
+
+    try {
+      const { doc, filename } = createPdf(form);
+      doc.save(filename);
+    } catch (err) {
+      console.error("Gagal membuat PDF:", err);
+      alert("PDF gagal dibuat. Silakan periksa data kembali.");
+    } finally {
+      setMakingPdf(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-7xl space-y-5 pb-24">
+      {/* HEADER */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2 text-sm text-zinc-500">
+            <FolderOpen size={16} />
+            <span>Administrasi</span>
+            <ChevronRight size={14} />
+
+            <button type="button" onClick={() => onBack?.()}>
+              Assesoir PK
+            </button>
+          </div>
+
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-zinc-900">
+            GCG (Good Corporate Governance)
+          </h1>
+
+          <p className="mt-1 text-sm text-zinc-500">
+            Surat pemberitahuan ketentuan Bank Mandiri untuk nasabah kredit,
+            dibuat 2 rangkap.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm">
+          <Building2 size={16} className="text-zinc-500" />
+          <span className="font-medium">{activeUnit?.name || "-"}</span>
         </div>
       </div>
 
-      {/* Area Preview Kertas A4 */}
-      <main className="max-w-4xl mx-auto p-4 overflow-x-auto print:p-0 print:overflow-visible">
-        <div
-          id="printable-area-gcg"
-          className="bg-white mx-auto shadow-lg border border-slate-200 text-black print:shadow-none print:border-none"
-          style={{
-            width: "210mm",
-            minHeight: "297mm",
-            padding: "12mm 16mm",
-            fontFamily: "Arial, Helvetica, sans-serif",
-            fontSize: "9.5pt",
-            lineHeight: "1.35",
-          }}
-        >
-          {/* Header Tujuan Surat */}
-          <div className="mb-3">
-            <p>Kepada yth,</p>
-            <p className="font-bold">Nasabah Kredit</p>
-            <p className="font-bold">PT. BANK MANDIRI ( PERSERO ) Tbk</p>
-            <p>
-              KCP{" "}
-              <span className="font-semibold underline">
-                {formData.namaKcp ||
-                  "..............................................."}
-              </span>
-            </p>
-          </div>
+      <button
+        type="button"
+        onClick={() => onBack?.()}
+        className="inline-flex items-center gap-2 text-sm font-medium text-zinc-600 hover:text-zinc-900"
+      >
+        <ArrowLeft size={17} />
+        Kembali ke menu
+      </button>
 
-          <p className="font-bold underline mb-3">
-            Perihal : Good Corporate Governance Bank Mandiri
-          </p>
-
-          <p className="text-justify mb-2.5">
-            Kami mengucapkan terimakasih atas kesediaan bapak/ibu menjadi
-            nasabah kredit Bank Mandiri, Kami mengharapkan hubungan kemitraan
-            yang telah terjalin dapat berlangsung dalam jangka panjang dan
-            memberikan manfaat bagi kedua belah pihak. Dalam kesempatan ini kami
-            sampaikan kembali bahwa dalam proses pemberian kredit Mikro di Bank
-            Mandiri, tidak ada pungutan atau biaya apapun, baik sebelum maupun
-            setelah pencairan kredit. Diluar biaya yang telah kami informasikan
-            dalam Perjanjian Kredit (PK). Setiap biaya yang kami bebankan atau
-            tagihkan kepada bapak/ibu adalah sah/resmi apabila ada pemberitahuan
-            tertulis atau bukti tanda terima lainnya.
-          </p>
-
-          <p className="mb-2">
-            Sejalan dengan hal tersebut kami informasikan ketentuan Bank Mandiri
-            sebagai berikut :
-          </p>
-
-          {/* Daftar Ketentuan */}
-          <ol className="list-decimal pl-5 space-y-1.5 text-justify mb-3">
-            <li>
-              Pencairan akan dilaksanakan pada{" "}
-              <span className="font-semibold underline">
-                {formData.tanggalPencairan || "........................"}
-              </span>{" "}
-              atau selambat-lambatnya tgl{" "}
-              <span className="font-semibold underline">
-                {formData.batasTanggalPencairan || "........................"}
-              </span>{" "}
-              pada rek sdr. No.{" "}
-              <span className="font-semibold underline">
-                {formData.noRekening || ".............................."}
-              </span>
-              . Jika pada tgl tsb belum ada pencairan agar dapat menghubungi
-              pihak Bank di No.{" "}
-              <span className="font-bold">
-                {formData.noHpMbm || "082386499902"}
-              </span>
-            </li>
-
-            <li>
-              <p className="mb-1">
-                Berikut disampaikan biaya-biaya dan pencairan sbb:
-              </p>
-              <table className="w-80 ml-2 border-collapse text-[9.5pt]">
-                <tbody>
-                  <tr>
-                    <td className="w-36 py-0.5">Limit</td>
-                    <td className="w-3">:</td>
-                    <td className="font-semibold text-right">
-                      {formatRupiah(formData.limitKredit) ||
-                        "Rp ........................"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-0.5">Biaya administrasi</td>
-                    <td>:</td>
-                    <td className="text-right">
-                      {formatRupiah(formData.biayaAdmin) ||
-                        "Rp ........................"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-0.5">Biaya provisi</td>
-                    <td>:</td>
-                    <td className="text-right">
-                      {formatRupiah(formData.biayaProvisi) ||
-                        "Rp ........................"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-0.5">Asuransi</td>
-                    <td>:</td>
-                    <td className="text-right">
-                      {formatRupiah(formData.biayaAsuransi) ||
-                        "Rp ........................"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-0.5">Pemblokiran</td>
-                    <td>:</td>
-                    <td className="text-right border-b border-black">
-                      {formatRupiah(formData.pemblokiran) ||
-                        "Rp ........................"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-0.5 font-bold">Total pencairan</td>
-                    <td className="font-bold">:</td>
-                    <td className="font-bold text-right">
-                      {formData.limitKredit
-                        ? formatRupiah(totalPencairanValue)
-                        : "Rp ........................"}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </li>
-
-            <li>
-              Proses pembayaran Angsuran agar tidak dititipkan pada sales/pihak
-              bank lainnya, baik tunai maupun via transfer namun dapat dilakukan
-              pembayaran melalui counter teller dan agen ditunjuk bank.
-            </li>
-
-            <li>
-              Buku tabungan dan Kartu ATM serta PIN telah diserahkan oleh CSR
-              an.{" "}
-              <span className="font-semibold underline">
-                {formData.namaCsr || "........................"}
-              </span>{" "}
-              pada tanggal{" "}
-              <span className="font-semibold underline">
-                {formData.tanggalSerahBuku || "........................"}
-              </span>
-              , Bank tidak bertanggung jawab apabila atas pencairan digunakan
-              oleh Pihak Ketiga lainnya yang bukan debitur sebenarnya.
-            </li>
-
-            <li>
-              Memastikan agar penggunaan Livin telah sesuai dibuat oleh debitur
-              langsung pada No HP terdaftar pada Bank tanpa perantara oleh pihak
-              bank dengan tidak menyerahkan OTP kepada Pihak manapun juga.
-            </li>
-
-            <li>
-              Penggunaan kredit KUR/KUM sesuai tujuan kredit yg terdata pada
-              Perjanjian Kredit (Investasi/Modal Kerja) bukan untuk tujuan
-              konsumtif lainnya.
-            </li>
-
-            <li>
-              Bapak/Ibu <b>DILARANG</b> memberikan apapun kepada pegawai atau
-              keluarga pegawai Bank Mandiri.
-            </li>
-
-            <li>
-              Bapak/Ibu <b>DILARANG</b> melakukan pinjam meminjam uang atau
-              asset apapun atau memiliki keterkaitan bisnis apapun dengan
-              pegawai atau keluarga pegawai Bank Mandiri serta <b>DILARANG</b>{" "}
-              melakukan transaksi antar rekening dengan pegawai atau keluarga
-              pegawai Bank Mandiri.
-            </li>
-          </ol>
-
-          <p className="text-justify mb-2">
-            Apabila ada pihak atau orang yang mengatasnamakan pegawai Bank
-            Mandiri, meminta imbalan atau memungut biaya dalam proses permohonan
-            kredit, baik sebelum maupun setelah pencairan kredit, kami harapkan
-            Bapak/Ibu dapat menyampaikan kepada kami baik secara tertulis,
-            melalui WA/SMS maupun lisan ditujukan kepada :
-          </p>
-
-          {/* Alamat Pengaduan 2 Kolom */}
-          <div className="grid grid-cols-2 gap-4 bg-slate-50 border border-slate-300 p-2.5 mb-2.5 text-[9pt]">
-            <div>
-              <p className="font-bold">Micro Banking Region II Sumatera 2</p>
-              <p>PT Bank Mandiri (Persero) Tbk.</p>
-              <p>Jl. Kapten A. Rivai No. 1008</p>
-              <p>Palembang 30135</p>
-              <p>No tlp : (0741) 6053100</p>
-            </div>
-            <div>
-              <p>atau WA/SMS ditujukan ke :</p>
-              <p className="font-bold text-sm mt-0.5">
-                {formData.noWaPengaduan || "081376509049"}
-              </p>
-              <p className="mt-2 border-b border-dotted border-black w-48"></p>
-            </div>
-          </div>
-
-          <p className="mb-3">
-            Demikian kami sampaikan, atas perhatian dan kerjasama Bapak/Ibu kami
-            ucapkan terimakasih.
-          </p>
-
-          {/* Footer Tanda Tangan */}
-          <div className="grid grid-cols-12 gap-2 text-[9pt] pt-1">
-            {/* Kiri: Bank Mandiri */}
-            <div className="col-span-5">
-              <p className="font-bold">PT. Bank Mandiri (Persero) Tbk</p>
-              <p>
-                KCP{" "}
-                <span className="font-semibold">
-                  {formData.namaKcp ||
-                    "..........................................."}
-                </span>
-              </p>
-              <div className="h-14"></div>
-              <p className="font-semibold underline">
-                {formData.namaMbm ||
-                  "..................................................."}
-              </p>
-              <p className="font-bold">MBM</p>
-            </div>
-
-            {/* Kanan: Penerima PK */}
-            <div className="col-span-7">
-              <p className="font-bold">Telah diterima Perjanjian Kredit (PK)</p>
-              <p>berikut asesoris Perjanjian Kreditnya</p>
-              <div className="grid grid-cols-2 gap-3 mt-1">
-                <div>
-                  <div className="h-14"></div>
-                  <p className="font-semibold underline truncate">
-                    {formData.namaDebitur ||
-                      "......................................."}
-                  </p>
-                  <p className="font-bold">Debitur</p>
-                </div>
-                <div>
-                  <div className="h-14"></div>
-                  <p className="font-semibold underline truncate">
-                    {formData.namaPasangan ||
-                      "......................................."}
-                  </p>
-                  <p className="font-bold">Pasangan Debitur</p>
-                </div>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_32rem] xl:items-start">
+        <form onSubmit={handleDownload} className="min-w-0 space-y-5">
+          {/* SWITCH METODE ISIAN */}
+          <div className="rounded-2xl border border-zinc-200 bg-white p-3 sm:p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="inline-flex w-full rounded-xl bg-zinc-100 p-1 sm:w-auto">
+                {[
+                  ["manual", "Manual", PencilLine],
+                  ["database", "Database PK", Database],
+                ].map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={metode === key}
+                    onClick={() => {
+                      if (key === "database") {
+                        setShowPicker(true);
+                      } else {
+                        setMetode("manual");
+                        setSelectedPk(null);
+                      }
+                    }}
+                    className={`inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition sm:flex-none ${
+                      metode === key
+                        ? "bg-white text-zinc-900 shadow-sm"
+                        : "text-zinc-600 hover:text-zinc-900"
+                    }`}
+                  >
+                    <Icon size={16} />
+                    {label}
+                  </button>
+                ))}
               </div>
-              <p className="mt-1.5">
-                No. Handphone :{" "}
-                <span className="font-semibold">
-                  {formData.noHpDebitur ||
-                    "......................................."}
-                </span>
-              </p>
+
+              <div className="min-w-0 text-sm text-zinc-500">
+                {selectedPk ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowPicker(true)}
+                    className="max-w-full truncate text-left font-medium text-blue-700 hover:underline"
+                  >
+                    {titleCase(selectedPk.nama_debitur)} ·{" "}
+                    {selectedPk.jenis_pengajuan_kredit} · ganti debitur
+                  </button>
+                ) : (
+                  "Isi sendiri, atau ambil dari Database PK."
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      </main>
 
-      {/* Bottom Floating Bar Mobile */}
-      <div className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 p-3 flex gap-2.5 md:hidden shadow-lg print:hidden">
-        <button
-          onClick={() => setIsModalOpen(true)}
-          className="flex-1 flex items-center justify-center gap-2 bg-[#003d79] active:bg-[#002b57] text-white font-semibold text-sm py-3 rounded-xl shadow-sm"
-        >
-          <Edit3 className="w-4 h-4 text-amber-400" /> Isi / Edit GCG
-        </button>
-        <button
-          onClick={handlePrint}
-          className="flex-1 flex items-center justify-center gap-2 bg-amber-500 active:bg-amber-600 text-slate-900 font-bold text-sm py-3 rounded-xl shadow-sm"
-        >
-          <Printer className="w-4 h-4" /> Unduh PDF
-        </button>
+          <Section
+            title="Unit dan Penyelia"
+            note="Nama, jabatan, dan nomor HP mengikuti pengawas aktif pada unit; masih bisa diubah."
+          >
+            <label className="block min-w-0">
+              <span className="mb-2 block text-sm font-medium text-zinc-700">
+                Unit
+              </span>
+
+              <select
+                value={form.unitCode}
+                onChange={(e) => setValue("unitCode", e.target.value)}
+                className="min-h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 py-3 text-[15px] text-zinc-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              >
+                <option value="JKK1">Kuamang Kuning 1</option>
+                <option value="JKK2">Kuamang Kuning 2</option>
+              </select>
+            </label>
+
+            <Field
+              label="Jabatan"
+              value={form.penyeliaJabatan}
+              onChange={(v) => setValue("penyeliaJabatan", v)}
+              hint={memuatPejabat ? "Memuat data pegawai..." : ""}
+            />
+
+            <Field
+              label="Nama penyelia / MBM"
+              value={form.penyeliaNama}
+              onChange={(v) => setValue("penyeliaNama", titleCase(v))}
+            />
+
+            <Field
+              label="Nomor HP penyelia / MBM"
+              value={form.penyeliaHp}
+              onChange={(v) => setValue("penyeliaHp", v)}
+              numeric
+            />
+          </Section>
+
+          <Section title="Data Debitur dan Pencairan">
+            <Field
+              label="Nama debitur"
+              value={form.namaDebitur}
+              onChange={(v) => setValue("namaDebitur", titleCase(v))}
+            />
+
+            <Field
+              label="Nama pasangan debitur (boleh kosong)"
+              value={form.namaPasangan}
+              onChange={(v) => setValue("namaPasangan", titleCase(v))}
+            />
+
+            <Field
+              label="Nomor HP debitur"
+              value={form.hpDebitur}
+              onChange={(v) => setValue("hpDebitur", v)}
+              numeric
+            />
+
+            <label className="block min-w-0">
+              <span className="mb-2 block text-sm font-medium text-zinc-700">
+                Jenis kredit
+              </span>
+
+              <select
+                value={form.jenisKredit}
+                onChange={(e) => setValue("jenisKredit", e.target.value)}
+                className="min-h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 py-3 text-[15px] text-zinc-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              >
+                {["KUR", "KUM", "KPP", "KSM"].map((j) => (
+                  <option key={j} value={j}>
+                    {j}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <Field
+              label="Tanggal PK (pencairan)"
+              type="date"
+              value={form.tanggalPk}
+              onChange={(v) => setValue("tanggalPk", v)}
+            />
+
+            <Field
+              label="Selambat-lambatnya pencairan"
+              type="date"
+              value={form.batasPencairan}
+              onChange={(v) => setValue("batasPencairan", v)}
+              hint="Otomatis tanggal PK + 1 hari."
+            />
+
+            <Field
+              label="Rekening tabungan debitur"
+              value={form.rekeningTabungan}
+              onChange={(v) => setValue("rekeningTabungan", v)}
+              numeric
+              className="sm:col-span-2"
+            />
+          </Section>
+
+          <Section
+            title="Biaya dan Pencairan"
+            note="Nominal boleh memakai koma, misalnya 5.600.230,75."
+          >
+            <Field
+              label="Limit kredit (Rp)"
+              uang
+              value={form.limit}
+              onChange={(v) => setValue("limit", v)}
+            />
+
+            <Field
+              label="Biaya administrasi (Rp)"
+              uang
+              value={form.biayaAdmin}
+              onChange={(v) => setValue("biayaAdmin", v)}
+            />
+
+            <Field
+              label="Biaya provisi (Rp)"
+              uang
+              value={form.biayaProvisi}
+              onChange={(v) => setValue("biayaProvisi", v)}
+            />
+
+            <Field
+              label="Asuransi (Rp, boleh kosong)"
+              uang
+              value={form.asuransi}
+              onChange={(v) => setValue("asuransi", v)}
+            />
+
+            <Field
+              label="Angsuran per bulan (Rp)"
+              uang
+              value={form.angsuran}
+              onChange={(v) => setValue("angsuran", v)}
+            />
+
+            <label className="block min-w-0">
+              <span className="mb-2 block text-sm font-medium text-zinc-700">
+                Pemblokiran angsuran
+              </span>
+
+              <select
+                value={form.blokirKali}
+                onChange={(e) => setValue("blokirKali", e.target.value)}
+                className="min-h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 py-3 text-[15px] text-zinc-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              >
+                <option value="0">Tidak ada</option>
+                <option value="1">1x angsuran</option>
+                <option value="2">2x angsuran</option>
+                <option value="3">3x angsuran</option>
+              </select>
+            </label>
+
+            <Field
+              label="Nilai pemblokiran"
+              readOnly
+              value={data.pemblokiran}
+              onChange={() => {}}
+              hint="Pengali dikali angsuran per bulan."
+            />
+
+            <Field
+              label="Total pencairan"
+              readOnly
+              value={data.total}
+              onChange={() => {}}
+              hint="Mengikuti limit kredit."
+            />
+          </Section>
+
+          <Section title="Serah Terima Buku Tabungan">
+            <Field
+              label="Nama CSR"
+              value={form.namaCsr}
+              onChange={(v) => setValue("namaCsr", titleCase(v))}
+            />
+
+            <Field
+              label="Tanggal penyerahan"
+              type="date"
+              value={form.tanggalSerah}
+              onChange={(v) => setValue("tanggalSerah", v)}
+              hint="Otomatis sama dengan tanggal PK."
+            />
+          </Section>
+
+          {/* TOMBOL UNDUH */}
+          <div className="sticky bottom-2 z-10 flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="font-semibold text-zinc-900">
+                GCG (Good Corporate Governance)
+              </div>
+
+              <p className="mt-1 text-xs text-zinc-500">
+                Periksa pratinjau sebelum mengunduh PDF.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={makingPdf}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-3 text-sm font-semibold text-white hover:bg-zinc-700 disabled:opacity-50"
+            >
+              <FileDown size={17} />
+              {makingPdf ? "Membuat PDF..." : "Unduh PDF"}
+            </button>
+          </div>
+        </form>
+
+        <aside className="min-w-0 xl:sticky xl:top-4">
+          <PreviewGcg data={data} />
+        </aside>
       </div>
 
-      {/* MODAL INPUT DATA GCG */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-xs p-0 md:p-4 print:hidden">
-          <div className="bg-white w-full md:max-w-lg rounded-t-2xl md:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl">
-            {/* Header Modal */}
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-800 text-base">
-                  Isi Data GCG Bank Mandiri
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Hitungan pencairan bersih terisi otomatis
-                </p>
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Body Modal Scrollable */}
-            <div className="p-5 overflow-y-auto space-y-5 text-sm">
-              {/* Group 1: Unit & Pencairan */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#003d79] bg-blue-50 px-2.5 py-1.5 rounded-md">
-                  1. Info Unit & Jadwal Pencairan
-                </h4>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Nama KCP / Unit Mikro
-                  </label>
-                  <input
-                    type="text"
-                    name="namaKcp"
-                    value={formData.namaKcp}
-                    onChange={handleChange}
-                    placeholder="Contoh: Jambi Sipin"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Tgl Pencairan
-                    </label>
-                    <input
-                      type="text"
-                      name="tanggalPencairan"
-                      value={formData.tanggalPencairan}
-                      onChange={handleChange}
-                      placeholder="25 Nov 2026"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Selambat-lambatnya
-                    </label>
-                    <input
-                      type="text"
-                      name="batasTanggalPencairan"
-                      value={formData.batasTanggalPencairan}
-                      onChange={handleChange}
-                      placeholder="27 Nov 2026"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      No. Rekening Debitur
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      name="noRekening"
-                      value={formData.noRekening}
-                      onChange={handleChange}
-                      placeholder="11000xxxxxx"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      No. HP MBM
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      name="noHpMbm"
-                      value={formData.noHpMbm}
-                      onChange={handleChange}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Group 2: Rincian Plafon & Biaya */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#003d79] bg-blue-50 px-2.5 py-1.5 rounded-md flex items-center gap-1.5">
-                  <Calculator className="w-3.5 h-3.5" /> 2. Plafon & Rincian
-                  Biaya (Rp)
-                </h4>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Limit / Plafon Kredit
-                  </label>
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    name="limitKredit"
-                    value={formatRupiah(formData.limitKredit)}
-                    onChange={handleCurrencyChange}
-                    placeholder="Rp 50.000.000"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-semibold text-base"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Biaya Administrasi
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      name="biayaAdmin"
-                      value={formatRupiah(formData.biayaAdmin)}
-                      onChange={handleCurrencyChange}
-                      placeholder="Rp 0"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Biaya Provisi
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      name="biayaProvisi"
-                      value={formatRupiah(formData.biayaProvisi)}
-                      onChange={handleCurrencyChange}
-                      placeholder="Rp 0"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Asuransi
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      name="biayaAsuransi"
-                      value={formatRupiah(formData.biayaAsuransi)}
-                      onChange={handleCurrencyChange}
-                      placeholder="Rp 0"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Pemblokiran
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      name="pemblokiran"
-                      value={formatRupiah(formData.pemblokiran)}
-                      onChange={handleCurrencyChange}
-                      placeholder="Rp 0"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                </div>
-
-                {/* Box Hasil Total Otomatis */}
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-emerald-900">
-                    Total Pencairan Bersih:
-                  </span>
-                  <span className="text-sm font-bold text-emerald-700">
-                    {formData.limitKredit
-                      ? formatRupiah(totalPencairanValue)
-                      : "Rp 0"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Group 3: Penyerahan Buku & Tanda Tangan */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#003d79] bg-blue-50 px-2.5 py-1.5 rounded-md">
-                  3. Penyerahan Buku & Tanda Tangan
-                </h4>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Nama CSR
-                    </label>
-                    <input
-                      type="text"
-                      name="namaCsr"
-                      value={formData.namaCsr}
-                      onChange={handleChange}
-                      placeholder="Nama petugas CSR"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Tgl Penyerahan
-                    </label>
-                    <input
-                      type="text"
-                      name="tanggalSerahBuku"
-                      value={formData.tanggalSerahBuku}
-                      onChange={handleChange}
-                      placeholder="25 Nov 2026"
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Nama MBM (Pejabat Pemrakarsa)
-                  </label>
-                  <input
-                    type="text"
-                    name="namaMbm"
-                    value={formData.namaMbm}
-                    onChange={handleChange}
-                    placeholder="Nama lengkap MBM"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Nama Debitur
-                    </label>
-                    <input
-                      type="text"
-                      name="namaDebitur"
-                      value={formData.namaDebitur}
-                      onChange={handleChange}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Pasangan Debitur
-                    </label>
-                    <input
-                      type="text"
-                      name="namaPasangan"
-                      value={formData.namaPasangan}
-                      onChange={handleChange}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    No. Handphone Debitur
-                  </label>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    name="noHpDebitur"
-                    value={formData.noHpDebitur}
-                    onChange={handleChange}
-                    placeholder="08xxxxxxxxxx"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Footer Modal */}
-            <div className="p-4 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="w-full flex items-center justify-center gap-2 bg-[#003d79] hover:bg-[#002b57] text-white font-bold py-3 rounded-xl text-sm shadow"
-              >
-                <Check className="w-4 h-4" /> Simpan & Lihat Preview
-              </button>
-            </div>
-          </div>
-        </div>
+      {showPicker && (
+        <PkPickerModal
+          unitUuid={activeUnitUuid}
+          mksId={mksId}
+          judul="Pilih debitur untuk GCG"
+          kolom={GCG_KOLOM}
+          onPick={choosePk}
+          onClose={() => setShowPicker(false)}
+        />
       )}
-
-      {/* Style Khusus Print A4 */}
-      <style>{`
-        @media print {
-          @page {
-            size: A4 portrait;
-            margin: 0;
-          }
-          body {
-            background: white !important;
-          }
-        }
-      `}</style>
     </div>
   );
 }

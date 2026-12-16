@@ -1,21 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowLeft,
-  Search,
-  RefreshCw,
-  FileText,
   FileDown,
   Building2,
+  Database,
+  PencilLine,
   FolderOpen,
   ChevronRight,
 } from "lucide-react";
 import { jsPDF } from "jspdf";
 
 import { useUnit } from "@/components/UnitContext";
-import { supabase } from "@/lib/supabase";
 import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
+
+import PkPickerModal from "./PkPickerModal";
 
 const todayLocal = () => {
   const d = new Date();
@@ -23,6 +23,9 @@ const todayLocal = () => {
     .toISOString()
     .slice(0, 10);
 };
+
+// Hanya pinjaman KUR dan KPP yang boleh memakai surat ini (KUM tidak boleh).
+const KREDIT_BOLEH = ["KUR", "KPP"];
 
 const EMPTY_FORM = {
   nama: "",
@@ -37,7 +40,7 @@ const EMPTY_FORM = {
   desa: "",
   kecamatan: "",
   kabupaten: "",
-  bidangUsaha: "Perkebunan Kelapa Sawit",
+  bidangUsaha: "Perkebunan Sawit",
   bidangUsahaLainnya: "",
   sejakTahun: "",
   tempatSurat: "Kuamang Kuning",
@@ -63,26 +66,35 @@ function formatTanggal(value) {
   });
 }
 
+function padRtRw(value) {
+  const text = String(value || "").trim();
+
+  return text ? text.padStart(3, "0") : "";
+}
+
+// Dengan jalan : Jalan ..., RT/RW 010/001, Desa ..., Kec. ..., Kab. ...
+// Tanpa jalan  : Desa ..., RT/RW 010/001, Kec. ..., Kab. ...
 function getAddress(form) {
-  const parts = [];
+  const jalan = form.jalan.trim()
+    ? titleCase(form.jalan)
+        .replace(/^(jalan|jl\.?)[\s.]*/i, "")
+        .trim()
+    : "";
 
-  if (form.jalan.trim()) {
-    const jalan = titleCase(form.jalan)
-      .replace(/^(jalan|jl\.?)[\s.]*/i, "")
-      .trim();
+  const rtrw =
+    form.rt || form.rw
+      ? `RT/RW ${padRtRw(form.rt) || "-"}/${padRtRw(form.rw) || "-"}`
+      : "";
 
-    if (jalan) parts.push(`Jalan ${jalan}`);
-  }
+  const desa = form.desa ? `Desa ${titleCase(form.desa)}` : "";
+  const kecamatan = form.kecamatan ? `Kec. ${titleCase(form.kecamatan)}` : "";
+  const kabupaten = form.kabupaten ? `Kab. ${titleCase(form.kabupaten)}` : "";
 
-  if (form.rt || form.rw) {
-    parts.push(`RT ${form.rt || "-"}/RW ${form.rw || "-"}`);
-  }
+  const parts = jalan
+    ? [`Jalan ${jalan}`, rtrw, desa, kecamatan, kabupaten]
+    : [desa, rtrw, kecamatan, kabupaten];
 
-  if (form.desa) parts.push(`Desa ${titleCase(form.desa)}`);
-  if (form.kecamatan) parts.push(`Kecamatan ${titleCase(form.kecamatan)}`);
-  if (form.kabupaten) parts.push(`Kabupaten ${titleCase(form.kabupaten)}`);
-
-  return parts.join(", ");
+  return parts.filter(Boolean).join(", ");
 }
 
 function getBusiness(form) {
@@ -107,205 +119,436 @@ function getLetterData(form) {
   };
 }
 
-function createPdf(form) {
+// @@PDF-MULAI
+/* ------------------------------------------------------------
+ * PDF mengikuti template SURAT_ASN_POLRI.docx
+ * A4, Calibri 12 pt (dipakai Carlito: metrik sama persis dengan
+ * Calibri), margin kiri/kanan 2,54 cm. Semua ukuran dalam pt.
+ * Berkas font: public/fonts/Carlito-Regular.ttf & Carlito-Bold.ttf
+ * ------------------------------------------------------------ */
+const PDF_KIRI = 72;
+const PDF_KANAN = 523.28;
+const PDF_TENGAH = 297.64;
+const PDF_BARIS = 14.65; // satu baris 12 pt (spasi tunggal)
+const PDF_BARIS_15 = 21.97; // spasi 1,5
+const PDF_TAB_TITIK_DUA = 235.05; // tab 3261 twips + margin
+const PDF_TITIK_ISI = "……………..";
+
+function bytesToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let bin = "";
+
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+
+  return btoa(bin);
+}
+
+let carlitoPromise = null;
+
+function loadCarlito() {
+  if (!carlitoPromise) {
+    carlitoPromise = Promise.all(
+      ["Regular", "Bold"].map(async (weight) => {
+        const res = await fetch(`/fonts/Carlito-${weight}.ttf`);
+
+        if (!res.ok) throw new Error(`Font Carlito ${weight} tidak ditemukan`);
+
+        return [weight, bytesToBase64(await res.arrayBuffer())];
+      }),
+    ).catch((err) => {
+      carlitoPromise = null;
+      throw err;
+    });
+  }
+
+  return carlitoPromise;
+}
+
+async function createPdf(form) {
   const data = getLetterData(form);
 
   const doc = new jsPDF({
     orientation: "portrait",
-    unit: "mm",
+    unit: "pt",
     format: "a4",
     compress: true,
   });
 
-  const pageWidth = 210;
-  const left = 25;
-  const right = 25;
-  const width = pageWidth - left - right;
-  let y = 28;
+  let family = "helvetica";
 
-  const addPageIfNeeded = (height = 8) => {
-    if (y + height > 270) {
-      doc.addPage();
-      y = 25;
-    }
-  };
+  try {
+    const files = await loadCarlito();
 
-  const paragraph = (
-    text,
-    {
-      bold = false,
-      size = 11,
-      align = "justify",
-      indent = 0,
-      gap = 3,
-      lineHeight = 1.35,
-    } = {},
-  ) => {
-    doc.setFont("times", bold ? "bold" : "normal");
-    doc.setFontSize(size);
-
-    const lines = doc.splitTextToSize(String(text || ""), width - indent);
-    const lineStep = size * 0.3528 * lineHeight;
-
-    addPageIfNeeded(lines.length * lineStep + gap);
-
-    doc.text(lines, left + indent, y, {
-      align,
-      maxWidth: width - indent,
-      lineHeightFactor: lineHeight,
+    files.forEach(([weight, base64]) => {
+      doc.addFileToVFS(`Carlito-${weight}.ttf`, base64);
+      doc.addFont(
+        `Carlito-${weight}.ttf`,
+        "Carlito",
+        weight === "Bold" ? "bold" : "normal",
+      );
     });
 
-    y += lines.length * lineStep + gap;
+    family = "Carlito";
+  } catch (err) {
+    console.warn("Font Carlito gagal dimuat, memakai Helvetica:", err);
+  }
+
+  const font = (style = "normal", size = 12) => {
+    doc.setFont(family, style);
+    doc.setFontSize(size);
   };
 
-  // JUDUL SURAT
-  doc.setFont("times", "bold");
-  doc.setFontSize(15);
-  doc.text("SURAT PERNYATAAN", pageWidth / 2, y, {
-    align: "center",
-  });
+  // Baris terakhir sebuah paragraf rata kiri-kanan.
+  const justified = (words, x, y, width) => {
+    const widths = words.map((w) => doc.getTextWidth(w));
+    const total = widths.reduce((sum, w) => sum + w, 0);
+    const gap =
+      words.length > 1
+        ? Math.max((width - total) / (words.length - 1), 1.5)
+        : 0;
 
-  y += 5;
-  doc.setLineWidth(0.9);
-  doc.line(left, y, pageWidth - right, y);
-  y += 13;
+    let cx = x;
 
-  paragraph("Saya yang bertanda tangan di bawah ini:", {
-    size: 11,
-    gap: 5,
-  });
+    words.forEach((word, i) => {
+      doc.text(word, cx, y);
+      cx += widths[i] + gap;
+    });
+  };
 
-  // IDENTITAS DEBITUR
+  // Menggambar paragraf; mengembalikan posisi baseline baris terakhir.
+  const paragraph = (text, x, y, width, step, justify = true) => {
+    // Word boleh menyempitkan spasi sedikit pada teks rata kiri-kanan,
+    // jadi pemenggalan diberi toleransi 5,5 pt agar sama dengan template.
+    const lines = doc.splitTextToSize(String(text || ""), width + 5.5);
+
+    lines.forEach((line, i) => {
+      const lineY = y + i * step;
+      const isLast = i === lines.length - 1;
+
+      if (justify && !isLast) {
+        justified(line.split(" ").filter(Boolean), x, lineY, width);
+      } else {
+        doc.text(line, x, lineY);
+      }
+    });
+
+    return y + (lines.length - 1) * step;
+  };
+
+  // JUDUL + GARIS
+  font("bold", 16);
+  doc.text("SURAT PERNYATAAN", PDF_TENGAH, 79.03, { align: "center" });
+
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(1.5);
+  doc.line(70.2, 99.6, 526.2, 99.6);
+
+  // PEMBUKA
+  font();
+  let y = 127.1;
+  doc.text("Saya yang bertanda tangan di bawah ini:", PDF_KIRI, y);
+
+  // IDENTITAS
+  const tanggalLahir = [data.tempatLahir, data.tanggalLahir]
+    .filter(Boolean)
+    .join(", ");
+
   const identity = [
     ["Nama", data.nama],
-    ["Tempat/Tanggal Lahir", `${data.tempatLahir}, ${data.tanggalLahir}`],
+    ["Tempat dan Tanggal Lahir", tanggalLahir],
     ["Alamat", data.alamat],
     ["NIK", data.nik],
     ["Pekerjaan", data.pekerjaan],
-    ["Nomor Handphone", data.hp],
+    ["No. Handphone", data.hp],
   ];
 
+  const valueX = PDF_TAB_TITIK_DUA + doc.getTextWidth(": ");
+
   identity.forEach(([label, value]) => {
-    doc.setFont("times", "normal");
-    doc.setFontSize(11);
+    y += 22.65;
 
-    const labelX = left + 3;
-    const colonX = left + 43;
-    const valueX = left + 48;
+    doc.text(label, PDF_KIRI, y);
+    doc.text(":", PDF_TAB_TITIK_DUA, y);
 
-    const lines = doc.splitTextToSize(value || "-", width - 51);
-    const lineHeight = 5.2;
+    const lines = doc.splitTextToSize(value || "-", PDF_KANAN - valueX);
 
-    addPageIfNeeded(lines.length * lineHeight + 1);
-
-    doc.text(label, labelX, y);
-    doc.text(":", colonX, y);
-    doc.text(lines, valueX, y, {
-      lineHeightFactor: 1.2,
+    lines.forEach((line, i) => {
+      doc.text(line, valueX, y + i * PDF_BARIS);
     });
 
-    y += Math.max(6, lines.length * lineHeight);
+    y += (lines.length - 1) * PDF_BARIS;
   });
 
-  y += 5;
+  // PERNYATAAN
+  y += 39.8;
+  doc.text("Dengan ini menyatakan bahwa saya:", PDF_KIRI, y);
 
-  // ISI PERNYATAAN
-  paragraph("Dengan ini menyatakan bahwa saya :", {
-    gap: 4,
-  });
+  const itemX = 93.4;
+  const itemWidth = PDF_KANAN - itemX;
 
-  paragraph(
-    `1. Saat ini memiliki usaha di bidang ${data.usaha || "........................"} sejak tahun ${data.tahun || "........"}.`,
-    {
-      indent: 4,
-      gap: 4,
-    },
+  // 1.
+  y += 30;
+  doc.text("1.", 75.4, y);
+  y = paragraph(
+    `Saat ini memiliki usaha di bidang ${data.usaha || PDF_TITIK_ISI} sejak tahun ${data.tahun || PDF_TITIK_ISI}`,
+    itemX,
+    y,
+    itemWidth,
+    PDF_BARIS_15,
   );
 
-  // Pernyataan ASN/TNI/POLRI
-  // Menggunakan Times agar font konsisten dengan bagian surat lainnya.
-  doc.setFont("times", "normal");
-  doc.setFontSize(11);
+  // 2. (ASN/ TNI/ POLRI dicetak tebal)
+  y += PDF_BARIS_15;
+  doc.text("2.", 75.4, y);
 
-  const statementPrefix = "2. Tidak berstatus sebagai ";
-  doc.text(statementPrefix, left + 4, y);
+  const prefix = "Tidak berstatus sebagai ";
+  const prefixWidth = doc.getTextWidth(prefix);
+  doc.text(prefix, itemX, y);
+  font("bold");
+  doc.text("ASN/ TNI/ POLRI", itemX + prefixWidth, y);
+  font();
 
-  const prefixWidth = doc.getTextWidth(statementPrefix);
-
-  doc.setFont("times", "bold");
-  doc.text("ASN/TNI/POLRI.", left + 4 + prefixWidth, y);
-
-  y += 8;
-
-  paragraph(
-    "3. Apabila dikemudian hari terbukti sebaliknya, saya bersedia menerima konsekuensi sesuai dengan ketentuan PT. Bank Mandiri (Persero) terhadap fasilitas kredit yang telah saya dapatkan.",
-    {
-      indent: 4,
-      gap: 5,
-    },
+  // 3.
+  y += PDF_BARIS_15;
+  doc.text("3.", 75.4, y);
+  y = paragraph(
+    "Apabila dikemudian hari terbukti sebaliknya, saya bersedia menerima konsekuensi sesuai dengan ketentuan PT. Bank Mandiri (Persero) Tbk. terhadap fasilitas kredit yang telah saya dapatkan.",
+    itemX,
+    y,
+    itemWidth,
+    PDF_BARIS_15,
   );
 
-  paragraph(
+  // PENUTUP
+  y += 48.2;
+  y = paragraph(
     "Demikian surat pernyataan ini dibuat dengan sebenarnya dan tanpa ada paksaan dari pihak manapun untuk dapat digunakan sebagai bukti pemenuhan syarat pemberian fasilitas kredit.",
-    {
-      gap: 8,
-    },
+    PDF_KIRI,
+    y,
+    PDF_KANAN - PDF_KIRI,
+    PDF_BARIS_15,
   );
 
-  // TANDA TANGAN
-  addPageIfNeeded(75);
-
-  const signatureX = 125;
-
-  doc.setFont("times", "normal");
-  doc.setFontSize(11);
-
-  doc.text(`${data.tempatSurat}, ${data.tanggalSurat}`, signatureX, y, {
-    align: "left",
+  // TANGGAL & NAMA (rata kanan, ruang kosong untuk tanda tangan + meterai)
+  y += 59.9;
+  doc.text(`${data.tempatSurat}, ${data.tanggalSurat}`, PDF_KANAN, y, {
+    align: "right",
   });
 
-  y += 7;
-
-  doc.text("Yang membuat pernyataan,", signatureX, y);
-
-  y += 7;
-
-  // AREA MATERAI
-  const stampX = signatureX + 13;
-  const stampY = y;
-
-  doc.setLineWidth(0.35);
-  doc.rect(stampX, stampY, 24, 17);
-
-  doc.setFont("times", "normal");
-  doc.setFontSize(8);
-
-  doc.text("MATERAI", stampX + 12, stampY + 7, {
-    align: "center",
+  y += 89.8;
+  doc.text(`(    ${data.nama || "Nama Debitur"}    )`, PDF_KANAN, y, {
+    align: "right",
   });
 
-  doc.text("Rp10.000", stampX + 12, stampY + 12, {
-    align: "center",
-  });
-
-  // NAMA DEBITUR
-  y = stampY + 31;
-
-  doc.setFont("times", "bold");
-  doc.setFontSize(11);
-
-  doc.text(data.nama || "Nama Debitur", signatureX + 24, y, {
-    align: "center",
-  });
-
-  const filename = (data.nama || "Debitur")
-    .replace(/[^a-z0-9]+/gi, "-")
-    .replace(/^-|-$/g, "");
+  // Nama berkas: "Surat Asn Polri (Nama Debitur).pdf"
+  const namaBerkas =
+    String(data.nama || "")
+      .replace(/[\\/:*?"<>|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || "Debitur";
 
   return {
     doc,
-    filename: `Surat-Pernyataan-${filename || "Debitur"}.pdf`,
+    filename: `Surat Asn Polri (${namaBerkas}).pdf`,
   };
+}
+// @@PDF-SELESAI
+
+/* ------------------------------------------------------------
+ * PRATINJAU — kertas A4 mengikuti template (12 pt = 1em).
+ * Ukuran huruf mengikuti lebar kertas (cqw) sehingga skalanya selalu
+ * sama dengan PDF, berapa pun lebar layarnya.
+ * ------------------------------------------------------------ */
+const PREVIEW_FONT_CSS = `
+@font-face{font-family:"CarlitoPreview";src:url("/fonts/Carlito-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"CarlitoPreview";src:url("/fonts/Carlito-Bold.ttf") format("truetype");font-weight:700;font-display:swap}
+`;
+
+function PreviewSurat({ data }) {
+  // "fit"  : lebar kertas mengikuti layar (tidak terpotong)
+  // "asli" : ukuran kertas A4 sebenarnya, digeser ke samping
+  const [mode, setMode] = useState("fit");
+  const titik = "……………..";
+
+  const ttl = [data.tempatLahir, data.tanggalLahir].filter(Boolean).join(", ");
+
+  const rows = [
+    ["Nama", data.nama],
+    ["Tempat dan Tanggal Lahir", ttl],
+    ["Alamat", data.alamat],
+    ["NIK", data.nik],
+    ["Pekerjaan", data.pekerjaan],
+    ["No. Handphone", data.hp],
+  ];
+
+  const justify = { textAlign: "justify", lineHeight: "1.831em" };
+
+  return (
+    <div className="space-y-2">
+      <style>{PREVIEW_FONT_CSS}</style>
+
+      <div className="flex items-baseline justify-between gap-3 px-1">
+        <h3 className="font-semibold text-zinc-900">Pratinjau surat</h3>
+        <span className="text-xs text-zinc-500">Berubah otomatis saat data diisi</span>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 px-1 sm:hidden">
+        <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 text-xs font-medium">
+          {[
+            ["fit", "Sesuai layar"],
+            ["asli", "Ukuran asli"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setMode(key)}
+              aria-pressed={mode === key}
+              className={`rounded-md px-3 py-1.5 transition ${
+                mode === key
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:bg-zinc-100"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === "asli" && (
+          <span className="text-xs text-zinc-500">Geser ke samping</span>
+        )}
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-zinc-100 p-3 sm:p-4">
+        <div
+          className={`mx-auto w-full bg-white shadow-md ${
+            mode === "asli" ? "max-sm:min-w-[794px]" : ""
+          }`}
+          style={{ containerType: "inline-size", aspectRatio: "210 / 297" }}
+        >
+          <div
+            style={{
+              fontFamily: '"CarlitoPreview", Calibri, Carlito, Arial, sans-serif',
+              fontSize: "2.016cqw",
+              lineHeight: 1.2208,
+              color: "#000",
+              padding: "5.32em 6em 0",
+            }}
+          >
+            <div
+              style={{
+                textAlign: "center",
+                fontWeight: 700,
+                fontSize: "1.3333em",
+              }}
+            >
+              SURAT PERNYATAAN
+            </div>
+
+            <div
+              style={{
+                height: "0.125em",
+                background: "#000",
+                margin: "1.296em -0.24em 0 -0.15em",
+              }}
+            />
+
+            <div style={{ marginTop: "1.279em", marginBottom: "0.667em" }}>
+              Saya yang bertanda tangan di bawah ini:
+            </div>
+
+            {rows.map(([label, value]) => (
+              <div
+                key={label}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "13.59em 0.49em minmax(0, 1fr)",
+                  marginBottom: "0.667em",
+                }}
+              >
+                <span>{label}</span>
+                <span>:</span>
+                <span
+                  style={{
+                    overflowWrap: "anywhere",
+                    color: value ? undefined : "#a1a1aa",
+                  }}
+                >
+                  {value || "-"}
+                </span>
+              </div>
+            ))}
+
+            <div
+              style={{
+                marginTop: "1.788em",
+                marginBottom: "0.667em",
+                lineHeight: "1.831em",
+              }}
+            >
+              Dengan ini menyatakan bahwa saya:
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1.78em minmax(0, 1fr)",
+                ...justify,
+              }}
+            >
+              <span style={{ paddingLeft: "0.28em" }}>1.</span>
+              <span>
+                Saat ini memiliki usaha di bidang {data.usaha || titik} sejak
+                tahun {data.tahun || titik}
+              </span>
+
+              <span style={{ paddingLeft: "0.28em" }}>2.</span>
+              <span>
+                Tidak berstatus sebagai <strong>ASN/ TNI/ POLRI</strong>
+              </span>
+
+              <span style={{ paddingLeft: "0.28em" }}>3.</span>
+              <span>
+                Apabila dikemudian hari terbukti sebaliknya, saya bersedia
+                menerima konsekuensi sesuai dengan ketentuan PT. Bank Mandiri
+                (Persero) Tbk. terhadap fasilitas kredit yang telah saya
+                dapatkan.
+              </span>
+            </div>
+
+            <div style={{ marginTop: "2.186em", ...justify }}>
+              Demikian surat pernyataan ini dibuat dengan sebenarnya dan tanpa
+              ada paksaan dari pihak manapun untuk dapat digunakan sebagai bukti
+              pemenuhan syarat pemberian fasilitas kredit.
+            </div>
+
+            <div
+              style={{
+                marginTop: "3.16em",
+                textAlign: "right",
+                lineHeight: "1.831em",
+              }}
+            >
+              {data.tempatSurat || "-"}, {data.tanggalSurat || "-"}
+            </div>
+
+            <div
+              style={{
+                marginTop: "5.65em",
+                textAlign: "right",
+                lineHeight: "1.831em",
+                whiteSpace: "pre",
+              }}
+            >
+              {`(    ${data.nama || "Nama Debitur"}    )`}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function Field({
@@ -354,16 +597,20 @@ function Section({ title, note, children }) {
   );
 }
 
-export default function SuratAsnPolri({ onBack }) {
+// mksId: diisi hanya untuk akun MKS agar hanya debitur miliknya yang muncul.
+// Admin tidak mengisinya sehingga bisa mencari seluruh debitur KUR/KPP unit aktif.
+export default function SuratAsnPolri({ onBack, mksId = null }) {
   const { activeUnit } = useUnit();
 
-  const [entryMode, setEntryMode] = useState("choose");
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [pkRows, setPkRows] = useState([]);
+  const [metode, setMetode] = useState("manual");
+  const [form, setForm] = useState(() => ({
+    ...EMPTY_FORM,
+    tanggalSurat: todayLocal(),
+  }));
   const [selectedPk, setSelectedPk] = useState(null);
-  const [pkSearch, setPkSearch] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [showPicker, setShowPicker] = useState(false);
+  const [makingPdf, setMakingPdf] = useState(false);
+  const letter = useMemo(() => getLetterData(form), [form]);
 
   const activeUnitUuid = UNIT_UUID[activeUnit?.value];
 
@@ -373,91 +620,6 @@ export default function SuratAsnPolri({ onBack }) {
       [key]: value,
     }));
   };
-
-  // MEMUAT DATA PK KUR
-  const loadPk = useCallback(async () => {
-    if (!activeUnitUuid) {
-      setError("UUID unit aktif tidak ditemukan. Periksa UNIT_UUID.");
-      setPkRows([]);
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-
-    try {
-      const { data, error: queryError } = await supabase
-        .from("pk")
-        .select(
-          `
-          id,
-          unit_id,
-          cif,
-          nama_debitur,
-          nomor_ktp,
-          tempat_lahir,
-          tanggal_lahir,
-          profesi,
-          alamat_jalan,
-          rt,
-          rw,
-          alamat_desa_kelurahan,
-          alamat_kecamatan,
-          alamat_kabupaten,
-          nomor_handphone,
-          nomor_pk,
-          tanggal_pk,
-          jenis_pengajuan_kredit,
-          rekening_kredit
-        `,
-        )
-        .eq("unit_id", activeUnitUuid)
-        .eq("jenis_pengajuan_kredit", "KUR")
-        .order("tanggal_pk", {
-          ascending: false,
-        })
-        .limit(200);
-
-      if (queryError) throw queryError;
-
-      setPkRows(data || []);
-    } catch (err) {
-      console.error("Gagal memuat PK KUR:", err);
-      setError(err.message || "Data PK gagal dimuat.");
-      setPkRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeUnitUuid]);
-
-  useEffect(() => {
-    if (entryMode === "database") {
-      setSelectedPk(null);
-      setPkRows([]);
-      loadPk();
-    }
-  }, [activeUnitUuid, entryMode, loadPk]);
-
-  // PENCARIAN DATA PK
-  const visiblePk = useMemo(() => {
-    const keyword = pkSearch.trim().toLowerCase();
-
-    return pkRows.filter((pk) => {
-      if (!keyword) return true;
-
-      return [
-        pk.nama_debitur,
-        pk.cif,
-        pk.nomor_ktp,
-        pk.nomor_pk,
-        pk.rekening_kredit,
-      ].some((value) =>
-        String(value || "")
-          .toLowerCase()
-          .includes(keyword),
-      );
-    });
-  }, [pkRows, pkSearch]);
 
   // MEMILIH DEBITUR DARI DATABASE
   function choosePk(pk) {
@@ -481,7 +643,8 @@ export default function SuratAsnPolri({ onBack }) {
       kabupaten: titleCase(pk.alamat_kabupaten || ""),
     }));
 
-    setEntryMode("form");
+    setMetode("database");
+    setShowPicker(false);
   }
 
   // VALIDASI FORM
@@ -523,13 +686,17 @@ export default function SuratAsnPolri({ onBack }) {
   }
 
   // UNDUH PDF LANGSUNG
-  function downloadPdf() {
+  async function downloadPdf() {
+    setMakingPdf(true);
+
     try {
-      const { doc, filename } = createPdf(form);
+      const { doc, filename } = await createPdf(form);
       doc.save(filename);
     } catch (err) {
       console.error("Gagal membuat PDF:", err);
       alert("PDF gagal dibuat. Silakan periksa data kembali.");
+    } finally {
+      setMakingPdf(false);
     }
   }
 
@@ -551,7 +718,9 @@ export default function SuratAsnPolri({ onBack }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 pb-24">
+    <div
+      className="mx-auto w-full max-w-7xl space-y-5 pb-24"
+    >
       {/* HEADER */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -589,174 +758,56 @@ export default function SuratAsnPolri({ onBack }) {
         Kembali ke menu
       </button>
 
-      {/* PILIH METODE INPUT */}
-      {entryMode === "choose" && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedPk(null);
-              setForm({
-                ...EMPTY_FORM,
-                tanggalSurat: todayLocal(),
-              });
-              setEntryMode("form");
-            }}
-            className="min-h-36 rounded-2xl border border-zinc-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md"
-          >
-            <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-zinc-100">
-              <FileText size={21} />
-            </div>
-
-            <div className="font-semibold text-zinc-900">Input Manual</div>
-
-            <p className="mt-1 text-sm text-zinc-500">
-              Isi sendiri seluruh informasi debitur dan usaha.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setEntryMode("database")}
-            className="min-h-36 rounded-2xl border border-zinc-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md"
-          >
-            <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-zinc-100">
-              <Building2 size={21} />
-            </div>
-
-            <div className="font-semibold text-zinc-900">
-              Pilih dari Database PK
-            </div>
-
-            <p className="mt-1 text-sm text-zinc-500">
-              Ambil data debitur KUR dari unit aktif.
-            </p>
-          </button>
-        </div>
-      )}
-
-      {/* DAFTAR DATABASE PK */}
-      {entryMode === "database" && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-zinc-200 bg-white p-4">
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <div className="relative flex-1">
-                <Search
-                  size={18}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-                />
-
-                <input
-                  value={pkSearch}
-                  onChange={(e) => setPkSearch(e.target.value)}
-                  placeholder="Cari nama, CIF, NIK, nomor PK, rekening..."
-                  className="min-h-12 w-full rounded-xl border border-zinc-200 py-3 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
-                />
+      {/* FORM INPUT */}
+      {(
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_30rem] xl:items-start">
+        <form onSubmit={handleDownload} className="min-w-0 space-y-5">
+          <div className="rounded-2xl border border-zinc-200 bg-white p-3 sm:p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="inline-flex w-full rounded-xl bg-zinc-100 p-1 sm:w-auto">
+                {[
+                  ["manual", "Manual", PencilLine],
+                  ["database", "Database PK", Database],
+                ].map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={metode === key}
+                    onClick={() => {
+                      if (key === "database") {
+                        setShowPicker(true);
+                      } else {
+                        setMetode("manual");
+                        setSelectedPk(null);
+                      }
+                    }}
+                    className={`inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition sm:flex-none ${
+                      metode === key
+                        ? "bg-white text-zinc-900 shadow-sm"
+                        : "text-zinc-600 hover:text-zinc-900"
+                    }`}
+                  >
+                    <Icon size={16} />
+                    {label}
+                  </button>
+                ))}
               </div>
 
-              <button
-                type="button"
-                onClick={loadPk}
-                disabled={loading}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 px-4 py-3 text-sm disabled:opacity-50"
-              >
-                <RefreshCw
-                  size={16}
-                  className={loading ? "animate-spin" : ""}
-                />
-                Perbarui
-              </button>
-            </div>
-          </div>
-
-          {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-              {error}
-            </div>
-          )}
-
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-zinc-900">Daftar PK KUR</h3>
-
-            <span className="text-sm text-zinc-500">
-              {loading ? "Memuat..." : `${visiblePk.length} data`}
-            </span>
-          </div>
-
-          {loading ? (
-            <div className="rounded-xl border bg-white p-10 text-center text-sm text-zinc-500">
-              Memuat data PK...
-            </div>
-          ) : (
-            <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-              {visiblePk.map((pk) => (
-                <div
-                  key={pk.id}
-                  className="flex flex-col gap-3 border-b border-zinc-100 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-zinc-900">
-                      {titleCase(pk.nama_debitur)}
-                    </div>
-
-                    <div className="mt-1 text-xs text-zinc-500">
-                      CIF: {pk.cif || "-"} · NIK: {pk.nomor_ktp || "-"}
-                    </div>
-
-                    <div className="mt-1 text-xs text-zinc-500">
-                      PK: {pk.nomor_pk || "-"} · Rekening:{" "}
-                      {pk.rekening_kredit || "-"}
-                    </div>
-                  </div>
-
+              <div className="min-w-0 text-sm text-zinc-500">
+                {selectedPk ? (
                   <button
                     type="button"
-                    onClick={() => choosePk(pk)}
-                    className="rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white"
+                    onClick={() => setShowPicker(true)}
+                    className="max-w-full truncate text-left font-medium text-blue-700 hover:underline"
                   >
-                    Pilih Debitur
+                    {titleCase(selectedPk.nama_debitur)} ·{" "}
+                    {selectedPk.jenis_pengajuan_kredit} · ganti debitur
                   </button>
-                </div>
-              ))}
-
-              {!visiblePk.length && (
-                <div className="p-8 text-center text-sm text-zinc-500">
-                  Tidak ada data PK KUR yang sesuai pada unit ini.
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* FORM INPUT */}
-      {entryMode === "form" && (
-        <form onSubmit={handleDownload} className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-4">
-            <div>
-              <div className="text-xs text-zinc-500">Metode pengisian</div>
-
-              <div className="font-semibold text-zinc-900">
-                {selectedPk ? "Database PK KUR" : "Input Manual"}
+                ) : (
+                  "Isi sendiri, atau ambil dari Database PK (KUR dan KPP)."
+                )}
               </div>
-
-              {selectedPk && (
-                <div className="mt-1 text-xs text-zinc-500">
-                  {selectedPk.nomor_pk || "Nomor PK tidak tersedia"}
-                </div>
-              )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setEntryMode("choose");
-                setSelectedPk(null);
-              }}
-              className="text-sm font-medium text-zinc-600 hover:text-zinc-900"
-            >
-              Ganti metode input
-            </button>
           </div>
 
           <Section
@@ -873,8 +924,8 @@ export default function SuratAsnPolri({ onBack }) {
                 required
                 className="min-h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 py-3 text-[15px] outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
               >
-                <option value="Perkebunan Kelapa Sawit">
-                  Perkebunan Kelapa Sawit
+                <option value="Perkebunan Sawit">
+                  Perkebunan Sawit
                 </option>
 
                 <option value="Perdagangan dan Toko">
@@ -938,13 +989,30 @@ export default function SuratAsnPolri({ onBack }) {
 
             <button
               type="submit"
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-3 text-sm font-semibold text-white hover:bg-zinc-700"
+              disabled={makingPdf}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-3 text-sm font-semibold text-white hover:bg-zinc-700 disabled:opacity-60"
             >
               <FileDown size={17} />
-              Unduh PDF
+              {makingPdf ? "Membuat PDF..." : "Unduh PDF"}
             </button>
           </div>
         </form>
+
+        <aside className="min-w-0 xl:sticky xl:top-4">
+          <PreviewSurat data={letter} />
+        </aside>
+        </div>
+      )}
+
+      {showPicker && (
+        <PkPickerModal
+          unitUuid={activeUnitUuid}
+          jenisBoleh={KREDIT_BOLEH}
+          mksId={mksId}
+          judul="Pilih debitur KUR / KPP"
+          onPick={choosePk}
+          onClose={() => setShowPicker(false)}
+        />
       )}
     </div>
   );

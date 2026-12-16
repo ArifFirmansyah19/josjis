@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Search,
   RefreshCw,
   FileText,
   Files,
   FileImage,
+  Database,
+  PencilLine,
   ShieldCheck,
   Building2,
   ChevronRight,
@@ -23,6 +25,8 @@ import { jsPDF } from "jspdf";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
+
+import PkPickerModal from "./PkPickerModal";
 
 const DOCUMENTS = [
   {
@@ -137,6 +141,7 @@ const EMPTY_FORM = {
   pemilikPasanganGender: "P",
   pemilikPasanganNik: "",
   pemilikSamaAlamatDebitur: false,
+  pemilikHubungan: "ORANG_TUA",
   nomorPk: "",
   tanggalPk: "",
   jenisFasilitas: "KUR",
@@ -303,8 +308,352 @@ function formatNumber(value) {
   return numeric(value).toLocaleString("id-ID");
 }
 
-function createSkmPdf({ form, kind }) {
+/* ------------------------------------------------------------
+ * KETENTUAN SKM AGUNAN
+ * 1) Agunan harus milik PIHAK KETIGA (ayah/ibu debitur, pasangan, orang
+ *    tua pasangan, dst), bukan atas nama debitur sendiri.
+ * 2) Agunan yang diikat: KUM > Rp25 jt s.d. Rp500 jt, atau
+ *    KUR/KPP > Rp100 jt s.d. Rp500 jt.
+ * ------------------------------------------------------------ */
+const BATAS_ATAS_IKAT = 500000000;
+const BATAS_BAWAH_KUM = 25000000;
+const BATAS_BAWAH_KUR = 100000000;
+
+function limitMemenuhi(jenis, limit) {
+  const j = String(jenis || "").toUpperCase();
+  const nilai = Number(limit || 0);
+
+  if (nilai > BATAS_ATAS_IKAT) return false;
+  if (j === "KUM") return nilai > BATAS_BAWAH_KUM;
+  if (j === "KUR" || j === "KPP") return nilai > BATAS_BAWAH_KUR;
+
+  return false;
+}
+
+const normalNama = (v) =>
+  String(v || "")
+    .toLocaleLowerCase("id-ID")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const HUBUNGAN_SENDIRI = /^(debitur|sendiri|diri sendiri)$/i;
+
+function agunanPihakKetiga(item, namaDebitur) {
+  const hubungan = String(item?.hubungan_dengan_debitur || "").trim();
+  const pemilik = normalNama(item?.nama_pemilik);
+
+  if (!hubungan || HUBUNGAN_SENDIRI.test(hubungan)) return false;
+  if (pemilik && pemilik === normalNama(namaDebitur)) return false;
+
+  return true;
+}
+
+const SKM_KOLOM = `
+  id, unit_id, cif, nama_debitur, nomor_ktp, tempat_lahir, tanggal_lahir,
+  jenis_kelamin, status_debitur, nomor_pk, tanggal_pk, jenis_pengajuan_kredit,
+  limit_kredit, rekening_kredit, alamat_jalan, rt, rw, alamat_desa_kelurahan,
+  alamat_kecamatan, alamat_kabupaten, nama_pasangan, nik_pasangan,
+  pk_agunan!inner (
+    id, jenis_agunan, nama_pemilik, nomor_ktp_pemilik, hubungan_dengan_debitur,
+    nomor_sertifikat, desa_kelurahan, luas_tanah,
+    pemilik_alamat_jalan, pemilik_alamat_rt, pemilik_alamat_rw,
+    pemilik_alamat_desa, pemilik_alamat_kecamatan, pemilik_alamat_kabupaten,
+    agunan:agunan_id (tipe_agunan)
+  )
+`;
+
+// Syarat di database: jenis + rentang limit + agunan milik pihak ketiga.
+function filterSkm(query) {
+  return query
+    .in("jenis_pengajuan_kredit", ["KUM", "KUR", "KPP"])
+    .gt("limit_kredit", BATAS_BAWAH_KUM)
+    .lte("limit_kredit", BATAS_ATAS_IKAT)
+    .or(
+      `and(jenis_pengajuan_kredit.eq.KUM,limit_kredit.gt.${BATAS_BAWAH_KUM}),and(jenis_pengajuan_kredit.in.(KUR,KPP),limit_kredit.gt.${BATAS_BAWAH_KUR})`,
+    )
+    .not("pk_agunan.hubungan_dengan_debitur", "is", null)
+    .neq("pk_agunan.hubungan_dengan_debitur", "")
+    .not("pk_agunan.hubungan_dengan_debitur", "ilike", "debitur")
+    .not("pk_agunan.hubungan_dengan_debitur", "ilike", "sendiri")
+    .not("pk_agunan.hubungan_dengan_debitur", "ilike", "diri sendiri");
+}
+
+function agunanSkmDari(pk) {
+  return (pk?.pk_agunan || []).filter((a) =>
+    agunanPihakKetiga(a, pk.nama_debitur),
+  );
+}
+
+function saringSkm(pk) {
+  return (
+    limitMemenuhi(pk.jenis_pengajuan_kredit, pk.limit_kredit) &&
+    agunanSkmDari(pk).length > 0
+  );
+}
+
+function infoSkm(pk) {
+  const daftar = agunanSkmDari(pk);
+  const pertama = daftar[0];
+
+  return `Agunan ${titleCase(pertama?.nama_pemilik || "-")} (${titleCase(
+    pertama?.hubungan_dengan_debitur || "-",
+  )})${daftar.length > 1 ? ` + ${daftar.length - 1} agunan lain` : ""} · ${formatRupiah(pk.limit_kredit)}`;
+}
+
+// Bila pemilik agunan adalah PASANGAN debitur, identitasnya otomatis
+// mengikuti data pasangan di bagian debitur (nama, jenis kelamin, NIK),
+// dan "pasangan pemilik" otomatis berisi data debitur sendiri.
+function sinkronPasanganPemilik(f) {
+  return {
+    pemilikNama: f.debiturPasanganNama,
+    pemilikGender: f.debiturPasanganGender,
+    pemilikNik: f.debiturPasanganNik,
+    pemilikStatusPerkawinan: "MENIKAH",
+    pemilikPasanganNama: f.debiturNama,
+    pemilikPasanganGender: f.debiturGender,
+    pemilikPasanganNik: f.debiturNik,
+    pemilikSamaAlamatDebitur: true,
+    pemilikJalan: f.debiturJalan,
+    pemilikRt: f.debiturRt,
+    pemilikRw: f.debiturRw,
+    pemilikDesa: f.debiturDesa,
+    pemilikKecamatan: f.debiturKecamatan,
+    pemilikKabupaten: f.debiturKabupaten,
+  };
+}
+
+function hubunganDari(text) {
+  const v = String(text || "").toLowerCase();
+
+  if (/^(istri|suami|pasangan|spouse)$/.test(v.trim())) return "PASANGAN";
+  if (/mertua|(orang tua|ayah|ibu|bapak).*(pasangan|istri|suami|spouse)/.test(v))
+    return "ORANG_TUA_PASANGAN";
+  if (/orang tua|ayah|ibu|bapak/.test(v)) return "ORANG_TUA";
+
+  return "LAINNYA";
+}
+
+function jkDari(value, bawaan = "L") {
+  if (!value) return bawaan;
+
+  return /perempuan|wanita|^p$/i.test(String(value)) ? "P" : "L";
+}
+
+function perkawinanDari(status, gender) {
+  const v = String(status || "").toLowerCase();
+
+  if (/belum/.test(v) || /lajang/.test(v)) return "BELUM_MENIKAH";
+  if (/menikah|kawin/.test(v)) return "MENIKAH";
+  if (/duda/.test(v)) return "DUDA";
+  if (/janda/.test(v)) return "JANDA";
+  if (/cerai/.test(v)) return gender === "P" ? "JANDA" : "DUDA";
+
+  return "BELUM_MENIKAH";
+}
+
+// Isi surat (teks + tanda tangan) disusun sekali di sini, lalu dipakai
+// oleh PDF dan oleh pratinjau di layar sehingga keduanya selalu sama.
+function buildSkmDoc(form, kind) {
   const isInventory = kind === "persediaan";
+  const blocks = [];
+  const add = (text, options = {}) => blocks.push({ text, ...options });
+  const dateText = indoDate(form.tanggalDokumen);
+  const unitName =
+    form.unitCode === "JKK2" ? "Kuamang Kuning 2" : "Kuamang Kuning 1";
+  const officer = `${titleCase(form.pejabatNama)} selaku ${form.pejabatJabatan} Unit ${unitName}`;
+  const debtor = titleCase(form.debiturNama);
+  const owner = titleCase(form.pemilikNama);
+  const debtorAge = ageAt(form.debiturTglLahir, form.tanggalDokumen);
+  const ownerAge = ageAt(form.pemilikTglLahir, form.tanggalDokumen);
+  const facility = String(form.jenisFasilitas || "").toUpperCase();
+  const pkDate = formatTanggal(form.tanggalPk);
+  const agreement = `akta Perjanjian Kredit No ${form.nomorPk || "................"} Tanggal ${pkDate || "................"}`;
+  const debtorMarried = isMarried(form.debiturStatusPerkawinan);
+  const ownerMarried = isMarried(form.pemilikStatusPerkawinan);
+  const collaterals =
+    Array.isArray(form.agunanList) && form.agunanList.length
+      ? form.agunanList
+      : [
+          {
+            jenisDokumen: form.jenisDokumen,
+            jenisDokumenLainnya: form.jenisDokumenLainnya,
+            nomorDokumen: form.nomorDokumen,
+            desaAgunan: form.desaAgunan,
+            atasNamaDokumen: form.atasNamaDokumen,
+            luasAgunan: form.luasAgunan,
+          },
+        ];
+
+  add(`Pada hari ini ${dateText}, yang bertanda tangan di bawah ini:`, {
+    gap: 3.5,
+  });
+
+  const grantor = isInventory
+    ? {
+        gender: form.debiturGender,
+        name: debtor,
+        age: debtorAge,
+        address: personAddress(form, "debitur"),
+        nik: form.debiturNik,
+        kabupaten: form.debiturKabupaten,
+        married: debtorMarried,
+        spouseGender: form.debiturPasanganGender,
+        spouseName: form.debiturPasanganNama,
+        spouseNik: form.debiturPasanganNik,
+      }
+    : {
+        gender: form.pemilikGender,
+        name: owner,
+        age: ownerAge,
+        address: personAddress(form, "pemilik"),
+        nik: form.pemilikNik,
+        kabupaten: form.pemilikKabupaten,
+        married: ownerMarried,
+        spouseGender: form.pemilikPasanganGender,
+        spouseName: form.pemilikPasanganNama,
+        spouseNik: form.pemilikPasanganNik,
+      };
+  const spouseClause = grantor.married
+    ? ` dan untuk melakukan perbuatan hukum telah mendapat persetujuan dari ${salutation(grantor.spouseGender)} ${titleCase(grantor.spouseName)}, pemegang KTP no. ${grantor.spouseNik}, yang turut hadir dan menandatangani akta ini`
+    : " dan untuk melakukan perbuatan hukum dan menandatangani akta ini";
+  const grantorLine = `${salutation(grantor.gender)} ${grantor.name}, ${grantor.age} tahun, bertempat tinggal di ${grantor.address}, pemegang KTP. no. ${grantor.nik} diterbitkan oleh Dinas Kependudukan dan Pencatatan Sipil Kabupaten ${titleCase(grantor.kabupaten)}${spouseClause}, untuk selanjutnya disebut: "PEMBERI KUASA".`;
+  add(grantorLine, { gap: 5 });
+
+  add(
+    "PEMBERI KUASA dengan ini menerangkan terlebih dahulu hal-hal sebagai berikut:",
+    { gap: 2.5 },
+  );
+  if (isInventory) {
+    const stockValue = formatRupiah(numeric(form.limitKredit));
+    add(
+      "1. Bahwa PEMBERI KUASA adalah sebagai pemilik yang atas barang-barang berupa:",
+      { indent: 3, gap: 1.2 },
+    );
+    add(
+      `${collateralType(form)} senilai ${stockValue} yang selanjutnya dalam akta ini disebut "Agunan".`,
+      { indent: 3, gap: 3 },
+    );
+  } else {
+    add(
+      "1. Bahwa PEMBERI KUASA adalah sebagai pemilik yang atas barang-barang berupa:",
+      { indent: 3, gap: 1.2 },
+    );
+    collaterals.forEach((item, index) => {
+      const type =
+        item.jenisDokumen === "LAINNYA"
+          ? titleCase(item.jenisDokumenLainnya)
+          : item.jenisDokumen || "SHM";
+      const number = String(item.nomorDokumen || "................").trim();
+      const village = titleCase(item.desaAgunan || "");
+      const registeredName = titleCase(
+        item.atasNamaDokumen || form.pemilikNama,
+      );
+      const area = item.luasAgunan
+        ? `${formatNumber(item.luasAgunan)} M2`
+        : "................ M2";
+      const villageText = village ? ` ${village}` : "";
+      add(
+        `${letterLabel(index)}. ${type} Nomor ${number}${villageText ? ` Desa${villageText}` : ""} tercatat atas nama ${registeredName} seluas ${area} yang selanjutnya dalam akta ini disebut "Agunan".`,
+        { indent: 8, gap: index === collaterals.length - 1 ? 2.2 : 0.7 },
+      );
+    });
+  }
+  const pointTwoText = isInventory
+    ? `2. Bahwa PEMBERI KUASA telah memperoleh fasilitas kredit ${facility} atas nama ${debtor} berdasarkan ${agreement} selanjutnya disebut "Perjanjian Kredit".`
+    : `2. Bahwa PEMBERI KUASA telah mengetahui pemberian fasilitas kredit ${facility} atas nama ${debtor} berdasarkan ${agreement} selanjutnya disebut "Perjanjian Kredit".`;
+
+  add(pointTwoText, { indent: 3, gap: 2.2 });
+  add(
+    "3. Kuasa yang diberikan oleh PEMBERI KUASA baru dapat digunakan apabila PEMBERI KUASA telah wanprestasi/ingkar janji/lalai berdasarkan Perjanjian Kredit.",
+    { indent: 3, gap: 5 },
+  );
+  add(
+    "Bahwa PEMBERI KUASA dengan ini memberikan kuasa dan kewenangan sepenuhnya kepada:",
+    { gap: 2.5 },
+  );
+  add(
+    `PT Bank Mandiri (Persero) Tbk. berkedudukan di Jakarta Selatan dan berkantor pusat di Jl. Jend. Gatot Subroto Kav. 36-38 Jakarta 12190, didirikan berdasarkan hukum negara Republik Indonesia, dalam hal ini diwakili oleh ${officer}, oleh karena itu sah bertindak untuk dan atas nama PT Bank Mandiri (Persero) Tbk., selanjutnya disebut: "PENERIMA KUASA" KHUSUS.`,
+    { gap: 5 },
+  );
+  add(
+    "Untuk dan atas nama PEMBERI KUASA melakukan tindakan-tindakan hukum sebagai berikut:",
+    { gap: 4 },
+  );
+  const clauses = [
+    "Melepaskan hak atau menjual/memindahtangankan dalam bentuk apapun juga kepada orang atau pihak siapa dan manapun atas Agunan.",
+    "Menawarkan kepada siapapun juga termasuk kepada dirinya sendiri sebagai PENERIMA KUASA.",
+    "Menentukan pembeli dan nilai/harga penjualan atas Agunan termasuk menerima pembayarannya dan menggunakannya untuk melunasi/mengurangi kewajiban PEMBERI KUASA berdasarkan Perjanjian Kredit.",
+    "Membayar biaya-biaya dan ongkos yang timbul berkenaan dengan penjualan Agunan.",
+    "Menyatakan sisa kewajiban tetap menjadi tanggung jawab PEMBERI KUASA jika hasil penjualan tidak mencukupi untuk pelunasan kewajiban PEMBERI KUASA, dan PENERIMA KUASA tetap berhak melakukan upaya-upaya penagihan sesuai Perjanjian Kredit.",
+    "Menghadap pejabat-pejabat yang berwenang, memberikan keterangan-keterangan atau penjelasan-penjelasan, melakukan penolakan, menandatangani akta-akta atau dokumen-dokumen yang berhubungan dengan itu.",
+    "Melakukan tindakan apapun juga yang dianggap perlu sehubungan dengan pelaksanaan pemberian kuasa ini tanpa ada yang dikecualikan.",
+  ];
+  clauses.forEach((clause, index) =>
+    add(`${index + 1}. ${clause}`, { indent: 0, gap: 1.8 }),
+  );
+  add(
+    "Sehubungan dengan pemberian kuasa ini, maka PEMBERI KUASA dengan ini membebaskan PENERIMA KUASA dari segala risiko ataupun kerugian yang timbul akibat dari tuntutan pihak ketiga lainnya.",
+    { gap: 3 },
+  );
+  add(
+    "Kuasa ini diberikan dengan Hak Substitusi dan tidak dapat ditarik kembali, diubah, dan atau tidak akan berakhir dikarenakan sebab-sebab yang tercantum dalam pasal 1813, 1814 dan 1816 Kitab Undang-Undang Hukum Perdata atau dikarenakan sebab apapun juga tanpa persetujuan tertulis terlebih dahulu dari PENERIMA KUASA.",
+    { gap: 3 },
+  );
+  add(
+    "Demikian Surat Kuasa ini dibuat dan akan berakhir setelah adanya pemberitahuan dari PENERIMA KUASA yang menyatakan bahwa seluruh kewajiban PEMBERI KUASA sehubungan dengan Perjanjian Kredit tersebut diatas berakhir/dinyatakan selesai/lunas.",
+    { gap: 4 },
+  );
+
+
+  const bankName = "PT. Bank Mandiri (Persero), Tbk";
+  const unitLine = unitName;
+  const officerName = titleCase(form.pejabatNama);
+  const items = [];
+  const text = (t, x, dy, size = 10, align) =>
+    items.push({ type: "text", text: t, x, dy, size, align });
+  const box = (x, dy, w, h) => items.push({ type: "box", x, dy, w, h });
+
+  if (grantor.married) {
+    const xGrantor = 22;
+    const xSpouse = 82;
+    const xBank = 139;
+    text("Pemberi Kuasa,", xGrantor, 0);
+    text("Menyetujui,", xSpouse, 0);
+    text("Penerima Kuasa,", xBank, 0);
+    text(bankName, xBank, 5, 9);
+    text(unitLine, xBank, 9, 9);
+    box(xGrantor, 17, 22, 12);
+    text("Meterai 10.000", xGrantor + 11, 24, 8, "center");
+    text(grantor.name, xGrantor, 43);
+    text(titleCase(grantor.spouseName), xSpouse, 43);
+    text(officerName, xBank, 43, 9);
+  } else {
+    const xGrantor = 31;
+    const xBank = 112;
+    text("Pemberi Kuasa,", xGrantor, 0);
+    text("Penerima Kuasa,", xBank, 0);
+    text(bankName, xBank, 5, 9);
+    text(unitLine, xBank, 9, 9);
+    box(xGrantor, 17, 22, 12);
+    text("Meterai 10.000", xGrantor + 11, 24, 8, "center");
+    text(grantor.name, xGrantor, 43);
+    text(officerName, xBank, 43, 9);
+  }
+
+  const suffix = isInventory ? "SKM-Persediaan" : "SKM-Pihak-Ketiga";
+  const filenameName =
+    (isInventory ? debtor : owner).replace(/[^a-z0-9]+/gi, "-") || "Debitur";
+
+  return {
+    title: "SURAT KUASA MENJUAL AGUNAN",
+    blocks,
+    items,
+    filename: `${suffix}-${filenameName}.pdf`,
+  };
+}
+
+function createSkmPdf({ form, kind }) {
+  const model = buildSkmDoc(form, kind);
   // Template SKM Pihak Ketiga: A4 portrait, margin 1 inch atas/bawah dan 0,75 inch kiri/kanan.
   const doc = new jsPDF({
     orientation: "portrait",
@@ -350,211 +699,279 @@ function createSkmPdf({ form, kind }) {
     y += lines.length * lineStep + gap;
     setBody();
   };
-  const dateText = indoDate(form.tanggalDokumen);
-  const unitName =
-    form.unitCode === "JKK2" ? "Kuamang Kuning 2" : "Kuamang Kuning 1";
-  const officer = `${titleCase(form.pejabatNama)} selaku ${form.pejabatJabatan} Unit ${unitName}`;
-  const debtor = titleCase(form.debiturNama);
-  const owner = titleCase(form.pemilikNama);
-  const debtorAge = ageAt(form.debiturTglLahir, form.tanggalDokumen);
-  const ownerAge = ageAt(form.pemilikTglLahir, form.tanggalDokumen);
-  const facility = String(form.jenisFasilitas || "").toUpperCase();
-  const pkDate = formatTanggal(form.tanggalPk);
-  const agreement = `akta Perjanjian Kredit No ${form.nomorPk || "................"} Tanggal ${pkDate || "................"}`;
-  const debtorMarried = isMarried(form.debiturStatusPerkawinan);
-  const ownerMarried = isMarried(form.pemilikStatusPerkawinan);
-  const collaterals =
-    Array.isArray(form.agunanList) && form.agunanList.length
-      ? form.agunanList
-      : [
-          {
-            jenisDokumen: form.jenisDokumen,
-            jenisDokumenLainnya: form.jenisDokumenLainnya,
-            nomorDokumen: form.nomorDokumen,
-            desaAgunan: form.desaAgunan,
-            atasNamaDokumen: form.atasNamaDokumen,
-            luasAgunan: form.luasAgunan,
-          },
-        ];
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(14);
-  doc.text("SURAT KUASA MENJUAL AGUNAN", pageWidth / 2, y, { align: "center" });
+  doc.text(model.title, pageWidth / 2, y, { align: "center" });
   y += 12;
-  paragraph(`Pada hari ini ${dateText}, yang bertanda tangan di bawah ini:`, {
-    gap: 3.5,
-  });
 
-  const grantor = isInventory
-    ? {
-        gender: form.debiturGender,
-        name: debtor,
-        age: debtorAge,
-        address: personAddress(form, "debitur"),
-        nik: form.debiturNik,
-        kabupaten: form.debiturKabupaten,
-        married: debtorMarried,
-        spouseGender: form.debiturPasanganGender,
-        spouseName: form.debiturPasanganNama,
-        spouseNik: form.debiturPasanganNik,
-      }
-    : {
-        gender: form.pemilikGender,
-        name: owner,
-        age: ownerAge,
-        address: personAddress(form, "pemilik"),
-        nik: form.pemilikNik,
-        kabupaten: form.pemilikKabupaten,
-        married: ownerMarried,
-        spouseGender: form.pemilikPasanganGender,
-        spouseName: form.pemilikPasanganNama,
-        spouseNik: form.pemilikPasanganNik,
-      };
-  const spouseClause = grantor.married
-    ? ` dan untuk melakukan perbuatan hukum telah mendapat persetujuan dari ${salutation(grantor.spouseGender)} ${titleCase(grantor.spouseName)}, pemegang KTP no. ${grantor.spouseNik}, yang turut hadir dan menandatangani akta ini`
-    : " dan untuk melakukan perbuatan hukum dan menandatangani akta ini";
-  const grantorLine = `${salutation(grantor.gender)} ${grantor.name}, ${grantor.age} tahun, bertempat tinggal di ${grantor.address}, pemegang KTP. no. ${grantor.nik} diterbitkan oleh Dinas Kependudukan dan Pencatatan Sipil Kabupaten ${titleCase(grantor.kabupaten)}${spouseClause}, untuk selanjutnya disebut: "PEMBERI KUASA".`;
-  paragraph(grantorLine, { gap: 5 });
-
-  paragraph(
-    "PEMBERI KUASA dengan ini menerangkan terlebih dahulu hal-hal sebagai berikut:",
-    { gap: 2.5 },
-  );
-  if (isInventory) {
-    const stockValue = formatRupiah(numeric(form.limitKredit));
-    paragraph(
-      "1. Bahwa PEMBERI KUASA adalah sebagai pemilik yang atas barang-barang berupa:",
-      { indent: 3, gap: 1.2 },
-    );
-    paragraph(
-      `${collateralType(form)} senilai ${stockValue} yang selanjutnya dalam akta ini disebut "Agunan".`,
-      { indent: 3, gap: 3 },
-    );
-  } else {
-    paragraph(
-      "1. Bahwa PEMBERI KUASA adalah sebagai pemilik yang atas barang-barang berupa:",
-      { indent: 3, gap: 1.2 },
-    );
-    collaterals.forEach((item, index) => {
-      const type =
-        item.jenisDokumen === "LAINNYA"
-          ? titleCase(item.jenisDokumenLainnya)
-          : item.jenisDokumen || "SHM";
-      const number = String(item.nomorDokumen || "................").trim();
-      const village = titleCase(item.desaAgunan || "");
-      const registeredName = titleCase(
-        item.atasNamaDokumen || form.pemilikNama,
-      );
-      const area = item.luasAgunan
-        ? `${formatNumber(item.luasAgunan)} M2`
-        : "................ M2";
-      const villageText = village ? ` ${village}` : "";
-      paragraph(
-        `${letterLabel(index)}. ${type} Nomor ${number}${villageText ? ` Desa${villageText}` : ""} tercatat atas nama ${registeredName} seluas ${area} yang selanjutnya dalam akta ini disebut "Agunan".`,
-        { indent: 8, gap: 0.7 },
-      );
-    });
-    y += 1.5;
-  }
-  const pointTwoText = isInventory
-    ? `2. Bahwa PEMBERI KUASA telah memperoleh fasilitas kredit ${facility} atas nama ${debtor} berdasarkan ${agreement} selanjutnya disebut "Perjanjian Kredit".`
-    : `2. Bahwa PEMBERI KUASA telah mengetahui pemberian fasilitas kredit ${facility} atas nama ${debtor} berdasarkan ${agreement} selanjutnya disebut "Perjanjian Kredit".`;
-
-  paragraph(pointTwoText, { indent: 3, gap: 2.2 });
-  paragraph(
-    "3. Kuasa yang diberikan oleh PEMBERI KUASA baru dapat digunakan apabila PEMBERI KUASA telah wanprestasi/ingkar janji/lalai berdasarkan Perjanjian Kredit.",
-    { indent: 3, gap: 5 },
-  );
-  paragraph(
-    "Bahwa PEMBERI KUASA dengan ini memberikan kuasa dan kewenangan sepenuhnya kepada:",
-    { gap: 2.5 },
-  );
-  paragraph(
-    `PT Bank Mandiri (Persero) Tbk. berkedudukan di Jakarta Selatan dan berkantor pusat di Jl. Jend. Gatot Subroto Kav. 36-38 Jakarta 12190, didirikan berdasarkan hukum negara Republik Indonesia, dalam hal ini diwakili oleh ${officer}, oleh karena itu sah bertindak untuk dan atas nama PT Bank Mandiri (Persero) Tbk., selanjutnya disebut: "PENERIMA KUASA" KHUSUS.`,
-    { gap: 5 },
-  );
-  paragraph(
-    "Untuk dan atas nama PEMBERI KUASA melakukan tindakan-tindakan hukum sebagai berikut:",
-    { gap: 4 },
-  );
-  const clauses = [
-    "Melepaskan hak atau menjual/memindahtangankan dalam bentuk apapun juga kepada orang atau pihak siapa dan manapun atas Agunan.",
-    "Menawarkan kepada siapapun juga termasuk kepada dirinya sendiri sebagai PENERIMA KUASA.",
-    "Menentukan pembeli dan nilai/harga penjualan atas Agunan termasuk menerima pembayarannya dan menggunakannya untuk melunasi/mengurangi kewajiban PEMBERI KUASA berdasarkan Perjanjian Kredit.",
-    "Membayar biaya-biaya dan ongkos yang timbul berkenaan dengan penjualan Agunan.",
-    "Menyatakan sisa kewajiban tetap menjadi tanggung jawab PEMBERI KUASA jika hasil penjualan tidak mencukupi untuk pelunasan kewajiban PEMBERI KUASA, dan PENERIMA KUASA tetap berhak melakukan upaya-upaya penagihan sesuai Perjanjian Kredit.",
-    "Menghadap pejabat-pejabat yang berwenang, memberikan keterangan-keterangan atau penjelasan-penjelasan, melakukan penolakan, menandatangani akta-akta atau dokumen-dokumen yang berhubungan dengan itu.",
-    "Melakukan tindakan apapun juga yang dianggap perlu sehubungan dengan pelaksanaan pemberian kuasa ini tanpa ada yang dikecualikan.",
-  ];
-  clauses.forEach((clause, index) =>
-    paragraph(`${index + 1}. ${clause}`, { indent: 0, gap: 1.8 }),
-  );
-  paragraph(
-    "Sehubungan dengan pemberian kuasa ini, maka PEMBERI KUASA dengan ini membebaskan PENERIMA KUASA dari segala risiko ataupun kerugian yang timbul akibat dari tuntutan pihak ketiga lainnya.",
-    { gap: 3 },
-  );
-  paragraph(
-    "Kuasa ini diberikan dengan Hak Substitusi dan tidak dapat ditarik kembali, diubah, dan atau tidak akan berakhir dikarenakan sebab-sebab yang tercantum dalam pasal 1813, 1814 dan 1816 Kitab Undang-Undang Hukum Perdata atau dikarenakan sebab apapun juga tanpa persetujuan tertulis terlebih dahulu dari PENERIMA KUASA.",
-    { gap: 3 },
-  );
-  paragraph(
-    "Demikian Surat Kuasa ini dibuat dan akan berakhir setelah adanya pemberitahuan dari PENERIMA KUASA yang menyatakan bahwa seluruh kewajiban PEMBERI KUASA sehubungan dengan Perjanjian Kredit tersebut diatas berakhir/dinyatakan selesai/lunas.",
-    { gap: 4 },
-  );
+  model.blocks.forEach((block) => paragraph(block.text, block));
 
   // Tanda tangan mengikuti akhir isi surat setelah dua baris kosong.
   // Hanya pindah ke halaman berikutnya bila ruang tanda tangan memang tidak cukup.
   y += 8.4;
   addPageIfNeeded(62);
   const signatureY = y;
-  const bankName = "PT. Bank Mandiri (Persero), Tbk";
-  const unitLine = unitName;
+
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  if (grantor.married) {
-    // Setiap baris dalam masing-masing blok dimulai dari koordinat kiri yang sama.
-    const xGrantor = 22;
-    const xSpouse = 82;
-    const xBank = 139;
-    doc.text("Pemberi Kuasa,", xGrantor, signatureY);
-    doc.text("Menyetujui,", xSpouse, signatureY);
-    doc.text("Penerima Kuasa,", xBank, signatureY);
-    doc.setFontSize(9);
-    doc.text(bankName, xBank, signatureY + 5);
-    doc.text(unitLine, xBank, signatureY + 9);
-    doc.rect(xGrantor, signatureY + 17, 22, 12);
-    doc.setFontSize(8);
-    doc.text("Meterai 10.000", xGrantor + 11, signatureY + 24, {
-      align: "center",
+
+  model.items.forEach((item) => {
+    if (item.type === "box") {
+      doc.rect(item.x, signatureY + item.dy, item.w, item.h);
+      return;
+    }
+
+    doc.setFontSize(item.size);
+    doc.text(
+      item.text,
+      item.x,
+      signatureY + item.dy,
+      item.align ? { align: item.align } : undefined,
+    );
+  });
+
+  doc.save(model.filename);
+}
+
+// Pemisahan halaman untuk pratinjau: memakai aturan yang sama persis dengan
+// PDF (satu paragraf tidak dipotong; batas bawah 270 mm; tanda tangan butuh
+// ruang 62 mm, kalau kurang pindah ke halaman baru).
+let skmPengukur = null;
+
+function paginateSkm(model) {
+  if (!skmPengukur) {
+    skmPengukur = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a4",
     });
-    doc.setFontSize(10);
-    doc.text(grantor.name, xGrantor, signatureY + 43);
-    doc.text(titleCase(grantor.spouseName), xSpouse, signatureY + 43);
-    doc.setFontSize(9);
-    doc.text(titleCase(form.pejabatNama), xBank, signatureY + 43);
-  } else {
-    const xGrantor = 31;
-    const xBank = 112;
-    doc.text("Pemberi Kuasa,", xGrantor, signatureY);
-    doc.text("Penerima Kuasa,", xBank, signatureY);
-    doc.setFontSize(9);
-    doc.text(bankName, xBank, signatureY + 5);
-    doc.text(unitLine, xBank, signatureY + 9);
-    doc.rect(xGrantor, signatureY + 17, 22, 12);
-    doc.setFontSize(8);
-    doc.text("Meterai 10.000", xGrantor + 11, signatureY + 24, {
-      align: "center",
-    });
-    doc.setFontSize(10);
-    doc.text(grantor.name, xGrantor, signatureY + 43);
-    doc.setFontSize(9);
-    doc.text(titleCase(form.pejabatNama), xBank, signatureY + 43);
   }
 
-  const suffix = isInventory ? "SKM-Persediaan" : "SKM-Pihak-Ketiga";
-  const filenameName =
-    (isInventory ? debtor : owner).replace(/[^a-z0-9]+/gi, "-") || "Debitur";
-  doc.save(`${suffix}-${filenameName}.pdf`);
+  const doc = skmPengukur;
+  const width = 210 - 19.05 * 2;
+  const pages = [{ blocks: [], signature: null }];
+  let y = 25.4 + 12; // judul
+
+  const halamanBaru = () => {
+    pages.push({ blocks: [], signature: null });
+    y = 25.4;
+  };
+
+  model.blocks.forEach((block) => {
+    const {
+      bold = false,
+      indent = 0,
+      gap = 2.1,
+      fontSize = 10,
+      lineHeight = 1.18,
+    } = block;
+
+    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.setFontSize(fontSize);
+
+    const lines = doc.splitTextToSize(String(block.text || ""), width - indent);
+    const needed = lines.length * (fontSize * 0.3528 * lineHeight) + gap;
+
+    if (y + needed > 270) halamanBaru();
+
+    pages[pages.length - 1].blocks.push(block);
+    y += needed;
+  });
+
+  y += 8.4;
+
+  let jarakTtd = 8.4;
+
+  if (y + 62 > 270) {
+    halamanBaru();
+    jarakTtd = 0;
+  }
+
+  pages[pages.length - 1].signature = { gap: jarakTtd };
+
+  return pages;
+}
+
+// mm (satuan PDF) -> em. Pada kertas pratinjau 1em = 10 pt = 3,528 mm.
+const emMm = (mm) => `${(mm / 3.528).toFixed(3)}em`;
+
+function PreviewSkm({ form }) {
+  const [jenis, setJenis] = useState("pihak-ketiga");
+  // "fit"  : lebar kertas mengikuti layar (tidak terpotong)
+  // "asli" : ukuran kertas A4 sebenarnya, digeser ke samping
+  const [mode, setMode] = useState("fit");
+
+  const model = useMemo(() => buildSkmDoc(form, jenis), [form, jenis]);
+  const pages = useMemo(() => paginateSkm(model), [model]);
+  const kiri = 19.05;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3 px-1">
+        <h3 className="font-semibold text-zinc-900">Pratinjau surat</h3>
+        <span className="text-xs text-zinc-500">
+          {pages.length} halaman · berubah saat data diisi
+        </span>
+      </div>
+
+      <div className="inline-flex w-full rounded-xl bg-zinc-100 p-1">
+        {[
+          ["pihak-ketiga", "SKM Pihak Ketiga"],
+          ["persediaan", "SKM Persediaan"],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={jenis === key}
+            onClick={() => setJenis(key)}
+            className={`min-h-10 flex-1 rounded-lg px-3 text-sm font-medium transition ${
+              jenis === key
+                ? "bg-white text-zinc-900 shadow-sm"
+                : "text-zinc-600 hover:text-zinc-900"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center justify-between gap-3 px-1 sm:hidden">
+        <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 text-xs font-medium">
+          {[
+            ["fit", "Sesuai layar"],
+            ["asli", "Ukuran asli"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setMode(key)}
+              aria-pressed={mode === key}
+              className={`rounded-md px-3 py-1.5 transition ${
+                mode === key
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:bg-zinc-100"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === "asli" && (
+          <span className="text-xs text-zinc-500">Geser ke samping</span>
+        )}
+      </div>
+
+      {/* Di layar besar tingginya dibatasi agar tidak melebihi form;
+          halaman digulir di dalam kotak ini. */}
+      <div className="overflow-auto rounded-2xl border border-zinc-200 bg-zinc-100 p-3 sm:p-4 xl:max-h-[calc(100vh-13rem)]">
+        {pages.map((page, index) => (
+          <div key={index}>
+            <div className="my-3 flex items-center gap-3 text-xs font-medium text-zinc-500 first:mt-0">
+              <span className="h-px flex-1 bg-zinc-300" />
+              Halaman {index + 1} dari {pages.length}
+              <span className="h-px flex-1 bg-zinc-300" />
+            </div>
+
+            <div
+              className={`mx-auto w-full overflow-hidden bg-white shadow-md ${
+                mode === "asli" ? "max-sm:min-w-[794px]" : ""
+              }`}
+              style={{ containerType: "inline-size", aspectRatio: "210 / 297" }}
+            >
+              <div
+                style={{
+                  fontFamily:
+                    'Arial, Helvetica, "Liberation Sans", sans-serif',
+                  fontSize: "1.6798cqw",
+                  color: "#000",
+                  padding: `${emMm(25.4)} ${emMm(19.05)} 0`,
+                }}
+              >
+                {index === 0 && (
+                  <div
+                    style={{
+                      textAlign: "center",
+                      fontWeight: 700,
+                      fontSize: "1.4em",
+                      lineHeight: 1.2,
+                      marginBottom: emMm(7.4),
+                    }}
+                  >
+                    {model.title}
+                  </div>
+                )}
+
+                {page.blocks.map((block, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      textAlign: "justify",
+                      fontWeight: block.bold ? 700 : 400,
+                      fontSize: block.fontSize
+                        ? `${block.fontSize / 10}em`
+                        : "1em",
+                      lineHeight: block.lineHeight || 1.18,
+                      paddingLeft: block.indent ? emMm(block.indent) : 0,
+                      marginBottom: emMm(block.gap ?? 2.1),
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    {block.text}
+                  </div>
+                ))}
+
+                {page.signature && (
+                  <div
+                    style={{
+                      position: "relative",
+                      marginTop: emMm(page.signature.gap),
+                      height: emMm(48),
+                    }}
+                  >
+                    {model.items.map((item, i) =>
+                      item.type === "box" ? (
+                        <div
+                          key={i}
+                          style={{
+                            position: "absolute",
+                            left: emMm(item.x - kiri),
+                            top: emMm(item.dy),
+                            width: emMm(item.w),
+                            height: emMm(item.h),
+                            border: "0.07em solid #000",
+                          }}
+                        />
+                      ) : (
+                        <div
+                          key={i}
+                          style={{
+                            position: "absolute",
+                            left: emMm(item.x - kiri),
+                            top: `calc(${emMm(item.dy)} - 0.85em)`,
+                            lineHeight: 1,
+                            whiteSpace: "nowrap",
+                            transform:
+                              item.align === "center"
+                                ? "translateX(-50%)"
+                                : undefined,
+                          }}
+                        >
+                          <span style={{ fontSize: `${item.size / 10}em` }}>
+                            {item.text}
+                          </span>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function Field({
@@ -650,7 +1067,8 @@ function Section({ title, children, note }) {
   );
 }
 
-export default function SkmAgunan({ onBack }) {
+// mksId: diisi hanya untuk akun MKS agar hanya debitur miliknya yang muncul.
+export default function SkmAgunan({ onBack, mksId = null }) {
   const { activeUnit } = useUnit();
   const [category, setCategory] = useState("Semua");
   const [documentSearch, setDocumentSearch] = useState("");
@@ -658,50 +1076,19 @@ export default function SkmAgunan({ onBack }) {
     DOCUMENTS.find((item) => item.id === "skm-agunan"),
   );
   const [selectedPk, setSelectedPk] = useState(null);
-  const [showSkmForm, setShowSkmForm] = useState(false);
-  const [entryMode, setEntryMode] = useState("choose");
+  const [showSkmForm, setShowSkmForm] = useState(true);
+  const [entryMode, setEntryMode] = useState("manual");
+  const [showPicker, setShowPicker] = useState(false);
   const [form, setForm] = useState({
     ...EMPTY_FORM,
     unitCode: activeUnit?.value || "JKK1",
   });
-  const [pkSearch, setPkSearch] = useState("");
-  const [pkRows, setPkRows] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [units, setUnits] = useState([]);
   const [officers, setOfficers] = useState([]);
   const [loadingOfficers, setLoadingOfficers] = useState(false);
   const [generating, setGenerating] = useState(false);
 
   const activeUnitUuid = UNIT_UUID[activeUnit?.value];
-  const loadPk = useCallback(async () => {
-    if (!activeUnitUuid) {
-      setPkRows([]);
-      setError("Unit belum terhubung dengan UUID database.");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      const { data, error: queryError } = await supabase
-        .from("pk")
-        .select(
-          `id, unit_id, cif, nama_debitur, nomor_ktp, nomor_aplikasi, nomor_pk, tanggal_pk, jenis_pengajuan_kredit, limit_kredit, status_pk, profesi, pk_agunan (id, jenis_agunan, nama_pemilik, peran_agunan, status_pengikatan, jenis_pengikatan, nomor_sertifikat, desa_kelurahan, luas_tanah, agunan:agunan_id (tipe_agunan))`,
-        )
-        .eq("unit_id", activeUnitUuid)
-        .order("tanggal_pk", { ascending: false })
-        .limit(200);
-      if (queryError) throw queryError;
-      setPkRows(data || []);
-    } catch (err) {
-      console.error("Gagal memuat Database PK:", err);
-      setError(err.message || "Data PK gagal dimuat.");
-      setPkRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeUnitUuid]);
-
   useEffect(() => {
     let alive = true;
     async function loadUnits() {
@@ -774,25 +1161,6 @@ export default function SkmAgunan({ onBack }) {
         (!keyword || item.name.toLowerCase().includes(keyword)),
     );
   }, [category, documentSearch]);
-  const visiblePk = useMemo(() => {
-    const keyword = pkSearch.trim().toLowerCase();
-    return pkRows.filter(
-      (pk) =>
-        (!selectedDocument || isDocumentAvailable(selectedDocument, pk)) &&
-        (!keyword ||
-          [
-            pk.nama_debitur,
-            pk.cif,
-            pk.nomor_ktp,
-            pk.nomor_aplikasi,
-            pk.nomor_pk,
-          ].some((v) =>
-            String(v || "")
-              .toLowerCase()
-              .includes(keyword),
-          )),
-    );
-  }, [pkRows, pkSearch, selectedDocument]);
   const setValue = (key, value) =>
     setForm((old) => {
       const next = { ...old, [key]: value };
@@ -818,6 +1186,30 @@ export default function SkmAgunan({ onBack }) {
       ) {
         const ownerKey = key.replace("debitur", "pemilik");
         next[ownerKey] = value;
+      }
+
+      // Pemilik agunan = pasangan debitur: ikuti data pasangan di atas.
+      if (key === "pemilikHubungan" && value === "PASANGAN") {
+        next.debiturStatusPerkawinan = "MENIKAH";
+      }
+
+      if (
+        key === "pemilikHubungan" &&
+        old.pemilikHubungan === "PASANGAN" &&
+        value !== "PASANGAN"
+      ) {
+        Object.assign(next, {
+          pemilikNama: "",
+          pemilikNik: "",
+          pemilikStatusPerkawinan: "BELUM_MENIKAH",
+          pemilikPasanganNama: "",
+          pemilikPasanganNik: "",
+          pemilikSamaAlamatDebitur: false,
+        });
+      }
+
+      if (next.pemilikHubungan === "PASANGAN") {
+        Object.assign(next, sinkronPasanganPemilik(next));
       }
 
       return next;
@@ -864,55 +1256,121 @@ export default function SkmAgunan({ onBack }) {
     onBack?.();
   }
   function choosePk(pk) {
+    const daftar = agunanSkmDari(pk);
+    const pertama = daftar[0] || {};
+    const unitCode =
+      Object.entries(UNIT_UUID).find(([, uuid]) => uuid === pk.unit_id)?.[0] ||
+      "";
+
+    const gDebitur = jkDari(pk.jenis_kelamin, "L");
+    const hubungan = String(pertama.hubungan_dengan_debitur || "");
+    const pemilikPasangan = /^(istri|suami|pasangan|spouse)$/i.test(hubungan);
+    const gPemilik = pemilikPasangan
+      ? gDebitur === "L"
+        ? "P"
+        : "L"
+      : /ibu/i.test(hubungan)
+        ? "P"
+        : "L";
+
+    const alamatDebitur = {
+      Jalan: titleCase(pk.alamat_jalan),
+      Rt: String(pk.rt || "").trim(),
+      Rw: String(pk.rw || "").trim(),
+      Desa: titleCase(pk.alamat_desa_kelurahan),
+      Kecamatan: titleCase(pk.alamat_kecamatan),
+      Kabupaten: titleCase(pk.alamat_kabupaten),
+    };
+
+    const alamatPemilik = {
+      Jalan: titleCase(pertama.pemilik_alamat_jalan),
+      Rt: String(pertama.pemilik_alamat_rt || "").trim(),
+      Rw: String(pertama.pemilik_alamat_rw || "").trim(),
+      Desa: titleCase(pertama.pemilik_alamat_desa),
+      Kecamatan: titleCase(pertama.pemilik_alamat_kecamatan),
+      Kabupaten: titleCase(pertama.pemilik_alamat_kabupaten),
+    };
+
+    const pemilikAdaAlamat = Object.values(alamatPemilik).some(Boolean);
+    const alamatPakai =
+      pemilikAdaAlamat || !pemilikPasangan ? alamatPemilik : alamatDebitur;
+
+    const statusDebitur = perkawinanDari(pk.status_debitur, gDebitur);
+    const adaPasangan = Boolean(pk.nama_pasangan);
+
     setSelectedPk(pk);
-    const firstCollateral = pk.pk_agunan?.[0];
-    setForm((old) => ({
-      ...old,
-      debiturNama: pk.nama_debitur || old.debiturNama,
-      debiturNik: pk.nomor_ktp || old.debiturNik,
-      nomorPk: pk.nomor_pk || old.nomorPk,
-      tanggalPk: pk.tanggal_pk || old.tanggalPk,
-      jenisFasilitas: getProduct(pk) || old.jenisFasilitas,
-      limitKredit: pk.limit_kredit ? String(pk.limit_kredit) : old.limitKredit,
-      pemilikNama: firstCollateral?.nama_pemilik || old.pemilikNama,
-      atasNamaDokumen: firstCollateral?.nama_pemilik || old.atasNamaDokumen,
-      jenisAgunan: tipeAgunan(firstCollateral)
-        ? [
-            "Tanah dan Bangunan",
-            "Tanah dan Rumah",
-            "Tanah Perkebunan",
-          ].includes(titleCase(tipeAgunan(firstCollateral)))
-          ? titleCase(tipeAgunan(firstCollateral))
-          : "LAINNYA"
-        : old.jenisAgunan,
-      jenisAgunanLainnya:
-        tipeAgunan(firstCollateral) &&
-        !["Tanah dan Bangunan", "Tanah dan Rumah", "Tanah Perkebunan"].includes(
-          titleCase(tipeAgunan(firstCollateral)),
-        )
-          ? titleCase(tipeAgunan(firstCollateral))
-          : old.jenisAgunanLainnya,
-      agunanList: (pk.pk_agunan || []).length
-        ? pk.pk_agunan.map((item) => ({
-            jenisDokumen: item.jenis_dokumen || item.jenis_agunan || "SHM",
-            jenisDokumenLainnya: "",
-            nomorDokumen: item.nomor_dokumen || item.nomor_sertifikat || "",
-            desaAgunan: item.desa_agunan || item.desa_kelurahan || item.desa || "",
-            atasNamaDokumen: item.nama_pemilik || "",
-            luasAgunan: String(item.luas_agunan || item.luas_tanah || item.luas || "").replace(
-              /[^0-9]/g,
-              "",
-            ),
-          }))
-        : old.agunanList,
-    }));
-    if (selectedDocument?.id === "skm-agunan") {
-      setShowSkmForm(true);
-      setEntryMode("manual");
-    } else
-      alert(
-        `PK ${pk.nama_debitur} dipilih. Formulir ${selectedDocument?.name} belum tersedia pada tahap ini.`,
-      );
+    setForm((old) => {
+      const next = {
+        ...EMPTY_FORM,
+        tanggalDokumen: old.tanggalDokumen || todayLocal(),
+        unitCode: unitCode || old.unitCode,
+        pejabatNama: old.pejabatNama,
+        pejabatJabatan: old.pejabatJabatan,
+
+        debiturNama: titleCase(pk.nama_debitur),
+        debiturGender: gDebitur,
+        debiturTglLahir: pk.tanggal_lahir || "",
+        debiturNik: pk.nomor_ktp || "",
+        debiturStatusPerkawinan: adaPasangan ? "MENIKAH" : statusDebitur,
+        debiturPasanganNama: adaPasangan ? titleCase(pk.nama_pasangan) : "",
+        debiturPasanganGender: gDebitur === "L" ? "P" : "L",
+        debiturPasanganNik: adaPasangan ? pk.nik_pasangan || "" : "",
+
+        pemilikHubungan: hubunganDari(hubungan),
+        pemilikNama: titleCase(pertama.nama_pemilik),
+        pemilikGender: gPemilik,
+        pemilikNik: pertama.nomor_ktp_pemilik || "",
+        pemilikStatusPerkawinan: pemilikPasangan ? "MENIKAH" : "BELUM_MENIKAH",
+        pemilikPasanganNama: pemilikPasangan ? titleCase(pk.nama_debitur) : "",
+        pemilikPasanganGender: pemilikPasangan ? gDebitur : "P",
+        pemilikPasanganNik: pemilikPasangan ? pk.nomor_ktp || "" : "",
+
+        nomorPk: pk.nomor_pk || "",
+        tanggalPk: pk.tanggal_pk || "",
+        jenisFasilitas: getProduct(pk) || "KUR",
+        limitKredit: pk.limit_kredit
+          ? String(Math.round(Number(pk.limit_kredit)))
+          : "",
+
+        atasNamaDokumen: titleCase(pertama.nama_pemilik),
+        agunanList: daftar.map((item) => ({
+          jenisDokumen: item.jenis_agunan || "SHM",
+          jenisDokumenLainnya: "",
+          nomorDokumen: item.nomor_sertifikat || "",
+          desaAgunan: titleCase(item.desa_kelurahan),
+          atasNamaDokumen: titleCase(item.nama_pemilik),
+          luasAgunan: item.luas_tanah
+            ? String(Math.round(Number(item.luas_tanah)))
+            : "",
+        })),
+      };
+
+      for (const [bagian, nilai] of Object.entries(alamatDebitur)) {
+        next[`debitur${bagian}`] = nilai;
+      }
+
+      for (const [bagian, nilai] of Object.entries(alamatPakai)) {
+        next[`pemilik${bagian}`] = nilai;
+      }
+
+      // Pemilik = pasangan: NIK-nya diambil dari data pasangan debitur,
+      // dan NIK debitur otomatis menjadi NIK pasangan pemilik.
+      if (next.pemilikHubungan === "PASANGAN") {
+        if (!next.debiturPasanganNama) {
+          next.debiturStatusPerkawinan = "MENIKAH";
+          next.debiturPasanganNama = titleCase(pertama.nama_pemilik);
+          next.debiturPasanganNik = pertama.nomor_ktp_pemilik || "";
+          next.debiturPasanganGender = gPemilik;
+        }
+
+        Object.assign(next, sinkronPasanganPemilik(next));
+      }
+
+      return next;
+    });
+
+    setEntryMode("database");
+    setShowPicker(false);
   }
   function validateSkm() {
     const required = [
@@ -975,6 +1433,24 @@ export default function SkmAgunan({ onBack }) {
     )
       missing.push("tanggal lahir tidak valid");
     if (numeric(form.limitKredit) <= 0) missing.push("limit pinjaman");
+    else if (!limitMemenuhi(form.jenisFasilitas, numeric(form.limitKredit)))
+      missing.push(
+        "limit di luar ketentuan SKM Agunan (KUM di atas Rp25 juta s.d. Rp500 juta, KUR/KPP di atas Rp100 juta s.d. Rp500 juta)",
+      );
+
+    // Agunan wajib milik pihak ketiga, bukan atas nama debitur sendiri.
+    const debitur = normalNama(form.debiturNama);
+    const milikDebitur =
+      debitur &&
+      (normalNama(form.pemilikNama) === debitur ||
+        (form.agunanList || []).some(
+          (item) => normalNama(item.atasNamaDokumen) === debitur,
+        ));
+
+    if (milikDebitur)
+      missing.push(
+        "agunan atas nama debitur sendiri tidak dapat memakai SKM Agunan (pemilik harus orang tua atau pasangan)",
+      );
     if (
       form.jenisAgunan === "LAINNYA" &&
       !String(form.jenisAgunanLainnya || "").trim()
@@ -1004,7 +1480,7 @@ export default function SkmAgunan({ onBack }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 px-0 pb-24 sm:space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-5 px-0 pb-24 sm:space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2 text-sm text-zinc-500">
@@ -1023,7 +1499,7 @@ export default function SkmAgunan({ onBack }) {
             SKM Agunan
           </h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Pusat pembuatan dokumen dan dokumentasi PK.
+            Surat kuasa menjaminkan agunan milik pihak ketiga.
           </p>
         </div>
         <div className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm">
@@ -1039,174 +1515,72 @@ export default function SkmAgunan({ onBack }) {
         >
           <ArrowLeft size={17} /> Kembali ke menu
         </button>
-        {entryMode !== "choose" && (
-          <button
-            type="button"
-            onClick={() => {
-              setEntryMode("choose");
-              setSelectedPk(null);
-              setShowSkmForm(false);
-            }}
-            className="text-sm font-medium text-zinc-600 hover:text-zinc-900"
-          >
-            Ganti metode input
-          </button>
-        )}
       </div>
-      {entryMode === "choose" ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedPk(null);
-              setShowSkmForm(true);
-              setEntryMode("manual");
-              setForm((old) => ({
-                ...EMPTY_FORM,
-                unitCode: activeUnit?.value || old.unitCode || "JKK1",
-              }));
-            }}
-            className="min-h-36 rounded-2xl border border-zinc-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md focus:outline-none focus:ring-4 focus:ring-blue-500/10"
-          >
-            <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-zinc-100">
-              <FileText size={21} />
-            </div>
-            <div className="font-semibold text-zinc-900">Input Manual</div>
-            <p className="mt-1 text-sm text-zinc-500">
-              Isi data debitur, pinjaman, dan agunan secara manual.
-            </p>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setEntryMode("database");
-              loadPk();
-            }}
-            className="min-h-36 rounded-2xl border border-zinc-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md focus:outline-none focus:ring-4 focus:ring-blue-500/10"
-          >
-            <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-zinc-100">
-              <Building2 size={21} />
-            </div>
-            <div className="font-semibold text-zinc-900">
-              Pilih dari Database PK
-            </div>
-            <p className="mt-1 text-sm text-zinc-500">
-              Ambil data PK yang sudah tersimpan di database.
-            </p>
-          </button>
-        </div>
-      ) : null}
-      {entryMode === "database" ? (
-        <>
-          <div className="rounded-2xl border border-zinc-200 bg-white p-4">
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <div className="relative flex-1">
-                <Search
-                  size={18}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-                />
-                <input
-                  value={pkSearch}
-                  onChange={(e) => setPkSearch(e.target.value)}
-                  placeholder="Cari nama debitur, CIF, NIK, nomor aplikasi, atau nomor PK..."
-                  className="min-h-12 w-full rounded-xl border border-zinc-200 bg-white py-3 pl-10 pr-4 text-[15px] outline-none transition placeholder:text-zinc-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
-                />
+      {showSkmForm ? (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_30rem] xl:items-start">
+        <form onSubmit={generateBothPdfs} className="min-w-0 space-y-5">
+          {/* SWITCH METODE ISIAN */}
+          <div className="rounded-2xl border border-zinc-200 bg-white p-3 sm:p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="inline-flex w-full rounded-xl bg-zinc-100 p-1 sm:w-auto">
+                {[
+                  ["manual", "Manual", PencilLine],
+                  ["database", "Database PK", Database],
+                ].map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={entryMode === key}
+                    onClick={() => {
+                      if (key === "database") {
+                        setShowPicker(true);
+                      } else {
+                        setEntryMode("manual");
+                        setSelectedPk(null);
+                      }
+                    }}
+                    className={`inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition sm:flex-none ${
+                      entryMode === key
+                        ? "bg-white text-zinc-900 shadow-sm"
+                        : "text-zinc-600 hover:text-zinc-900"
+                    }`}
+                  >
+                    <Icon size={16} />
+                    {label}
+                  </button>
+                ))}
               </div>
-              <button
-                type="button"
-                onClick={loadPk}
-                disabled={loading}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 px-4 py-3 text-sm"
-              >
-                <RefreshCw
-                  size={16}
-                  className={loading ? "animate-spin" : ""}
-                />
-                Perbarui
-              </button>
-            </div>
-          </div>
-          {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-              {error}
-            </div>
-          )}
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-zinc-900">Pilih Data PK</h3>
-            <span className="text-sm text-zinc-500">
-              {loading ? "Memuat..." : `${visiblePk.length} data`}
-            </span>
-          </div>
-          {loading ? (
-            <div className="rounded-xl border bg-white p-10 text-center text-sm text-zinc-500">
-              Memuat Database PK...
-            </div>
-          ) : (
-            <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-              {visiblePk.map((pk) => (
-                <div
-                  key={pk.id}
-                  className="flex flex-col gap-3 border-b border-zinc-100 p-4 last:border-0 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-zinc-900">
-                        {pk.nama_debitur}
-                      </span>
-                      <span className="rounded-full bg-zinc-100 px-2 py-1 text-xs">
-                        {getProduct(pk)}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-xs text-zinc-500">
-                      CIF: {pk.cif || "-"} · PK: {pk.nomor_pk || "-"} ·{" "}
-                      {formatTanggal(pk.tanggal_pk)}
-                    </div>
-                    <div className="mt-1 text-sm text-zinc-600">
-                      {formatRupiah(pk.limit_kredit)}
-                    </div>
-                  </div>
+
+              <div className="min-w-0 text-sm text-zinc-500">
+                {selectedPk ? (
                   <button
                     type="button"
-                    onClick={() => choosePk(pk)}
-                    className="rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white"
+                    onClick={() => setShowPicker(true)}
+                    className="max-w-full truncate text-left font-medium text-blue-700 hover:underline"
                   >
-                    Pilih PK
+                    {titleCase(selectedPk.nama_debitur)} ·{" "}
+                    {selectedPk.nomor_pk || "Tanpa nomor PK"} · ganti PK
                   </button>
-                </div>
-              ))}
-              {!visiblePk.length && (
-                <div className="p-8 text-center text-sm text-zinc-500">
-                  Tidak ada data PK yang sesuai.
-                </div>
-              )}
-            </div>
-          )}
-        </>
-      ) : null}
-      {entryMode === "manual" && showSkmForm ? (
-        <form onSubmit={generateBothPdfs} className="space-y-5">
-          {selectedPk && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white p-4">
-              <div>
-                <div className="text-xs text-zinc-500">Data PK terpilih</div>
-                <div className="font-semibold text-zinc-900">
-                  {selectedPk.nama_debitur} ·{" "}
-                  {selectedPk.nomor_pk || "Tanpa nomor PK"}
-                </div>
+                ) : (
+                  "Isi sendiri, atau ambil dari Database PK."
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedPk(null);
-                  setEntryMode("database");
-                  setShowSkmForm(false);
-                }}
-                className="text-sm text-zinc-600"
-              >
-                Ganti PK
-              </button>
             </div>
-          )}
+          </div>
+
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950">
+            <div className="font-semibold">Ketentuan SKM Agunan</div>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-amber-900/90">
+              <li>
+                Agunan harus milik pihak ketiga (ayah/ibu debitur, pasangan,
+                atau orang tua pasangan), bukan atas nama debitur sendiri.
+              </li>
+              <li>
+                Agunan yang diikat: KUM di atas Rp25 juta s.d. Rp500 juta, atau
+                KUR/KPP di atas Rp100 juta s.d. Rp500 juta.
+              </li>
+            </ul>
+          </div>
           <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4 text-sm leading-relaxed text-blue-950 sm:p-5">
             <div className="font-semibold">
               Dua dokumen dalam satu pengisian
@@ -1392,6 +1766,28 @@ export default function SkmAgunan({ onBack }) {
             title="Data Pemilik Agunan"
             note="Centang jika alamat pemilik agunan sama dengan alamat debitur. Alamat akan mengikuti data debitur secara otomatis."
           >
+            <SelectField
+              label="Hubungan pemilik dengan debitur"
+              value={form.pemilikHubungan}
+              onChange={(v) => setValue("pemilikHubungan", v)}
+              className="sm:col-span-2"
+              options={[
+                { value: "PASANGAN", label: "Pasangan debitur (suami/istri)" },
+                { value: "ORANG_TUA", label: "Orang tua debitur (ayah/ibu)" },
+                {
+                  value: "ORANG_TUA_PASANGAN",
+                  label: "Orang tua pasangan debitur",
+                },
+                { value: "LAINNYA", label: "Pihak ketiga lainnya" },
+              ]}
+            />
+            {form.pemilikHubungan === "PASANGAN" && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900 sm:col-span-2">
+                Nama, jenis kelamin, dan NIK pemilik mengikuti data pasangan
+                debitur. Data debitur otomatis menjadi data pasangan pemilik
+                agunan, begitu juga alamatnya.
+              </div>
+            )}
             <label className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-sm text-blue-950 sm:col-span-2">
               <input
                 type="checkbox"
@@ -1416,6 +1812,7 @@ export default function SkmAgunan({ onBack }) {
               value={form.pemilikNama}
               onChange={(v) => setValue("pemilikNama", v)}
               required
+              readOnly={form.pemilikHubungan === "PASANGAN"}
             />
             <SelectField
               label="Jenis kelamin"
@@ -1461,6 +1858,7 @@ export default function SkmAgunan({ onBack }) {
               onChange={(v) => setValue("pemilikNik", v)}
               formatOnBlur={false}
               required
+              readOnly={form.pemilikHubungan === "PASANGAN"}
             />
             <Field
               label="Jalan"
@@ -1515,6 +1913,7 @@ export default function SkmAgunan({ onBack }) {
                 value={form.pemilikPasanganNama}
                 onChange={(v) => setValue("pemilikPasanganNama", v)}
                 required
+                readOnly={form.pemilikHubungan === "PASANGAN"}
               />
               <SelectField
                 label="Jenis kelamin pasangan"
@@ -1531,6 +1930,7 @@ export default function SkmAgunan({ onBack }) {
                 onChange={(v) => setValue("pemilikPasanganNik", v)}
                 formatOnBlur={false}
                 required
+                readOnly={form.pemilikHubungan === "PASANGAN"}
               />
             </Section>
           )}
@@ -1725,7 +2125,27 @@ export default function SkmAgunan({ onBack }) {
             </button>
           </div>
         </form>
+
+        <aside className="min-w-0 xl:sticky xl:top-4">
+          <PreviewSkm form={form} />
+        </aside>
+        </div>
       ) : null}
+
+      {showPicker && (
+        <PkPickerModal
+          unitUuid={activeUnitUuid}
+          mksId={mksId}
+          judul="Pilih PK untuk SKM Agunan"
+          catatan="Hanya PK dengan agunan milik pihak ketiga dan limit sesuai ketentuan."
+          kolom={SKM_KOLOM}
+          terapkanFilter={filterSkm}
+          saringBaris={saringSkm}
+          infoBaris={infoSkm}
+          onPick={choosePk}
+          onClose={() => setShowPicker(false)}
+        />
+      )}
     </div>
   );
 }

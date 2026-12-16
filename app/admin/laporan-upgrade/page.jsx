@@ -92,6 +92,22 @@ const NPL_KUR_CATEGORIES = [
   ["NPL_LUNAS", "Lunas"],
 ];
 
+// Easy Call hanya untuk tunggakan sampai Rp200.000. Lebih dari itu tidak masuk Easy Call.
+const EASYCALL_MAX = 200000;
+const EASYCALL_KEYS = ["EASYCALL", "NPL_EASYCALL"];
+
+// Template 2 ("Semangat Pagi"): satu daftar untuk KUM dan KUR.
+// Tiap baris menggabungkan kategori yang sama artinya.
+const TEMPLATE2_LINES = [
+  { label: "Up To 01", keys: ["UP_TO_1", "NPL_UP_TO_1"] },
+  { label: "Restru", keys: ["RESTRU", "NPL_RESTRU"] },
+  { label: "Pendebetan AGF", keys: ["DEBET_AGF", "NPL_DEBET_AGF"] },
+  { label: "Easycoll", keys: ["EASYCALL", "NPL_EASYCALL"] },
+  { label: "Lunas", keys: ["LUNAS", "NPL_LUNAS", "NPL_LUNAS_SUBRO"] },
+  { label: "Up NPL to 2", keys: ["NPL_UP_TO_2"] },
+  { label: "Down to 03", keys: ["NPL_DOWN_TO_03"] },
+];
+
 function getJakartaDate() {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jakarta",
@@ -245,6 +261,38 @@ function getCategoryStats(rows, selections, product, categories) {
   });
 }
 
+function getMergedStats(rows, selections, product, lines) {
+  return lines.map((line) => {
+    const selected = rows.filter((row) => {
+      const selection = getSelection(row, selections);
+
+      return (
+        row.produk === product &&
+        !selection.perlu_diperiksa &&
+        line.keys.includes(selection.kategori)
+      );
+    });
+
+    return {
+      label: line.label,
+      count: selected.length,
+      bade: selected.reduce((sum, row) => sum + row.bade, 0),
+    };
+  });
+}
+
+function formatNoa(item) {
+  return `${formatNumber(item.count)} NoA/${formatNumber(item.bade)} jt`;
+}
+
+function getMbuName(name) {
+  const base = String(name || "")
+    .replace(/^(jambi|mbu)\s+/i, "")
+    .trim();
+
+  return `MBU ${base || "-"}`;
+}
+
 function SummaryTile({ title, count, amount, icon: Icon, subtitle }) {
   return (
     <div className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
@@ -311,6 +359,8 @@ function DebtorDetailModal({
   if (!row) return null;
 
   const isReview = selection.perlu_diperiksa;
+  const overEasycall = row.total_tagihan > EASYCALL_MAX;
+  const easycallSelected = EASYCALL_KEYS.includes(selection.kategori);
 
   const saveNote = () => {
     if (note !== (selection.catatan || "")) {
@@ -415,7 +465,13 @@ function DebtorDetailModal({
                 {CATEGORY_GROUPS.map((group) => (
                   <optgroup key={group.label} label={group.label}>
                     {group.options.map((option) => (
-                      <option key={option.value} value={option.value}>
+                      <option
+                        key={option.value}
+                        value={option.value}
+                        disabled={
+                          overEasycall && EASYCALL_KEYS.includes(option.value)
+                        }
+                      >
                         {option.label}
                       </option>
                     ))}
@@ -425,6 +481,20 @@ function DebtorDetailModal({
 
               <ChevronDown className="pointer-events-none absolute right-3 top-4 h-4 w-4 text-zinc-400" />
             </div>
+
+            <p
+              className={[
+                "mt-2 text-[11px] leading-5",
+                overEasycall && easycallSelected
+                  ? "font-semibold text-red-600"
+                  : "text-zinc-500",
+              ].join(" ")}
+            >
+              {overEasycall
+                ? `Tunggakan ${formatRupiah(row.total_tagihan)} lebih dari ${formatRupiah(EASYCALL_MAX)}, jadi tidak masuk Easy Call.${easycallSelected ? " Ganti kategorinya." : ""}`
+                : `Easy Call untuk tunggakan sampai ${formatRupiah(EASYCALL_MAX)}.`}{" "}
+              Setor ke agen langsung masuk Up to 01.
+            </p>
           </div>
 
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -511,6 +581,7 @@ export default function LaporanUpgradePage() {
   const [savingKey, setSavingKey] = useState("");
   const [error, setError] = useState("");
   const [detailRowKey, setDetailRowKey] = useState("");
+  const [template, setTemplate] = useState("1");
 
   const today = getJakartaDate();
 
@@ -726,6 +797,18 @@ export default function LaporanUpgradePage() {
   };
 
   const handleCategoryChange = (row, kategori) => {
+    if (
+      kategori &&
+      EASYCALL_KEYS.includes(kategori) &&
+      row.total_tagihan > EASYCALL_MAX
+    ) {
+      setError(
+        `Easy Call hanya untuk tunggakan sampai ${formatRupiah(EASYCALL_MAX)}. Tunggakan ${row.nama} ${formatRupiah(row.total_tagihan)}, tidak masuk Easy Call.`,
+      );
+      return;
+    }
+
+    setError("");
     updateSelection(row, {
       kategori,
       perlu_diperiksa: false,
@@ -749,6 +832,37 @@ export default function LaporanUpgradePage() {
   );
 
   const reportText = useMemo(() => {
+    if (template === "2") {
+      const out = [
+        "Semangat Pagi",
+        "*Urgent mohon Segera laporan Kualitas* :",
+        getDisplayDate(today),
+        "",
+        `Unit : ${getMbuName(unitName || activeUnit?.name)}`,
+      ];
+
+      ["KUM", "KUR"].forEach((product, index) => {
+        if (index > 0) out.push("");
+        out.push(`*${product}*`);
+
+        getMergedStats(
+          reportRows,
+          selections,
+          product,
+          TEMPLATE2_LINES,
+        ).forEach((item) => {
+          out.push(`${item.label} : ${formatNoa(item)}`);
+        });
+      });
+
+      out.push("");
+      out.push("*Mohon bantuanya pada kesempatan pertama*");
+      out.push("");
+      out.push("Terima kasih.");
+
+      return out.join("\n");
+    }
+
     const lines = [
       "Update Kualitas hari ini",
       `Tanggal : ${getDisplayDate(today)}`,
@@ -796,7 +910,7 @@ export default function LaporanUpgradePage() {
     lines.push("Demikian kami sampaikan, terima kasih.");
 
     return lines.join("\n");
-  }, [today, unitName, activeUnit?.name, reportRows, selections]);
+  }, [today, unitName, activeUnit?.name, reportRows, selections, template]);
 
   const handleSendWhatsApp = () => {
     const url = `https://wa.me/?text=${encodeURIComponent(reportText)}`;
@@ -1242,6 +1356,28 @@ export default function LaporanUpgradePage() {
               dipilih.
             </p>
           </div>
+        </div>
+
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          {[
+            ["1", "Template 1", "Update Kualitas hari ini"],
+            ["2", "Template 2", "Semangat Pagi (Urgent)"],
+          ].map(([value, title, subtitle]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setTemplate(value)}
+              className={[
+                "rounded-xl border px-3 py-2.5 text-left transition",
+                template === value
+                  ? "border-green-600 bg-green-50 ring-2 ring-green-100"
+                  : "border-zinc-200 bg-white hover:bg-zinc-50",
+              ].join(" ")}
+            >
+              <p className="text-sm font-bold text-zinc-900">{title}</p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">{subtitle}</p>
+            </button>
+          ))}
         </div>
 
         <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3">
