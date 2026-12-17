@@ -107,7 +107,8 @@ const MENUS = [
   },
 ];
 
-export default function AssesoirPkClient() {
+// mksId: diisi untuk akun MKS -> menu hanya menampilkan debitur milik MKS itu
+export default function AssesoirPkClient({ mksId = null }) {
   const [selected, setSelected] = useState(null);
 
   const item = MENUS.find((menu) => menu.id === selected);
@@ -126,7 +127,7 @@ export default function AssesoirPkClient() {
         </button>
 
         <div className="min-w-0">
-          <SelectedMenu onBack={() => setSelected(null)} />
+          <SelectedMenu onBack={() => setSelected(null)} mksId={mksId} />
         </div>
       </div>
     );

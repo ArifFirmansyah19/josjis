@@ -2,23 +2,17 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
-  ArrowUpRight,
-  BriefcaseBusiness,
   Calculator,
   ChartColumn,
-  ClipboardCheck,
   Database,
-  FileCheck2,
   FileSpreadsheet,
-  Files,
   FileText,
   FolderOpen,
   Gauge,
   History,
-  LockKeyholeOpen,
   LogOut,
   PackageCheck,
   Settings,
@@ -27,99 +21,17 @@ import {
   Users,
 } from "lucide-react";
 
+// sama dengan sidebar MKS
 const mksMenus = [
-  {
-    label: "My Work",
-    href: "/mks/my-work",
-    icon: BriefcaseBusiness,
-    color: "blue",
-  },
-  {
-    label: "Advis",
-    href: "/mks/advis",
-    icon: FileText,
-    color: "indigo",
-  },
-  {
-    label: "Database PK",
-    href: "/mks/data-pk",
-    icon: Database,
-    color: "blue",
-  },
-  {
-    label: "Input PK",
-    href: "/mks/input-pk",
-    icon: FileSpreadsheet,
-    color: "indigo",
-  },
-  {
-    label: "Debitur Lunas",
-    href: "/mks/debitur-lunas",
-    icon: History,
-    color: "amber",
-  },
-  {
-    label: "Request Order Agunan",
-    href: "/mks/request-order-agunan",
-    icon: PackageCheck,
-    color: "emerald",
-  },
-  {
-    label: "Assesoir PK",
-    href: "/mks/assesoir-pk",
-    icon: ShieldCheck,
-    color: "sky",
-  },
-  {
-    label: "Request Buka Blokir",
-    href: "/mks/request-buka-blokir",
-    icon: LockKeyholeOpen,
-    color: "pink",
-  },
-  {
-    label: "Dokumentasi Serah Agunan Lunas",
-    href: "/mks/dokumentasi-serah-agunan-lunas",
-    icon: Files,
-    color: "violet",
-  },
-  {
-    label: "Kalkulator AJK / AMFS",
-    href: "/mks/kalkulator-ajk-amfs",
-    icon: Calculator,
-    color: "violet",
-  },
-
-  {
-    label: "Kalkulator Pra Pencairan",
-    href: "/mks/rumus/pra-pencairan",
-    icon: Calculator,
-    color: "emerald",
-  },
-
-  {
-    label: "Checklist Doc PK",
-    href: "/mks/checklist-doc-pk",
-    icon: ClipboardCheck,
-    color: "slate",
-  },
-  {
-    label: "BAST",
-    href: "/mks/bast",
-    icon: FileCheck2,
-    color: "slate",
-  },
-  {
-    label: "Kelola PDF",
-    href: "/mks/kelola-pdf",
-    icon: FolderOpen,
-    color: "slate",
-  },
-  {
-    label: "Pengaturan Akun",
-    href: "/pengaturan-akun",
-    icon: Settings,
-    color: "slate",
-  },
+  { label: "Advis", href: "/mks/advis", icon: FileText, color: "indigo" },
+  { label: "Database PK", href: "/mks/data-pk", icon: Database, color: "blue" },
+  { label: "Data Agunan Lunas", href: "/mks/agunan-lunas", icon: History, color: "amber" },
+  { label: "Siatomic & Request Order Agunan", href: "/mks/request-order-agunan", icon: PackageCheck, color: "emerald" },
+  { label: "Assesoir PK", href: "/mks/assesoir-pk", icon: ShieldCheck, color: "sky" },
+  { label: "Kalkulator AMFS", href: "/mks/kalkulator-amfs", icon: Calculator, color: "violet" },
+  { label: "Kalkulator AII MAGI", href: "/mks/kalkulator-aii-magi", icon: Calculator, color: "violet" },
+  { label: "Kelola PDF", href: "/mks/kelola-pdf", icon: FolderOpen, color: "slate" },
+  { label: "Pengaturan", href: "/mks/pengaturan", icon: Settings, color: "slate" },
 ];
 
 const pengawasMenus = [
@@ -162,11 +74,36 @@ const colorClasses = {
 
 const numberFormat = new Intl.NumberFormat("id-ID");
 
-const rupiahFormat = new Intl.NumberFormat("id-ID", {
-  style: "currency",
-  currency: "IDR",
-  maximumFractionDigits: 0,
-});
+// nominal dalam juta: 240000000 -> "240", 12500000 -> "12,5"
+const jutaFormat = (n) =>
+  new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format((Number(n) || 0) / 1000000);
+
+function AngkaBooking({ label, noa, juta, utama = false }) {
+  return (
+    <div className={`min-w-0 rounded-2xl p-3.5 ${utama ? "bg-[#174C40] text-white" : "bg-white ring-1 ring-slate-200"}`}>
+      <p className={`text-[12px] font-medium ${utama ? "text-white/75" : "text-slate-500"}`}>{label}</p>
+      {noa !== undefined ? (
+        <p className="mt-1 flex items-baseline gap-1">
+          <span className="text-2xl font-bold tabular-nums tracking-tight">{numberFormat.format(noa)}</span>
+          <span className={`text-[12px] font-medium ${utama ? "text-white/75" : "text-slate-500"}`}>NoA</span>
+        </p>
+      ) : null}
+      {juta !== undefined ? (
+        <p className={noa !== undefined ? `mt-0.5 text-[13px] font-semibold tabular-nums ${utama ? "text-white" : "text-slate-700"}` : "mt-1 flex items-baseline gap-1"}>
+          {noa !== undefined ? (
+            `Rp${jutaFormat(juta)} juta`
+          ) : (
+            <>
+              <span className="text-2xl font-bold tabular-nums tracking-tight">Rp{jutaFormat(juta)}</span>
+              <span className={`text-[12px] font-medium ${utama ? "text-white/75" : "text-slate-500"}`}>juta</span>
+            </>
+          )}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 
 function MenuTile({ item, active }) {
   const Icon = item.icon;
@@ -230,21 +167,6 @@ function Panel({ title, subtitle, icon: Icon, children, className = "" }) {
   );
 }
 
-function MiniMetric({ label, value, note }) {
-  return (
-    <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-      <p className="text-[11px] font-medium text-slate-500">{label}</p>
-
-      <p className="mt-1 break-words text-xl font-bold tracking-tight text-slate-900">
-        {value}
-      </p>
-
-      {note && (
-        <p className="mt-1 text-[10px] leading-4 text-slate-500">{note}</p>
-      )}
-    </div>
-  );
-}
 
 function EmptyState({ icon: Icon, title, description, compact = false }) {
   return (
@@ -277,6 +199,7 @@ export default function RoleDashboardMks({
   stats = {},
 }) {
   const pathname = usePathname();
+  const router = useRouter();
 
   const isMKS = role === "MKS";
   const isPengawas = role === "PENGAWAS";
@@ -355,16 +278,11 @@ export default function RoleDashboardMks({
   }
 
   const pkBulan = Number(stats.jumlahPKBulan) || 0;
-  const pkTotal = Number(stats.jumlahPKTotal) || 0;
-  const debiturTotal = Number(stats.jumlahDebitur) || 0;
-  const kurCount = Number(stats.jumlahKUR) || 0;
-  const kumCount = Number(stats.jumlahKUM) || 0;
-  const kurTotal = Number(stats.totalKUR) || 0;
-  const kumTotal = Number(stats.totalKUM) || 0;
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-800">
-      {/* Header aplikasi */}
+    <main className={isMKS ? "w-full min-w-0 text-slate-800" : "min-h-screen bg-slate-50 text-slate-800"}>
+      {/* Header aplikasi: MKS memakai topbar di layout /mks */}
+      {!isMKS && (
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-3 sm:px-6 xl:px-8">
           <Link
@@ -413,6 +331,7 @@ export default function RoleDashboardMks({
           </div>
         </div>
       </header>
+      )}
 
       <div className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 xl:px-8">
         {/* Sapaan */}
@@ -487,124 +406,42 @@ export default function RoleDashboardMks({
             </Panel>
           )}
 
-          {/* Statistik KUR dan KUM */}
+          {/* Booking bulan berjalan */}
           {isMKS && (
             <Panel
-              title="Statistik dan Perolehan KUR / KUM"
-              subtitle="Ringkasan data PK yang ditugaskan kepada Anda"
+              title="Booking bulan ini"
+              subtitle={monthOptions.find((o) => o.value === selectedMonth)?.label || "PK yang ditugaskan kepada Anda"}
               icon={ChartColumn}
-              className="md:col-span-2 xl:col-span-7"
+              className="md:col-span-2 xl:col-span-12"
             >
-              <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-                <p className="text-[11px] text-slate-500">
-                  Statistik PK bulan terpilih dan perolehan sepanjang waktu.
-                </p>
-
-                <form method="GET" className="flex items-center gap-2">
-                  <label htmlFor="bulan" className="sr-only">
-                    Filter bulan PK
-                  </label>
-
-                  <select
-                    id="bulan"
-                    name="bulan"
-                    defaultValue={selectedMonth}
-                    className="max-w-[150px] rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-                  >
-                    {monthOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800"
-                  >
-                    Terapkan
-                  </button>
-                </form>
+              <div className="mb-3 flex justify-end">
+                <label htmlFor="bulan" className="sr-only">
+                  Pilih bulan
+                </label>
+                <select
+                  id="bulan"
+                  value={selectedMonth}
+                  onChange={(e) => router.push(`?bulan=${e.target.value}`)}
+                  className="h-9 max-w-[170px] rounded-full border-0 bg-slate-100 px-3 text-xs font-medium text-slate-700 outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-emerald-600"
+                >
+                  {monthOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <MiniMetric
-                  label="PK bulan terpilih"
-                  value={numberFormat.format(pkBulan)}
-                />
-
-                <MiniMetric
-                  label="Total debitur unik"
-                  value={numberFormat.format(debiturTotal)}
-                />
-
-                <MiniMetric
-                  label="Total PK"
-                  value={numberFormat.format(pkTotal)}
-                />
-
-                <MiniMetric
-                  label="Jumlah PK KUR"
-                  value={numberFormat.format(kurCount)}
-                  note={rupiahFormat.format(kurTotal)}
-                />
-
-                <MiniMetric
-                  label="Jumlah PK KUM"
-                  value={numberFormat.format(kumCount)}
-                  note={rupiahFormat.format(kumTotal)}
-                />
-
-                <MiniMetric
-                  label="Total limit KUR + KUM"
-                  value={rupiahFormat.format(kurTotal + kumTotal)}
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                <AngkaBooking label="Jumlah PK" noa={pkBulan} />
+                <AngkaBooking label="KUM" noa={Number(stats.bulanKUM) || 0} juta={Number(stats.bulanTotalKUM) || 0} />
+                <AngkaBooking label="KUR" noa={Number(stats.bulanKUR) || 0} juta={Number(stats.bulanTotalKUR) || 0} />
+                <AngkaBooking
+                  label="Total booking"
+                  juta={(Number(stats.bulanTotalKUM) || 0) + (Number(stats.bulanTotalKUR) || 0)}
+                  utama
                 />
               </div>
-
-              <p className="mt-3 text-[10px] leading-4 text-slate-500">
-                Perolehan dihitung dari kolom limit_kredit pada semua PK yang
-                tersimpan, termasuk status DRAFT; bukan otomatis nilai
-                pencairan.
-              </p>
-            </Panel>
-          )}
-
-          {/* Ringkasan database PK */}
-          {isMKS && (
-            <Panel
-              title="Data PK"
-              subtitle="Ringkasan database PK Anda"
-              icon={Database}
-              className="md:col-span-2 xl:col-span-5"
-            >
-              <div className="grid grid-cols-2 gap-2">
-                <MiniMetric
-                  label="Total data PK"
-                  value={numberFormat.format(pkTotal)}
-                />
-
-                <MiniMetric
-                  label="Debitur unik"
-                  value={numberFormat.format(debiturTotal)}
-                />
-
-                <MiniMetric
-                  label="PK KUR"
-                  value={numberFormat.format(kurCount)}
-                />
-
-                <MiniMetric
-                  label="PK KUM"
-                  value={numberFormat.format(kumCount)}
-                />
-              </div>
-
-              <Link
-                href="/mks/data-pk"
-                className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:text-emerald-950"
-              >
-                Buka Database PK <ArrowUpRight size={14} />
-              </Link>
             </Panel>
           )}
 

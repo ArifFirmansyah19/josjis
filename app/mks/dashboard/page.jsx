@@ -353,33 +353,41 @@ export default async function MKSDashboardPage({ searchParams }) {
   let totalKUM = 0;
 
   let jumlahDebitur = 0;
+  let bulanKUR = 0;
+  let bulanKUM = 0;
+  let bulanTotalKUR = 0;
+  let bulanTotalKUM = 0;
   let jumlahPKTotal = 0;
 
   if (mks?.id) {
 
     // Seluruh query statistik dibatasi ke MKS dan unit yang sama.
 
-    const { count, error: countError } = await supabaseAdmin
-
+    // PK bulan terpilih (default bulan berjalan): jumlah NoA dan limit per jenis
+    const { data: pkBulan, error: countError } = await supabaseAdmin
       .from("pk")
-
-      .select("id", { count: "exact", head: true })
-
+      .select("id, jenis_pengajuan_kredit, limit_kredit")
       .eq("unit_id", pengguna.unit_id)
-
       .eq("mks_id", mks.id)
-
       .gte("tanggal_pk", tanggalMulai)
-
       .lt("tanggal_pk", tanggalAkhir);
 
     if (countError) {
-
       throw new Error("Gagal menghitung PK pada bulan terpilih.");
-
     }
 
-    jumlahPKBulan = count ?? 0;
+    jumlahPKBulan = (pkBulan ?? []).length;
+    for (const row of pkBulan ?? []) {
+      const jenis = String(row.jenis_pengajuan_kredit ?? "").trim().toUpperCase();
+      const limit = Number(row.limit_kredit) || 0;
+      if (jenis === "KUR") {
+        bulanKUR += 1;
+        bulanTotalKUR += limit;
+      } else if (jenis === "KUM") {
+        bulanKUM += 1;
+        bulanTotalKUM += limit;
+      }
+    }
 
     // Ambil kolom yang dibutuhkan untuk ringkasan sepanjang waktu.
 
@@ -488,6 +496,10 @@ export default async function MKSDashboardPage({ searchParams }) {
     jumlahKUM,
     totalKUR,
     totalKUM,
+    bulanKUR,
+    bulanKUM,
+    bulanTotalKUR,
+    bulanTotalKUM,
   };
 
   return (

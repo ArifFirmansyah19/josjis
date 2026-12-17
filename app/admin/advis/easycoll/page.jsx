@@ -442,7 +442,7 @@ export default function EasyCollAdvisPage() {
     : "";
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-5 sm:px-6 lg:px-8">
+    <main className="w-full min-w-0">
       <div className="mx-auto max-w-7xl space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between gap-3">

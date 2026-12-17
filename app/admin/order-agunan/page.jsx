@@ -124,6 +124,17 @@ const mapRow = (row, unitName = "") => ({
   lockedByName: row.locked_by_name || null,
   lockedByRole: row.locked_by_role || null,
   lockedAt: row.locked_at || null,
+  // order dari MKS (portal MKS): alasan, catatan, foto SS BDS
+  ...(() => {
+    const o = Array.isArray(row.siatomic_order) ? row.siatomic_order[0] : row.siatomic_order;
+    const aktif = o && row.status === "LOCKED" && (!row.locked_by_user_id || o.dibuat_oleh === row.locked_by_user_id);
+    return {
+      orderKeterangan: aktif ? o.keterangan || "" : "",
+      orderCatatan: aktif ? o.catatan || "" : "",
+      orderOleh: aktif ? o.dibuat_oleh_nama || "" : "",
+      orderBukti: row.status === "LOCKED" ? row.siatomic_order_bukti || [] : [],
+    };
+  })(),
 });
 
 /* ============================================================
@@ -1285,7 +1296,10 @@ function AgunanLetterBuilder({
           rekening: item.rekeningPinjaman,
           agunanText:
             d.agunanText ?? parseAgunanLines(item.agunanUtama).join("\n"),
-          keterangan: d.keterangan ?? "",
+          keterangan:
+            d.keterangan ??
+            (KETERANGAN_OPTIONS.includes(item.orderKeterangan) ? item.orderKeterangan : ""),
+          dariMks: Boolean(item.orderKeterangan),
         };
       }),
     [items, drafts],
@@ -2491,6 +2505,45 @@ export default function OrderAgunanPage() {
     loadRows(identity, unitList, activeJkk).catch(() => {});
   };
 
+  // foto SS BDS yang dikirim MKS otomatis menjadi bukti paid off (sekali per foto)
+  const buktiMksDimuat = useRef(new Set());
+  useEffect(() => {
+    const perlu = [];
+    agunanList.forEach((item) => {
+      if (item.status !== "LOCKED") return;
+      (item.orderBukti || []).forEach((b) => {
+        if (!buktiMksDimuat.current.has(b.storage_path)) perlu.push({ itemId: item.id, b });
+      });
+    });
+    if (!perlu.length) return;
+    perlu.forEach(({ b }) => buktiMksDimuat.current.add(b.storage_path));
+    (async () => {
+      for (const { itemId, b } of perlu) {
+        try {
+          const { data: blobAsli, error } = await supabase.storage.from("siatomic-bukti").download(b.storage_path);
+          if (error || !blobAsli) throw error || new Error("kosong");
+          const { blob, width, height } = await imageFileToJpeg(blobAsli);
+          const img = {
+            uid: `mks-${b.id}`,
+            name: b.file_name || "bukti-bds.jpg",
+            blob,
+            width,
+            height,
+            url: URL.createObjectURL(blob),
+            dariMks: true,
+          };
+          setPaidOff((prev) => {
+            const lama = prev[itemId] || [];
+            if (lama.some((x) => x.uid === img.uid)) return prev;
+            return { ...prev, [itemId]: [...lama, img] };
+          });
+        } catch {
+          buktiMksDimuat.current.delete(b.storage_path);
+        }
+      }
+    })();
+  }, [agunanList]);
+
   const removePaidOffImage = (itemId, uid) => {
     const target = (paidOffRef.current[itemId] || []).find(
       (img) => img.uid === uid,
@@ -2868,7 +2921,9 @@ export default function OrderAgunanPage() {
             locked_by_name,
             locked_by_role,
             locked_at,
-            created_at
+            created_at,
+            siatomic_order(keterangan, catatan, dibuat_oleh, dibuat_oleh_nama, updated_at),
+            siatomic_order_bukti(id, storage_path, file_name, uploaded_by_nama, created_at)
           `,
             )
             .eq("unit_id", targetUnit.id)
@@ -3414,8 +3469,9 @@ export default function OrderAgunanPage() {
     );
   }
 
+  // surat pengambilan agunan hanya dibuat oleh Admin
   const showLetterBuilder =
-    statusFilter === "LOCKED" && lockedJkkItems.length > 0;
+    isAdmin && statusFilter === "LOCKED" && lockedJkkItems.length > 0;
 
   return (
     <div className="min-h-screen bg-slate-100 pb-24 md:pb-12 font-sans text-slate-800">
@@ -3813,6 +3869,15 @@ export default function OrderAgunanPage() {
                         </div>
                       )}
 
+                      {isLocked && item.orderKeterangan ? (
+                        <div className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] text-emerald-950 ring-1 ring-emerald-200">
+                          <b>Order MKS:</b> {item.orderKeterangan} · {item.orderBukti.length} foto BDS
+                          {item.orderCatatan ? (
+                            <span className="mt-0.5 block text-emerald-900/80">Catatan: {item.orderCatatan}</span>
+                          ) : null}
+                        </div>
+                      ) : null}
+
                       {canManage && (
                         <div className="flex flex-wrap gap-2">
                           {isLocked ? (
@@ -3993,6 +4058,12 @@ export default function OrderAgunanPage() {
                             <div className="text-[10px] text-slate-500">
                               {formatDate(item.lockedAt)}
                             </div>
+                            {item.orderKeterangan ? (
+                              <div className="mt-1 rounded-md bg-emerald-50 px-1.5 py-1 text-[10.5px] text-emerald-900 ring-1 ring-emerald-200">
+                                <b>{item.orderKeterangan}</b> · {item.orderBukti.length} foto BDS
+                                {item.orderCatatan ? <span className="block text-emerald-900/75">{item.orderCatatan}</span> : null}
+                              </div>
+                            ) : null}
                           </div>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-100 text-emerald-800">

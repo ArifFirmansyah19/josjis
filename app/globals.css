@@ -43,3 +43,22 @@ body {
   animation: pageFlip 0.45s ease-out;
   backface-visibility: hidden;
 }
+
+/* ===== Kenyamanan di HP: admin (app-ui) dan MKS (mks-ui) ===== */
+.app-ui,
+.mks-ui {
+  -webkit-tap-highlight-color: transparent;
+}
+/* huruf isian minimal 16px di HP supaya layar tidak ikut membesar saat isian disentuh */
+@media (max-width: 639px) {
+  :is(.app-ui, .mks-ui) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  :is(.app-ui, .mks-ui) select,
+  :is(.app-ui, .mks-ui) textarea {
+    font-size: 16px;
+  }
+}
+/* fokus keyboard yang jelas, konsisten hijau JOSJIS */
+:is(.app-ui, .mks-ui) :where(a, button, [role="button"], summary):focus-visible {
+  outline: 2px solid #047857;
+  outline-offset: 2px;
+}

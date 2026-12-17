@@ -223,7 +223,7 @@ function Field({ label, value, onChange, placeholder, required = false }) {
         onChange={onChange}
         placeholder={placeholder}
         required={required}
-        className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+        className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
       />
     </div>
   );
@@ -369,7 +369,7 @@ export default function AdvisPelunasanPage() {
   ======================================================= */
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-5 sm:px-6 lg:px-8">
+    <main className="w-full min-w-0 px-3 pb-10 pt-4 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl space-y-5">
         {/* HEADER */}
 
@@ -393,7 +393,7 @@ export default function AdvisPelunasanPage() {
             </div>
           </div>
 
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
             <FileText size={22} />
           </div>
         </div>
@@ -462,13 +462,13 @@ export default function AdvisPelunasanPage() {
                   value={nominal}
                   onChange={(e) => setNominal(formatNominal(e.target.value))}
                   placeholder="0"
-                  className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white py-3 pl-12 pr-4 text-sm font-semibold text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white py-3 pl-12 pr-4 text-sm font-semibold text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   required
                 />
               </div>
 
-              <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
-                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-blue-600">
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-600">
                   Terbilang Otomatis
                 </p>
 
@@ -490,7 +490,7 @@ export default function AdvisPelunasanPage() {
                 type="date"
                 value={tanggal}
                 onChange={(e) => setTanggal(e.target.value)}
-                className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 required
               />
 
@@ -528,7 +528,7 @@ export default function AdvisPelunasanPage() {
               type="button"
               onClick={handlePreview}
               disabled={!canPreview || loading}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? (
                 <>
@@ -572,7 +572,7 @@ export default function AdvisPelunasanPage() {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 sm:flex-none"
+                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
                 >
                   <Printer size={16} />
                   Cetak

@@ -33,7 +33,7 @@ export default function Topbar({ onMenuClick }) {
   return (
     <header className="sticky top-0 z-30 shrink-0 border-b border-zinc-200 bg-white/95 backdrop-blur">
       {/* Baris utama */}
-      <div className="flex min-h-[68px] items-center gap-2 px-3 sm:h-20 sm:gap-3 sm:px-6 lg:px-8">
+      <div className="flex h-16 items-center gap-2 px-2 sm:h-20 sm:gap-3 sm:px-6 lg:px-8">
         {/* Hamburger */}
         <button
           type="button"
@@ -43,6 +43,9 @@ export default function Topbar({ onMenuClick }) {
         >
           <Menu className="h-5 w-5" />
         </button>
+
+        {/* Pemilih unit HP (di baris utama) */}
+        <div className="min-w-0 flex-1 sm:hidden">{unitSelector}</div>
 
         {/* Pencarian desktop dan tablet */}
         <div className="relative hidden max-w-xl flex-1 md:block">
@@ -59,7 +62,7 @@ export default function Topbar({ onMenuClick }) {
         </div>
 
         {/* Aksi kanan */}
-        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-0.5 sm:ml-auto sm:gap-2">
           {/* Tombol pencarian mobile */}
           <button
             type="button"
@@ -133,10 +136,6 @@ export default function Topbar({ onMenuClick }) {
         </div>
       )}
 
-      {/* Pemilih unit mobile */}
-      <div className="border-t border-zinc-100 px-3 py-2.5 sm:hidden">
-        {unitSelector}
-      </div>
     </header>
   );
 }

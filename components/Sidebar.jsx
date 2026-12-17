@@ -38,6 +38,8 @@ import {
   ListTodo,
   ClipboardList,
   Send,
+  ShieldCheck,
+  Flame,
 } from "lucide-react";
 
 // ======================================================
@@ -87,6 +89,11 @@ const menuSections = [
         icon: Package,
       },
       {
+        label: "Siatomic Order Migrasi DMS",
+        href: "/admin/order-migrasi-dms",
+        icon: Package,
+      },
+      {
         label: "History Order Agunan",
         href: "/admin/history-order-agunan",
         icon: History,
@@ -109,6 +116,15 @@ const menuSections = [
         href: "/admin/penyerahan-agunan-lunas",
         icon: PackageCheck,
       },
+    ],
+  },
+  {
+    id: "order-asuransi-manual",
+    label: "Order Asuransi Manual",
+    icon: ShieldCheck,
+    items: [
+      { label: "Order AII MAGI", href: "/admin/order-asuransi/aii-magi", icon: ShieldCheck },
+      { label: "Order Asuransi Kebakaran (AII)", href: "/admin/order-asuransi/kebakaran-aii", icon: Flame },
     ],
   },
   {
@@ -177,6 +193,11 @@ const menuSections = [
         label: "BAST User ID",
         href: "/admin/surat/bast-user-id",
         icon: KeyRound,
+      },
+      {
+        label: "Surat Keterangan Pemilik Agunan",
+        href: "/admin/surat/keterangan-pemilik-agunan",
+        icon: FileSignature,
       },
     ],
   },

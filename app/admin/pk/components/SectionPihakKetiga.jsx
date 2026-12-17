@@ -16,6 +16,8 @@ function buildFields(isFirst) {
   return [
     { key: "nama", label: "Nama", required: true, span: 2, title: true },
     { key: "nik", label: "NIK", inputMode: "numeric" },
+    { key: "tempat_lahir", label: "Tempat lahir", title: true },
+    { key: "tanggal_lahir", label: "Tanggal lahir", type: "date" },
     { key: "hubungan", label: "Hubungan", type: "combo", presets: HUBUNGAN_PIHAK, placeholder: "Ketik hubungan" , title: true },
     { key: "phone", label: "Nomor HP", inputMode: "tel" },
     { key: "has_account", label: "Rekening", type: "bool", checkLabel: "Punya rekening Mandiri" },

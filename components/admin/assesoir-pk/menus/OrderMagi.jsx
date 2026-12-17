@@ -492,7 +492,7 @@ function Panel({ title, children, note }) {
 }
 
 export default function OrderMagi() {
-  const { activeUnit } = useUnit();
+  const { activeUnit, terkunci } = useUnit();
   const [mode, setMode] = useState("manual");
   const [form, setForm] = useState({
     ...EMPTY,
@@ -873,7 +873,7 @@ export default function OrderMagi() {
           options={[
             { value: "JKK1", label: "Jambi Kuamang Kuning 1" },
             { value: "JKK2", label: "Jambi Kuamang Kuning 2" },
-          ]}
+          ].filter((o) => !terkunci || o.value === activeUnit?.value)}
         />
         <Input
           label="Kode Cabang"

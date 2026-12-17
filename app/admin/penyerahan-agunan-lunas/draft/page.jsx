@@ -1176,7 +1176,7 @@ export default function DraftPenyerahanAgunanLunasPage() {
   }
 
   return (
-    <main className="min-h-screen bg-zinc-50 px-3 py-5 text-zinc-900 sm:px-6 sm:py-7">
+    <main className="w-full min-w-0 text-zinc-900">
       <div className="mx-auto max-w-5xl space-y-5">
         <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">

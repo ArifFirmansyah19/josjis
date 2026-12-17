@@ -160,7 +160,7 @@ export default function CatatanQuPage() {
   }, [dateKey]);
 
   return (
-    <main className="min-h-screen bg-slate-50/70 px-4 py-5 sm:px-6 lg:px-8">
+    <main className="w-full min-w-0">
       <div className="mx-auto max-w-3xl">
         {/* Judul */}
         <div className="mb-6">

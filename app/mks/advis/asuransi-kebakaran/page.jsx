@@ -247,7 +247,7 @@ function Field({
         placeholder={placeholder}
         required={required}
         readOnly={readOnly}
-        className={`min-h-[46px] w-full rounded-xl border px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 ${
+        className={`min-h-[46px] w-full rounded-xl border px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 ${
           readOnly
             ? "border-gray-200 bg-gray-50 text-gray-600"
             : "border-gray-300 bg-white text-gray-900"
@@ -679,7 +679,7 @@ export default function AdvisAsuransiKebakaranPage() {
   ======================================================= */
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-5 sm:px-6 lg:px-8">
+    <main className="w-full min-w-0 px-3 pb-10 pt-4 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-6xl space-y-5">
         {/* HEADER */}
         <div className="flex items-center justify-between gap-3">
@@ -726,11 +726,11 @@ export default function AdvisAsuransiKebakaranPage() {
               }}
               className={`flex items-center gap-3 rounded-xl border p-4 text-left transition ${
                 mode === "MANUAL"
-                  ? "border-blue-500 bg-blue-50 ring-1 ring-blue-200"
+                  ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-200"
                   : "border-gray-200 bg-white hover:bg-gray-50"
               }`}
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-blue-600">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-emerald-600">
                 <Pencil size={20} />
               </div>
               <div>
@@ -750,11 +750,11 @@ export default function AdvisAsuransiKebakaranPage() {
               }}
               className={`flex items-center gap-3 rounded-xl border p-4 text-left transition ${
                 mode === "DATABASE"
-                  ? "border-blue-500 bg-blue-50 ring-1 ring-blue-200"
+                  ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-200"
                   : "border-gray-200 bg-white hover:bg-gray-50"
               }`}
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-blue-600">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-emerald-600">
                 <Database size={20} />
               </div>
               <div>
@@ -792,14 +792,14 @@ export default function AdvisAsuransiKebakaranPage() {
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   placeholder="Nama debitur, rekening pinjaman, atau nomor aplikasi..."
-                  className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white py-3 pl-11 pr-4 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white py-3 pl-11 pr-4 text-sm text-gray-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={loadingPK}
-                className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 {loadingPK ? (
                   <Loader2 size={17} className="animate-spin" />
@@ -906,7 +906,7 @@ export default function AdvisAsuransiKebakaranPage() {
                           type="button"
                           disabled={sudahAda}
                           onClick={() => addPKToForm(pk)}
-                          className="flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
+                          className="flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
                         >
                           <Plus size={15} />
                           {sudahAda ? "Sudah Ditambahkan" : "Tambah Debitur"}
@@ -950,7 +950,7 @@ export default function AdvisAsuransiKebakaranPage() {
                   setTanggal(e.target.value);
                   clearPreview();
                 }}
-                className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
               />
 
               <p className="text-xs text-gray-500">
@@ -988,15 +988,6 @@ export default function AdvisAsuransiKebakaranPage() {
                 Periksa dan lengkapi data setiap debitur sebelum membuat PDF.
               </p>
             </div>
-
-            <button
-              type="button"
-              onClick={addItem}
-              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100"
-            >
-              <Plus size={17} />
-              Tambah Data Advis
-            </button>
           </div>
 
           {duplicateItemIds.size > 0 && (
@@ -1102,7 +1093,7 @@ export default function AdvisAsuransiKebakaranPage() {
                           selectAsuradur(item.id, e.target.value)
                         }
                         disabled={loadingAsuradur || asuradur.length === 0}
-                        className="min-h-[46px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100"
+                        className="min-h-[46px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-gray-100"
                       >
                         <option value="">Pilih Asuradur Kebakaran</option>
                         {asuradur.map((a) => (
@@ -1143,7 +1134,7 @@ export default function AdvisAsuransiKebakaranPage() {
                             })
                           }
                           placeholder="0"
-                          className="min-h-[46px] w-full rounded-xl border border-gray-300 bg-white py-3 pl-12 pr-4 text-sm font-semibold text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                          className="min-h-[46px] w-full rounded-xl border border-gray-300 bg-white py-3 pl-12 pr-4 text-sm font-semibold text-gray-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                         />
                       </div>
                     </div>
@@ -1165,8 +1156,8 @@ export default function AdvisAsuransiKebakaranPage() {
                   </div>
 
                   {/* TERBILANG */}
-                  <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
-                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-blue-600">
+                  <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-600">
                       Terbilang Otomatis
                     </p>
                     <p className="text-sm font-medium leading-relaxed text-gray-800">
@@ -1178,6 +1169,16 @@ export default function AdvisAsuransiKebakaranPage() {
               </div>
             );
           })}
+
+          {/* tambah data: di bawah data yang sudah diisi */}
+          <button
+            type="button"
+            onClick={addItem}
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-emerald-300 bg-white px-4 text-sm font-bold text-emerald-700 transition hover:border-emerald-500 hover:bg-emerald-50"
+          >
+            <Plus size={19} />
+            Tambah Data Advis
+          </button>
         </section>
 
         {/* PESAN */}
@@ -1210,7 +1211,7 @@ export default function AdvisAsuransiKebakaranPage() {
               type="button"
               onClick={handlePreview}
               disabled={!canPreview || loading}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? (
                 <>
@@ -1253,7 +1254,7 @@ export default function AdvisAsuransiKebakaranPage() {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 sm:flex-none"
+                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
                 >
                   <Printer size={16} />
                   Cetak

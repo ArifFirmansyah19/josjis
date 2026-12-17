@@ -128,7 +128,7 @@ export default function LampiranMigrasiPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 p-3 sm:p-6">
+    <main className="w-full min-w-0">
       <div className="no-print mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-3">
         <button type="button" onClick={() => router.push("/admin/migrasi")} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700">
           <ArrowLeft className="h-4 w-4" /> Kembali

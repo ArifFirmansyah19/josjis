@@ -25,6 +25,7 @@ import SectionPembayaran from "./SectionPembayaran";
 import SectionMigrasi from "./SectionMigrasi";
 import SectionDokumen from "./SectionDokumen";
 import SectionBlokir from "./SectionBlokir";
+import { sinkronPremiKalkulator } from "./premiKalkulator";
 
 const DONE = new Set(["ADA", "DIVERIFIKASI"]);
 
@@ -146,6 +147,33 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
   // formulir baru boleh diedit setelah data lengkap termuat, supaya data
   // yang belum sampai tidak tersimpan sebagai kosong
   const editable = canEdit && data.full === true;
+
+  // premi asuransi jiwa menurut kalkulator ikut diperbarui begitu tanggal lahir, tanggal PK,
+  // jangka waktu, limit, atau pilihan asuransi jiwa berubah (tanpa perlu membuka kartu asuransi)
+  const kunciPremi = pk
+    ? [
+        pk.tanggal_lahir,
+        pk.tanggal_pk,
+        pk.jangka_waktu,
+        pk.limit_kredit,
+        ...asuransi
+          .filter((r) => r.jenis_asuransi === "MAGI" || r.jenis_asuransi === "AFMS")
+          .map((r) => `${r.id}:${r.jenis_asuransi}:${r.jenis_kredit_kalkulator || ""}:${r.premi_kalkulator ?? ""}`),
+      ].join("|")
+    : "";
+  useEffect(() => {
+    if (!editable || !pk) return;
+    let batal = false;
+    sinkronPremiKalkulator(pk, asuransi)
+      .then((berubah) => {
+        if (berubah && !batal) reload(["asuransi"]);
+      })
+      .catch(() => {});
+    return () => {
+      batal = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kunciPremi, editable]);
   const common = { canEdit: editable, toast, reload };
   const refsAll = { ...refs, mks: mksOptions, isAdmin: Boolean(isAdmin) };
 

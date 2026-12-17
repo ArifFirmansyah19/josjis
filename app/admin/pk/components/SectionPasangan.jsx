@@ -10,6 +10,8 @@ const lakiDebitur = (ctx) => (/^LAKI/i.test(ctx?.jk || "") ? true : /^PEREMPUAN/
 const FIELDS = [
   { key: "nama_pasangan", label: "Nama pasangan", span: 2, title: true },
   { key: "nik_pasangan", label: "NIK pasangan", inputMode: "numeric" },
+  { key: "tempat_lahir_pasangan", label: "Tempat lahir", title: true },
+  { key: "tanggal_lahir_pasangan", label: "Tanggal lahir", type: "date" },
   {
     key: "status_pasangan",
     label: "Status",

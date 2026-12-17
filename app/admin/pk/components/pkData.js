@@ -199,9 +199,9 @@ export function rekomendasiAsuransi(umur, limit) {
   if (umur === null || umur === undefined || l <= 0) {
     return { names: [], text: "Isi tanggal lahir dan limit kredit untuk melihat rekomendasi asuransi." };
   }
-  if (umur > 50) return { names: ["AFMS", "MMS"], text: `Usia ${umur} tahun (di atas 50): AFMS dan MMS untuk semua limit.` };
-  if (l < 300_000_000) return { names: ["MAGI", "SIJITU"], text: `Usia ${umur} tahun, limit di bawah Rp300 juta: MAGI dan SIJITU.` };
-  if (l <= 500_000_000) return { names: ["AFMS", "SIJITU"], text: `Usia ${umur} tahun, limit Rp300 sampai 500 juta: AFMS dan SIJITU.` };
+  if (umur > 50) return { names: ["AFMS", "MMS"], text: `Usia ${umur} tahun (di atas 50): AJK AMFS dan MMS untuk limit sampai Rp500 juta.` };
+  if (l <= 300_000_000) return { names: ["MAGI", "SIJITU"], text: `Usia ${umur} tahun, limit sampai Rp300 juta: AII MAGI dan SIJITU.` };
+  if (l <= 500_000_000) return { names: ["AFMS", "SIJITU"], text: `Usia ${umur} tahun, limit di atas Rp300 juta sampai 500 juta: AJK AMFS dan SIJITU.` };
   return { names: [], text: "Limit di atas Rp500 juta untuk usia 50 tahun atau kurang belum punya ketentuan asuransi." };
 }
 
@@ -786,6 +786,7 @@ export async function createPk(payload) {
     row.biaya_provisi = s.provisiPct;
     row.biaya_provisi_rupiah = provisiRp;
     row.biaya_admin = s.admin;
+    row.biaya_admin_persen = Number(((s.admin / Number(row.limit_kredit)) * 100).toFixed(4));
     row.total_biaya = provisiRp + s.admin;
   }
   if (!row.tujuan_kredit) row.tujuan_kredit = TUJUAN_DEFAULT;

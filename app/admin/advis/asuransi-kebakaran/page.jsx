@@ -672,7 +672,7 @@ export default function AdvisAsuransiKebakaranPage() {
   ======================================================= */
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-5 sm:px-6 lg:px-8">
+    <main className="w-full min-w-0">
       <div className="mx-auto max-w-6xl space-y-5">
         {/* HEADER */}
         <div className="flex items-center justify-between gap-3">
@@ -981,15 +981,6 @@ export default function AdvisAsuransiKebakaranPage() {
                 Periksa dan lengkapi data setiap debitur sebelum membuat PDF.
               </p>
             </div>
-
-            <button
-              type="button"
-              onClick={addItem}
-              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-700 hover:bg-blue-100"
-            >
-              <Plus size={17} />
-              Tambah Data Advis
-            </button>
           </div>
 
           {duplicateItemIds.size > 0 && (
@@ -1171,6 +1162,16 @@ export default function AdvisAsuransiKebakaranPage() {
               </div>
             );
           })}
+
+          {/* tambah data: di bawah data yang sudah diisi */}
+          <button
+            type="button"
+            onClick={addItem}
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-300 bg-white px-4 text-sm font-bold text-blue-700 transition hover:border-blue-500 hover:bg-blue-50"
+          >
+            <Plus size={19} />
+            Tambah Data Advis
+          </button>
         </section>
 
         {/* PESAN */}

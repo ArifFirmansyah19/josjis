@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 
 const UnitContext = createContext(null);
 
@@ -18,18 +18,35 @@ export const units = [
 ];
 
 export function UnitProvider({ children }) {
-  const [selectedUnit, setSelectedUnit] = useState("JKK1");
+  const [selectedUnit, setSelectedUnitRaw] = useState("JKK1");
+  // unit terkunci (akun MKS): unit tidak bisa diganti dari tampilan mana pun
+  const [unitTerkunci, setUnitTerkunci] = useState(null);
 
-  const activeUnit =
-    units.find((unit) => unit.value === selectedUnit) || units[0];
+  const setSelectedUnit = useCallback(
+    (value) => {
+      if (unitTerkunci) return;
+      setSelectedUnitRaw(value);
+    },
+    [unitTerkunci],
+  );
+
+  const kunciUnit = useCallback((value) => {
+    setUnitTerkunci(value || null);
+    if (value) setSelectedUnitRaw(value);
+  }, []);
+
+  const aktif = unitTerkunci || selectedUnit;
+  const activeUnit = units.find((unit) => unit.value === aktif) || units[0];
 
   return (
     <UnitContext.Provider
       value={{
-        selectedUnit,
+        selectedUnit: aktif,
         setSelectedUnit,
         activeUnit,
         units,
+        terkunci: Boolean(unitTerkunci),
+        kunciUnit,
       }}
     >
       {children}

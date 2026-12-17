@@ -315,7 +315,7 @@ function Field({ label, value, onChange, placeholder, required = false }) {
         onChange={onChange}
         placeholder={placeholder}
         required={required}
-        className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+        className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
       />
     </div>
   );
@@ -750,7 +750,7 @@ export default function AdvisAngsuranPage() {
   ======================================================= */
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-5 sm:px-6 lg:px-8">
+    <main className="w-full min-w-0 px-3 pb-10 pt-4 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl space-y-5">
         {/* HEADER */}
 
@@ -775,25 +775,25 @@ export default function AdvisAngsuranPage() {
             </div>
           </div>
 
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
             <FileText size={22} />
           </div>
         </div>
 
         {/* INFORMASI JUMLAH DATA */}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3">
           <div>
-            <p className="text-sm font-semibold text-blue-900">
+            <p className="text-sm font-semibold text-emerald-900">
               Data Advis Angsuran
             </p>
 
-            <p className="mt-1 text-xs text-blue-700">
+            <p className="mt-1 text-xs text-emerald-700">
               Setiap data akan menjadi satu halaman PDF.
             </p>
           </div>
 
-          <div className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-blue-700">
+          <div className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-emerald-700">
             {dataList.length} Data
           </div>
         </div>
@@ -809,7 +809,7 @@ export default function AdvisAngsuranPage() {
               onClick={() => setSumberInput("manual")}
               className={`flex min-h-[58px] items-center gap-3 rounded-xl border px-4 text-left transition ${
                 sumberInput === "manual"
-                  ? "border-blue-500 bg-blue-50 text-blue-700"
+                  ? "border-emerald-500 bg-emerald-50 text-emerald-700"
                   : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
               }`}
             >
@@ -829,7 +829,7 @@ export default function AdvisAngsuranPage() {
               onClick={() => setSumberInput("data2a")}
               className={`flex min-h-[58px] items-center gap-3 rounded-xl border px-4 text-left transition ${
                 sumberInput === "data2a"
-                  ? "border-blue-500 bg-blue-50 text-blue-700"
+                  ? "border-emerald-500 bg-emerald-50 text-emerald-700"
                   : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
               }`}
             >
@@ -894,14 +894,14 @@ export default function AdvisAngsuranPage() {
 
                 {!error2A && (
                   <>
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-blue-50 p-3">
-                      <div className="flex items-center gap-2 text-sm text-blue-900">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-emerald-50 p-3">
+                      <div className="flex items-center gap-2 text-sm text-emerald-900">
                         <Database size={17} />
 
                         <span className="font-semibold">Data 2A Akun Anda</span>
                       </div>
 
-                      <span className="text-xs font-semibold text-blue-700">
+                      <span className="text-xs font-semibold text-emerald-700">
                         {daftarDebitur.length} Debitur
                       </span>
                     </div>
@@ -917,7 +917,7 @@ export default function AdvisAngsuranPage() {
                         value={kataKunci}
                         onChange={(e) => setKataKunci(e.target.value)}
                         placeholder="Cari nama atau nomor rekening..."
-                        className="min-h-[44px] w-full rounded-xl border border-gray-300 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        className="min-h-[44px] w-full rounded-xl border border-gray-300 pl-10 pr-4 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                       />
                     </div>
 
@@ -926,7 +926,7 @@ export default function AdvisAngsuranPage() {
                         type="button"
                         onClick={toggleSemuaDebitur}
                         disabled={!daftarDebiturTampil.length}
-                        className="flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-800 disabled:opacity-40"
+                        className="flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800 disabled:opacity-40"
                       >
                         {daftarDebiturTampil.length > 0 &&
                         daftarDebiturTampil.every((item) =>
@@ -958,14 +958,14 @@ export default function AdvisAngsuranPage() {
                               <label
                                 key={item.key}
                                 className={`flex cursor-pointer items-start gap-3 p-4 transition hover:bg-gray-50 ${
-                                  checked ? "bg-blue-50/60" : "bg-white"
+                                  checked ? "bg-emerald-50/60" : "bg-white"
                                 }`}
                               >
                                 <input
                                   type="checkbox"
                                   checked={checked}
                                   onChange={() => toggleDebitur(item.key)}
-                                  className="mt-1 h-4 w-4 shrink-0 accent-blue-600"
+                                  className="mt-1 h-4 w-4 shrink-0 accent-emerald-600"
                                 />
 
                                 <div className="min-w-0 flex-1">
@@ -989,7 +989,7 @@ export default function AdvisAngsuranPage() {
                                     </p>
                                   </div>
 
-                                  <p className="mt-2 text-sm font-bold text-blue-700">
+                                  <p className="mt-2 text-sm font-bold text-emerald-700">
                                     Total Tunggakan: Rp{item.nominal}
                                   </p>
 
@@ -1010,7 +1010,7 @@ export default function AdvisAngsuranPage() {
                       type="button"
                       onClick={masukkanDataTerpilih}
                       disabled={dataTerpilih.length === 0}
-                      className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Plus size={18} />
                       Masukkan {dataTerpilih.length} Debitur ke Tabel Advis
@@ -1034,7 +1034,7 @@ export default function AdvisAngsuranPage() {
             type="date"
             value={tanggal}
             onChange={(e) => setTanggal(e.target.value)}
-            className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 sm:max-w-sm"
+            className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 sm:max-w-sm"
             required
           />
 
@@ -1146,13 +1146,13 @@ export default function AdvisAngsuranPage() {
                         )
                       }
                       placeholder="0"
-                      className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white py-3 pl-12 pr-4 text-sm font-semibold text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                      className="min-h-[48px] w-full rounded-xl border border-gray-300 bg-white py-3 pl-12 pr-4 text-sm font-semibold text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                       required
                     />
                   </div>
 
-                  <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
-                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-blue-600">
+                  <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-600">
                       Nominal pada Advis
                     </p>
 
@@ -1162,8 +1162,8 @@ export default function AdvisAngsuranPage() {
                         : "Rp0"}
                     </p>
 
-                    <div className="mt-3 border-t border-blue-100 pt-3">
-                      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-blue-600">
+                    <div className="mt-3 border-t border-emerald-100 pt-3">
+                      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-600">
                         Terbilang
                       </p>
 
@@ -1185,7 +1185,7 @@ export default function AdvisAngsuranPage() {
           type="button"
           onClick={tambahData}
           disabled={loading}
-          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-300 bg-white px-4 text-sm font-bold text-blue-700 transition hover:border-blue-500 hover:bg-blue-50 disabled:opacity-50"
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-emerald-300 bg-white px-4 text-sm font-bold text-emerald-700 transition hover:border-emerald-500 hover:bg-emerald-50 disabled:opacity-50"
         >
           <Plus size={19} />
           Tambah Data Angsuran
@@ -1216,7 +1216,7 @@ export default function AdvisAngsuranPage() {
             type="button"
             onClick={handlePreview}
             disabled={!canPreview || loading}
-            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? (
               <>
@@ -1261,7 +1261,7 @@ export default function AdvisAngsuranPage() {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 sm:flex-none"
+                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
                 >
                   <Printer size={16} />
                   Cetak

@@ -42,7 +42,92 @@ const PK_KEYS = [
   "peran_agunan", "nama_pemilik", "nomor_ktp_pemilik", "hubungan_dengan_debitur", "alamat_pemilik",
   "pemilik_sumber", "pemilik_alamat_jalan", "pemilik_alamat_rt", "pemilik_alamat_rw", "pemilik_alamat_desa",
   "pemilik_alamat_kecamatan", "pemilik_alamat_kabupaten", "lokasi_keterangan", "status_dokumen", "status_order",
+  "tempat_lahir_pemilik", "tanggal_lahir_pemilik", "nama_pasangan_pemilik", "nik_pasangan_pemilik",
+  "tempat_lahir_pasangan_pemilik", "tanggal_lahir_pasangan_pemilik", "alamat_pasangan_pemilik",
 ];
+const KEY_TANGGAL = ["tanggal_lahir_pemilik", "tanggal_lahir_pasangan_pemilik"];
+
+// agunan utama yang pemiliknya bukan debitur sendiri (orang tua, pasangan, pihak lain):
+// butuh TTL pemilik dan data pasangan pemilik untuk Surat Pernyataan Pemilik Agunan
+const bukanDebitur = (v) =>
+  String(v.pemilik_sumber || "").toUpperCase() !== "DEBITUR" && String(v.hubungan_dengan_debitur || "").trim().toLowerCase() !== "debitur";
+const perluDataPemilik = (v) => v.peran_agunan === "UTAMA" && bukanDebitur(v);
+
+/* ---------- isi otomatis TTL pemilik & pasangan pemilik ---------- */
+
+const norm = (t) => String(t || "").trim().toLowerCase();
+const ortuAyah = (h) => /^(ayah|bapak)\b/.test(norm(h));
+const ortuIbu = (h) => /^ibu\b/.test(norm(h));
+// orang tua dari pihak pasangan debitur (mertua)
+const sisiPasangan = (h) => /(pasangan|spouse|suami|istri|mertua)/.test(norm(h));
+const isSpouse = (h) => /^(spouse|suami|istri|pasangan)$/.test(norm(h));
+
+function alamatOrang(r, pk) {
+  const w = withFallback(r);
+  const src = r.alamat_sama_debitur
+    ? { jalan: pk.alamat_jalan, rt: pk.rt, rw: pk.rw, desa: pk.alamat_desa_kelurahan, kec: pk.alamat_kecamatan, kab: pk.alamat_kabupaten }
+    : { jalan: w.alamat_jalan, rt: w.alamat_rt, rw: w.alamat_rw, desa: w.alamat_desa_kelurahan, kec: w.alamat_kecamatan, kab: w.alamat_kabupaten };
+  return composeAlamat(src);
+}
+
+// pihak ketiga yang menjadi pemilik agunan (dari pilihan "Pemilik diambil dari" atau kecocokan nama)
+function pihakPemilik(v, ctx) {
+  const related = ctx?.related || [];
+  const sumber = String(v.pemilik_sumber || "");
+  if (sumber.startsWith("PIHAK:")) {
+    const r = related.find((x) => `PIHAK:${x.id}` === sumber);
+    if (r) return r;
+  }
+  const nama = norm(v.nama_pemilik);
+  return nama ? related.find((x) => norm(x.nama) === nama) || null : null;
+}
+
+// data pasangan pemilik agunan yang bisa diisi otomatis:
+// - pemilik pasangan debitur (istri/suami)  -> pasangannya debitur
+// - pemilik ayah debitur -> ibu debitur dari pihak ketiga (dan sebaliknya), begitu juga orang tua pasangan
+export function pasanganPemilikOtomatis(v, ctx) {
+  const pk = ctx?.pk;
+  if (!pk || !perluDataPemilik(v)) return null;
+  if (String(v.pemilik_sumber || "").toUpperCase() === "PASANGAN" || isSpouse(v.hubungan_dengan_debitur)) {
+    return {
+      nama: titleCase(pk.nama_debitur),
+      nik: pk.nomor_ktp,
+      tempat: pk.tempat_lahir,
+      tanggal: pk.tanggal_lahir,
+      alamat: composeAlamat({
+        jalan: pk.alamat_jalan, rt: pk.rt, rw: pk.rw, desa: pk.alamat_desa_kelurahan, kec: pk.alamat_kecamatan, kab: pk.alamat_kabupaten,
+      }),
+    };
+  }
+  const pemilik = pihakPemilik(v, ctx);
+  const h = pemilik?.hubungan || v.hubungan_dengan_debitur;
+  const cariAyah = ortuIbu(h);
+  const cariIbu = ortuAyah(h);
+  if (!cariAyah && !cariIbu) return null;
+  const sisi = sisiPasangan(h);
+  const pas = (ctx.related || []).find(
+    (x) => (!pemilik || x.id !== pemilik.id) && (cariAyah ? ortuAyah(x.hubungan) : ortuIbu(x.hubungan)) && sisiPasangan(x.hubungan) === sisi,
+  );
+  if (!pas) return null;
+  return { nama: pas.nama, nik: pas.nik, tempat: pas.tempat_lahir, tanggal: pas.tanggal_lahir, alamat: alamatOrang(pas, pk) };
+}
+
+// TTL pemilik: debitur, pasangan debitur (data pasangan di PK), atau pihak ketiga
+export function ttlPemilikOtomatis(v, ctx) {
+  const pk = ctx?.pk;
+  if (!pk || !perluDataPemilik(v)) return null;
+  if (String(v.pemilik_sumber || "").toUpperCase() === "PASANGAN" || isSpouse(v.hubungan_dengan_debitur)) {
+    return { tempat: pk.tempat_lahir_pasangan, tanggal: pk.tanggal_lahir_pasangan };
+  }
+  const r = pihakPemilik(v, ctx);
+  return r ? { tempat: r.tempat_lahir, tanggal: r.tanggal_lahir } : null;
+}
+
+const autoDari = (fn, kunci) => (v, ctx) => {
+  const o = fn(v, ctx);
+  const isi = o?.[kunci];
+  return isi ? String(isi) : undefined;
+};
 
 // "Jalan Lintas, RT/RW 01/02, Desa Ampelu Mudo, Kec. Batanghari, Kab. Muaro Jambi"
 // tanpa jalan: "Desa Ampelu Mudo, RT/RW 01/02, Kec. Batanghari, Kab. Muaro Jambi"
@@ -88,6 +173,13 @@ export function flattenAgunan(row) {
     hubungan_dengan_debitur: row.hubungan_dengan_debitur,
     alamat_pemilik: row.alamat_pemilik,
     pemilik_sumber: row.pemilik_sumber,
+    tempat_lahir_pemilik: row.tempat_lahir_pemilik,
+    tanggal_lahir_pemilik: row.tanggal_lahir_pemilik,
+    nama_pasangan_pemilik: row.nama_pasangan_pemilik,
+    nik_pasangan_pemilik: row.nik_pasangan_pemilik,
+    tempat_lahir_pasangan_pemilik: row.tempat_lahir_pasangan_pemilik,
+    tanggal_lahir_pasangan_pemilik: row.tanggal_lahir_pasangan_pemilik,
+    alamat_pasangan_pemilik: row.alamat_pasangan_pemilik,
     ...alamatRinci,
     lokasi_keterangan: row.lokasi_keterangan,
     status_dokumen: row.status_dokumen,
@@ -157,7 +249,14 @@ function ownerOptions(pk, related) {
     {
       value: "DEBITUR",
       label: titleCase(pk.nama_debitur),
-      data: { nama: titleCase(pk.nama_debitur), nik: pk.nomor_ktp, hubungan: "Debitur", alamat: debitur },
+      data: {
+        nama: titleCase(pk.nama_debitur),
+        nik: pk.nomor_ktp,
+        hubungan: "Debitur",
+        alamat: debitur,
+        tempatLahir: pk.tempat_lahir,
+        tanggalLahir: pk.tanggal_lahir,
+      },
     },
   ];
   if (/menikah/i.test(pk.status_debitur || "") && pk.nama_pasangan) {
@@ -170,6 +269,16 @@ function ownerOptions(pk, related) {
         nama: pk.nama_pasangan,
         nik: pk.nik_pasangan,
         hubungan: "Spouse",
+        tempatLahir: pk.tempat_lahir_pasangan,
+        tanggalLahir: pk.tanggal_lahir_pasangan,
+        // pasangan dari pemilik (pasangan debitur) adalah debitur sendiri
+        pasangan: {
+          nama: titleCase(pk.nama_debitur),
+          nik: pk.nomor_ktp,
+          tempatLahir: pk.tempat_lahir,
+          tanggalLahir: pk.tanggal_lahir,
+          alamat: composeAlamat(debitur),
+        },
         alamat: sama
           ? debitur
           : {
@@ -188,6 +297,8 @@ function ownerOptions(pk, related) {
         nama: r.nama,
         nik: r.nik,
         hubungan: hubunganPemilik(r.hubungan),
+        tempatLahir: r.tempat_lahir,
+        tanggalLahir: r.tanggal_lahir,
         alamat: r.alamat_sama_debitur
           ? debitur
           : { jalan: w.alamat_jalan, rt: w.alamat_rt, rw: w.alamat_rw, desa: w.alamat_desa_kelurahan, kec: w.alamat_kecamatan, kab: w.alamat_kabupaten },
@@ -287,17 +398,43 @@ function buildFields({ peranOptions, owners }) {
         const o = (ctx.owners || []).find((x) => x.value === val);
         if (!o || !o.data) return null;
         const d = o.data;
-        return {
+        const hasil = {
           nama_pemilik: d.nama || "",
           nomor_ktp_pemilik: d.nik || "",
           hubungan_dengan_debitur: d.hubungan || "",
           alamat_pemilik: composeAlamat(d.alamat),
           ...alamatDari(d.alamat),
+          tempat_lahir_pemilik: d.tempatLahir || merged.tempat_lahir_pemilik || "",
+          tanggal_lahir_pemilik: d.tanggalLahir || merged.tanggal_lahir_pemilik || "",
         };
+        if (d.pasangan) {
+          Object.assign(hasil, {
+            nama_pasangan_pemilik: d.pasangan.nama || "",
+            nik_pasangan_pemilik: d.pasangan.nik || "",
+            tempat_lahir_pasangan_pemilik: d.pasangan.tempatLahir || "",
+            tanggal_lahir_pasangan_pemilik: d.pasangan.tanggalLahir || "",
+            alamat_pasangan_pemilik: d.pasangan.alamat || "",
+          });
+        }
+        return hasil;
       },
     },
     { key: "nama_pemilik", label: "Nama pemilik", span: 2, title: true },
     { key: "nomor_ktp_pemilik", label: "NIK pemilik", inputMode: "numeric" },
+    {
+      key: "tempat_lahir_pemilik",
+      label: "Tempat lahir pemilik",
+      title: true,
+      visible: perluDataPemilik,
+      auto: autoDari(ttlPemilikOtomatis, "tempat"),
+    },
+    {
+      key: "tanggal_lahir_pemilik",
+      label: "Tanggal lahir pemilik",
+      type: "date",
+      visible: perluDataPemilik,
+      auto: autoDari(ttlPemilikOtomatis, "tanggal"),
+    },
     {
       key: "hubungan_dengan_debitur",
       label: "Hubungan dengan debitur",
@@ -323,6 +460,52 @@ function buildFields({ peranOptions, owners }) {
       hint: () => "Tulis alamat lengkap. Untuk jual beli atau pemilik lain, alamat tidak diuraikan.",
     },
 
+    {
+      heading: "Pasangan pemilik agunan",
+      visible: perluDataPemilik,
+    },
+    {
+      key: "nama_pasangan_pemilik",
+      label: "Nama pasangan pemilik",
+      span: 2,
+      title: true,
+      visible: perluDataPemilik,
+      auto: autoDari(pasanganPemilikOtomatis, "nama"),
+      resetLabel: "Isi otomatis",
+      hint: () =>
+        "Otomatis: pemilik istri/suami debitur berarti pasangannya debitur; pemilik ayah/ibu debitur diambil dari pihak ketiga. Kosongkan bila pemilik tidak menikah.",
+    },
+    {
+      key: "nik_pasangan_pemilik",
+      label: "NIK pasangan pemilik",
+      inputMode: "numeric",
+      visible: perluDataPemilik,
+      auto: autoDari(pasanganPemilikOtomatis, "nik"),
+    },
+    {
+      key: "tempat_lahir_pasangan_pemilik",
+      label: "Tempat lahir pasangan",
+      title: true,
+      visible: perluDataPemilik,
+      auto: autoDari(pasanganPemilikOtomatis, "tempat"),
+    },
+    {
+      key: "tanggal_lahir_pasangan_pemilik",
+      label: "Tanggal lahir pasangan",
+      type: "date",
+      visible: perluDataPemilik,
+      auto: autoDari(pasanganPemilikOtomatis, "tanggal"),
+    },
+    {
+      key: "alamat_pasangan_pemilik",
+      label: "Alamat pasangan pemilik",
+      type: "textarea",
+      span: "full",
+      visible: perluDataPemilik,
+      auto: autoDari(pasanganPemilikOtomatis, "alamat"),
+      hint: () => "Kosongkan bila sama dengan alamat pemilik.",
+    },
+
     { heading: "Posisi dan status" },
     { key: "lokasi_fisik", label: "Posisi agunan", type: "select", options: LOKASI_FISIK },
     {
@@ -346,8 +529,8 @@ export default function SectionAgunan({ pk, rows, related = [], canEdit, toast, 
   const peranOptions = moralBoleh(pk.jenis_pengajuan_kredit, limit) ? PERAN_AGUNAN : PERAN_UTAMA;
   const fields = useMemo(() => buildFields({ peranOptions, owners }), [peranOptions, owners]);
   const ctx = useMemo(
-    () => ({ jenisKredit: pk.jenis_pengajuan_kredit, limit, owners }),
-    [pk.jenis_pengajuan_kredit, limit, owners],
+    () => ({ jenisKredit: pk.jenis_pengajuan_kredit, limit, owners, pk, related }),
+    [pk, limit, owners, related],
   );
   const adaMoral = rows.some((r) => r.peran_agunan === "MORAL_OBLIGATION");
 
@@ -360,6 +543,9 @@ export default function SectionAgunan({ pk, rows, related = [], canEdit, toast, 
     const pa = {};
     PK_KEYS.forEach((k) => {
       pa[k] = patch[k] ?? null;
+    });
+    KEY_TANGGAL.forEach((k) => {
+      if (!pa[k]) pa[k] = null;
     });
     if (rinci(pa)) {
       pa.alamat_pemilik =

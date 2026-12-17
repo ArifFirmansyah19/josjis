@@ -17,6 +17,11 @@ import { supabase } from "@/lib/supabase";
 import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
 
 import PkPickerModal, { PK_KOLOM_PICKER } from "./PkPickerModal";
+import { premiKalkulator } from "@/app/admin/pk/components/premiKalkulator";
+
+// keterangan asuransi jiwa di surat
+const LABEL_ASURANSI = { MAGI: "AII MAGI", AFMS: "AMFS" };
+const PILIHAN_ASURANSI = ["", "AII MAGI", "AMFS"];
 
 // @@LOGIKA-MULAI
 /* ------------------------------------------------------------
@@ -107,6 +112,7 @@ const FORM_KOSONG = {
   biayaAdmin: "",
   biayaProvisi: "",
   asuransi: "",
+  asuransiJenis: "",
   angsuran: "",
   blokirKali: "0",
 };
@@ -163,7 +169,11 @@ function siapkanData(form) {
     limit: limit > 0 ? formatRupiah(limit) : "-",
     biayaAdmin: rp(form.biayaAdmin),
     biayaProvisi: rp(form.biayaProvisi),
-    asuransi: rp(form.asuransi),
+    // contoh: Rp 924.824 (AII MAGI)
+    asuransi:
+      parseAngka(form.asuransi) > 0
+        ? `${formatRupiah(parseAngka(form.asuransi))}${form.asuransiJenis ? ` (${form.asuransiJenis})` : ""}`
+        : "-",
     pemblokiran:
       kali > 0 && angsuran > 0
         ? `${formatRupiah(nominalBlokir)} (${kali}x angsuran)`
@@ -770,7 +780,7 @@ const GCG_KOLOM = `${PK_KOLOM_PICKER}, rekening_tabungan, limit_kredit, angsuran
 
 // mksId: diisi hanya untuk akun MKS agar hanya debitur miliknya yang muncul.
 export default function Gcg({ onBack, mksId = null }) {
-  const { activeUnit } = useUnit();
+  const { activeUnit, terkunci } = useUnit();
 
   const [metode, setMetode] = useState("manual");
   const [form, setForm] = useState(() => ({
@@ -863,6 +873,28 @@ export default function Gcg({ onBack, mksId = null }) {
     }));
     setMetode("database");
     setShowPicker(false);
+    isiAsuransiDariPk(pk.id);
+  }
+
+  // asuransi = nilai premi berdasarkan kalkulator (Database PK > Asuransi jiwa)
+  async function isiAsuransiDariPk(pkId) {
+    const { data, error } = await supabase
+      .from("pk")
+      .select(
+        "id, tanggal_lahir, tanggal_pk, jangka_waktu, limit_kredit, pk_asuransi(jenis_asuransi, premi_kalkulator, jenis_kredit_kalkulator)",
+      )
+      .eq("id", pkId)
+      .maybeSingle();
+    if (error || !data) return;
+    const jiwa = (data.pk_asuransi || []).find((r) => r.jenis_asuransi === "MAGI" || r.jenis_asuransi === "AFMS");
+    if (!jiwa) return;
+    let premi = jiwa.premi_kalkulator === null || jiwa.premi_kalkulator === undefined ? null : Number(jiwa.premi_kalkulator);
+    if (premi === null) premi = premiKalkulator(data, jiwa.jenis_asuransi, jiwa.jenis_kredit_kalkulator).premi;
+    setForm((old) => ({
+      ...old,
+      asuransi: premi ? String(Math.round(premi)) : old.asuransi,
+      asuransiJenis: LABEL_ASURANSI[jiwa.jenis_asuransi] || old.asuransiJenis,
+    }));
   }
 
   function handleDownload(event) {
@@ -983,7 +1015,8 @@ export default function Gcg({ onBack, mksId = null }) {
               <select
                 value={form.unitCode}
                 onChange={(e) => setValue("unitCode", e.target.value)}
-                className="min-h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 py-3 text-[15px] text-zinc-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                disabled={terkunci}
+                className="min-h-12 w-full rounded-xl border border-zinc-200 bg-white disabled:bg-zinc-50 disabled:text-zinc-600 px-4 py-3 text-[15px] text-zinc-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
               >
                 <option value="JKK1">Kuamang Kuning 1</option>
                 <option value="JKK2">Kuamang Kuning 2</option>
@@ -1098,12 +1131,29 @@ export default function Gcg({ onBack, mksId = null }) {
               onChange={(v) => setValue("biayaProvisi", v)}
             />
 
-            <Field
-              label="Asuransi (Rp, boleh kosong)"
-              uang
-              value={form.asuransi}
-              onChange={(v) => setValue("asuransi", v)}
-            />
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+              <Field
+                label="Asuransi (Rp, boleh kosong)"
+                uang
+                value={form.asuransi}
+                onChange={(v) => setValue("asuransi", v)}
+                hint={form.asuransiJenis ? "Dari nilai premi kalkulator di Database PK." : ""}
+              />
+              <label className="block">
+                <span className="mb-2 block text-sm font-medium text-zinc-700">Jenis</span>
+                <select
+                  value={form.asuransiJenis}
+                  onChange={(e) => setValue("asuransiJenis", e.target.value)}
+                  className="min-h-12 rounded-xl border border-zinc-200 bg-white px-3 py-3 text-[15px] text-zinc-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                >
+                  {PILIHAN_ASURANSI.map((j) => (
+                    <option key={j} value={j}>
+                      {j || "Tanpa ket."}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
 
             <Field
               label="Angsuran per bulan (Rp)"

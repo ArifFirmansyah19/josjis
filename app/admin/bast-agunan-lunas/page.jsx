@@ -51,12 +51,13 @@ const emptyAddress = () => ({
   kabupaten: "",
 });
 
-const emptyParty = () => ({
+const emptyParty = (hubungan = "") => ({
   id: uid(),
-  hubungan: "",
+  hubungan,
   nama: "",
   nik: "",
   samaDenganDebitur: false,
+  samaDenganAyah: false,
   ...emptyAddress(),
 });
 
@@ -92,6 +93,21 @@ const emptyForm = () => ({
   keteranganAgunan: "",
   daftarAgunan: [],
 });
+
+const ALAMAT_KEYS = Object.keys(emptyAddress());
+const ambilAlamat = (src) => Object.fromEntries(ALAMAT_KEYS.map((k) => [k, src?.[k] ?? ""]));
+const isAyah = (p) => /\bayah\b/i.test(p?.hubungan || "");
+const isIbu = (p) => /\bibu\b/i.test(p?.hubungan || "");
+const HUBUNGAN_CEPAT = ["Istri", "Suami", "Ayah Debitur", "Ibu Debitur"];
+
+// salin ulang alamat: pihak yang ikut debitur, lalu ibu yang ikut alamat ayah debitur
+function sinkronAlamat(pihak, alamatDebitur) {
+  const tahap1 = pihak.map((p) => (p.samaDenganDebitur ? { ...p, ...ambilAlamat(alamatDebitur) } : p));
+  const ayah = tahap1.find(isAyah);
+  return tahap1.map((p) =>
+    p.samaDenganAyah && ayah && p.id !== ayah.id ? { ...p, ...ambilAlamat(ayah) } : p,
+  );
+}
 
 function cx(...classes) {
   return classes.filter(Boolean).join(" ");
@@ -1260,34 +1276,42 @@ export default function BastAgunanLunasPage() {
   }
 
   function updateParty(id, key, value) {
-    setForm((current) => ({
-      ...current,
-      pihakKedua: current.pihakKedua.map((person) =>
-        person.id === id ? { ...person, [key]: value } : person,
-      ),
-    }));
+    setForm((current) => {
+      const pihak = current.pihakKedua.map((person) => {
+        if (person.id !== id) return person;
+        const next = { ...person, [key]: value };
+        // bukan ibu lagi: lepas ikatan alamat ke ayah
+        if (key === "hubungan" && !isIbu(next)) next.samaDenganAyah = false;
+        return next;
+      });
+      return { ...current, pihakKedua: sinkronAlamat(pihak, current.alamatDebitur) };
+    });
   }
 
   function updatePartyAddress(id, address) {
     setForm((current) => ({
       ...current,
-      pihakKedua: current.pihakKedua.map((person) =>
-        person.id === id ? { ...person, ...address } : person,
+      pihakKedua: sinkronAlamat(
+        // alamat diketik manual: lepas ikatan ke alamat debitur / ayah
+        current.pihakKedua.map((person) =>
+          person.id === id ? { ...person, ...address, samaDenganDebitur: false, samaDenganAyah: false } : person,
+        ),
+        current.alamatDebitur,
       ),
     }));
   }
 
-  function toggleSameAddress(person, checked) {
+  // sumber alamat pihak terkait: "" (isi sendiri), "DEBITUR", atau "AYAH" (khusus ibu debitur)
+  function setSumberAlamat(person, sumber) {
     setForm((current) => ({
       ...current,
-      pihakKedua: current.pihakKedua.map((item) =>
-        item.id === person.id
-          ? {
-              ...item,
-              samaDenganDebitur: checked,
-              ...(checked ? { ...current.alamatDebitur } : {}),
-            }
-          : item,
+      pihakKedua: sinkronAlamat(
+        current.pihakKedua.map((item) =>
+          item.id === person.id
+            ? { ...item, samaDenganDebitur: sumber === "DEBITUR", samaDenganAyah: sumber === "AYAH" }
+            : item,
+        ),
+        current.alamatDebitur,
       ),
     }));
   }
@@ -1296,9 +1320,7 @@ export default function BastAgunanLunasPage() {
     setForm((current) => ({
       ...current,
       alamatDebitur: address,
-      pihakKedua: current.pihakKedua.map((person) =>
-        person.samaDenganDebitur ? { ...person, ...address } : person,
-      ),
+      pihakKedua: sinkronAlamat(current.pihakKedua, address),
     }));
   }
 
@@ -1535,7 +1557,7 @@ export default function BastAgunanLunasPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-zinc-50 px-3 py-5 text-zinc-900 sm:px-6 sm:py-7">
+    <main className="w-full min-w-0 text-zinc-900">
       <div className="mx-auto max-w-7xl space-y-5">
         <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
@@ -1913,9 +1935,13 @@ export default function BastAgunanLunasPage() {
                       onClick={() =>
                         setForm((c) => ({
                           ...c,
-                          pihakKedua: c.pihakKedua.filter(
-                            (p) => p.id !== person.id,
-                          ),
+                          pihakKedua: c.pihakKedua
+                            .filter((p) => p.id !== person.id)
+                            .map((p) =>
+                              isAyah(person) && p.samaDenganAyah
+                                ? { ...p, samaDenganAyah: false }
+                                : p,
+                            ),
                         }))
                       }
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
@@ -1925,14 +1951,33 @@ export default function BastAgunanLunasPage() {
                     </button>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field
-                      label="Hubungan dengan debitur"
-                      value={person.hubungan}
-                      onChange={(v) => updateParty(person.id, "hubungan", v)}
-                      placeholder="Contoh: Istri / Ayah Debitur"
-                      required
-                      title
-                    />
+                    <div>
+                      <Field
+                        label="Hubungan dengan debitur"
+                        value={person.hubungan}
+                        onChange={(v) => updateParty(person.id, "hubungan", v)}
+                        placeholder="Contoh: Istri / Ayah Debitur"
+                        required
+                        title
+                      />
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {HUBUNGAN_CEPAT.map((h) => (
+                          <button
+                            key={h}
+                            type="button"
+                            onClick={() => updateParty(person.id, "hubungan", h)}
+                            className={cx(
+                              "rounded-full border px-2.5 py-1 text-[11px] font-semibold",
+                              person.hubungan === h
+                                ? "border-blue-600 bg-blue-600 text-white"
+                                : "border-zinc-200 bg-white text-zinc-600 hover:border-blue-300",
+                            )}
+                          >
+                            {h}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <Field
                       label="Nama lengkap"
                       value={person.nama}
@@ -1954,17 +1999,45 @@ export default function BastAgunanLunasPage() {
                       inputMode="numeric"
                     />
                   </div>
-                  <label className="flex items-center gap-2 text-sm text-zinc-700">
-                    <input
-                      type="checkbox"
-                      checked={!!person.samaDenganDebitur}
-                      onChange={(e) =>
-                        toggleSameAddress(person, e.target.checked)
-                      }
-                      className="h-4 w-4 rounded border-zinc-300 text-blue-700 focus:ring-blue-500"
-                    />
-                    Sama dengan alamat debitur
-                  </label>
+                  {(() => {
+                    const ayah = form.pihakKedua.find(isAyah);
+                    const bisaIkutAyah = isIbu(person) && ayah && ayah.id !== person.id;
+                    const sumber = person.samaDenganAyah ? "AYAH" : person.samaDenganDebitur ? "DEBITUR" : "";
+                    const opsi = [
+                      ["DEBITUR", "Sesuai alamat debitur"],
+                      ...(bisaIkutAyah ? [["AYAH", "Sesuai alamat ayah debitur"]] : []),
+                    ];
+                    return (
+                      <div className="flex flex-wrap gap-2">
+                        {opsi.map(([k, l]) => (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => setSumberAlamat(person, sumber === k ? "" : k)}
+                            className={cx(
+                              "inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold",
+                              sumber === k
+                                ? "border-blue-600 bg-blue-50 text-blue-800"
+                                : "border-zinc-200 bg-white text-zinc-700 hover:border-blue-300",
+                            )}
+                          >
+                            <span
+                              className={cx(
+                                "h-3.5 w-3.5 rounded-full border-2",
+                                sumber === k ? "border-blue-600 bg-blue-600" : "border-zinc-300",
+                              )}
+                            />
+                            {l}
+                          </button>
+                        ))}
+                        {isIbu(person) && !bisaIkutAyah ? (
+                          <p className="w-full text-xs text-zinc-500">
+                            Tambahkan pihak Ayah Debitur untuk bisa memakai alamat ayah.
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  })()}
                   <div className="border-t border-zinc-100 pt-4">
                     <p className="mb-3 text-sm font-semibold text-zinc-700">
                       Alamat pihak terkait
@@ -1976,6 +2049,11 @@ export default function BastAgunanLunasPage() {
                     {person.samaDenganDebitur && (
                       <p className="mt-2 text-xs text-blue-700">
                         Alamat mengikuti perubahan alamat debitur.
+                      </p>
+                    )}
+                    {person.samaDenganAyah && (
+                      <p className="mt-2 text-xs text-blue-700">
+                        Alamat mengikuti perubahan alamat ayah debitur.
                       </p>
                     )}
                   </div>

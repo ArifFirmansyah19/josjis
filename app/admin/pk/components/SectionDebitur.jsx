@@ -1,7 +1,17 @@
 "use client";
 
+import { useMemo } from "react";
 import { FormSection } from "./ui";
-import { JENIS_KELAMIN, PEKERJAAN, STATUS_DEBITUR, updatePk } from "./pkData";
+import { JENIS_KELAMIN, PEKERJAAN, STATUS_DEBITUR, hitungUmur, updatePk } from "./pkData";
+
+// umur hari ini, ditambah umur saat tanggal PK bila berbeda
+function teksUmur(v, ctx) {
+  const sekarang = hitungUmur(v.tanggal_lahir);
+  if (sekarang === null) return "";
+  const tglPk = ctx?.tanggalPk;
+  const saatPk = tglPk ? hitungUmur(v.tanggal_lahir, new Date(`${tglPk}T12:00:00`)) : null;
+  return saatPk !== null && saatPk !== sekarang ? `${sekarang} tahun (saat PK ${saatPk} tahun)` : `${sekarang} tahun`;
+}
 
 const FIELDS = [
   { heading: "Identitas" },
@@ -11,6 +21,7 @@ const FIELDS = [
   { label: "KTP berlaku sampai", static: "Seumur Hidup" },
   { key: "tempat_lahir", label: "Tempat lahir", title: true },
   { key: "tanggal_lahir", label: "Tanggal lahir", type: "date" },
+  { label: "Umur", static: teksUmur, hint: () => "Terhitung otomatis dari tanggal lahir." },
   { key: "jenis_kelamin", label: "Jenis kelamin", type: "select", options: JENIS_KELAMIN },
   {
     key: "penyebutan_debitur",
@@ -46,12 +57,14 @@ const FIELDS = [
 export default function SectionDebitur({ pk, refs, canEdit, toast, onPkChange }) {
   // MKS penanggung jawab hanya bisa diubah Admin
   const fields = FIELDS.map((f) => (f.key === "mks_id" ? { ...f, options: refs.mks, readOnly: !refs.isAdmin } : f));
+  const ctx = useMemo(() => ({ tanggalPk: pk.tanggal_pk || "" }), [pk.tanggal_pk]);
 
   return (
     <FormSection
       title="Data debitur"
       fields={fields}
       source={pk}
+      ctx={ctx}
       canEdit={canEdit}
       toast={toast}
       onSave={async (patch) => {

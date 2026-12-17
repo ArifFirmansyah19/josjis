@@ -100,14 +100,16 @@ function tulisRich(doc, segmen, x, y, lebar, lh, size) {
         else kata.push({ t: w, b: Boolean(s.b) });
       });
   });
+  // lebar tanpa kerning: jsPDF menggambar teks tanpa kerning, jadi pengukuran harus sama
+  const lebarTeks = (t) => (doc.getStringUnitWidth(t, { doKerning: false }) * size) / doc.internal.scaleFactor;
   const ukur = (w) => {
     doc.setFont("helvetica", w.b ? "bold" : "normal");
     doc.setFontSize(size);
-    return doc.getTextWidth(w.t);
+    return lebarTeks(w.t);
   };
   doc.setFontSize(size);
   doc.setFont("helvetica", "normal");
-  const spasi = doc.getTextWidth(" ");
+  const spasi = lebarTeks(" ");
   const baris = [];
   let cur = [];
   let lebarCur = 0;

@@ -353,7 +353,7 @@ export default function PenggunaPage() {
   );
 
   return (
-    <main className="min-h-screen space-y-6 bg-slate-50 p-4 md:p-6">
+    <main className="w-full min-w-0 space-y-6">
       {notice && (
         <div
           className={`fixed right-4 top-4 z-[100] flex max-w-md items-start gap-3 rounded-xl border bg-white p-4 shadow-xl ${

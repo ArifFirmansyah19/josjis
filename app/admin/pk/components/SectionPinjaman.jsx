@@ -183,14 +183,40 @@ const FIELDS = [
     },
     hint: () => "Otomatis: persen provisi dikali limit kredit.",
   },
+  // biaya administrasi: isi persen atau rupiah, yang satunya terhitung dari limit kredit
+  {
+    key: "biaya_admin_persen",
+    label: "Biaya administrasi (%)",
+    type: "number",
+    locked: biayaTerkunci,
+    auto: (v) => {
+      const limit = limitOf(v);
+      if (!(limit > 0)) return undefined;
+      // Umum: dari biaya admin standar; Diskon: dari rupiah yang tersimpan/diketik
+      const s = biayaTerkunci(v) ? standarOf(v) : null;
+      const rp = s ? s.admin : parsed(v.biaya_admin, true);
+      return rp !== null && rp !== undefined ? plainStr((rp / limit) * 100) : undefined;
+    },
+    onChange: (val, merged) => {
+      const limit = limitOf(merged);
+      const pct = parsed(val, false);
+      return limit > 0 && pct !== null ? { biaya_admin: moneyStr(Math.round((limit * pct) / 100)) } : null;
+    },
+    hint: () => "Isi persen atau rupiah, yang lain terhitung otomatis dari limit kredit.",
+  },
   {
     key: "biaya_admin",
-    label: "Biaya administrasi",
+    label: "Biaya administrasi (Rp)",
     type: "money",
     locked: biayaTerkunci,
     auto: (v) => {
       const s = standarOf(v);
       return s ? moneyStr(s.admin) : undefined;
+    },
+    onChange: (val, merged) => {
+      const limit = limitOf(merged);
+      const rp = parsed(val, true);
+      return limit > 0 && rp !== null ? { biaya_admin_persen: plainStr((rp / limit) * 100) } : null;
     },
     hint: (v) => {
       const s = standarOf(v);

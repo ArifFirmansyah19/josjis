@@ -712,27 +712,49 @@ export function FormSection({
 
       {banner ? <div className="px-4 pt-3">{banner}</div> : null}
 
-      <div className="grid grid-cols-1 gap-x-4 gap-y-3 px-4 py-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div
+        className={`grid px-4 py-4 sm:grid-cols-2 lg:grid-cols-3 ${
+          editing ? "grid-cols-1 gap-x-4 gap-y-3" : "grid-cols-2 gap-2 sm:gap-2.5"
+        }`}
+      >
         {fields.map((f, i) => {
           if (f.visible && !f.visible(shown)) return null;
           if (f.heading) {
             return (
               <h4
                 key={`h${i}`}
-                className="col-span-full mt-1 border-b border-zinc-100 pb-1 text-xs font-bold text-zinc-500 first:mt-0"
+                className={
+                  editing
+                    ? "col-span-full mt-1 border-b border-zinc-100 pb-1 text-xs font-bold text-zinc-500 first:mt-0"
+                    : "col-span-full mt-3 flex items-center gap-2 text-[13px] font-semibold text-emerald-800 first:mt-0"
+                }
               >
+                {editing ? null : <span aria-hidden="true" className="h-4 w-1 rounded-full bg-emerald-600" />}
                 {typeof f.heading === "function" ? f.heading(shown) : f.heading}
               </h4>
             );
           }
+          // mode baca: isian panjang (alamat, catatan) selebar penuh
+          const teksBaca = editing ? "" : String(displayValue(f, shown[f.key]) ?? "");
+          const panjang = !editing && (f.type === "textarea" || f.span === "full" || f.span === 2 || teksBaca.length > 22);
           const span = f.span === "full" ? "col-span-full" : f.span === 2 ? "sm:col-span-2" : "";
+          const spanBaca = panjang ? "col-span-2 sm:col-span-2" : "";
+          const tile = "min-w-0 rounded-xl bg-zinc-50 px-3 py-2.5 ring-1 ring-zinc-100";
           if (f.static !== undefined) {
             const text = typeof f.static === "function" ? f.static(shown, ctx) : f.static;
+            if (!editing) {
+              return (
+                <div key={`s${i}`} className={`${tile} ${String(text || "").length > 22 || f.span ? "col-span-2" : ""} ${span}`}>
+                  <p className="text-[11px] font-medium leading-4 text-zinc-500">{f.label}</p>
+                  <p className={`mt-0.5 break-words text-[14px] font-semibold leading-5 ${text ? "text-zinc-900" : "text-zinc-300"}`}>{text || "—"}</p>
+                </div>
+              );
+            }
             return (
               <div key={`s${i}`} className={span}>
                 <p className="mb-1 text-xs font-medium text-zinc-500">{f.label}</p>
                 <p className="min-h-[1.5rem] break-words text-sm font-medium text-zinc-900">{text || "-"}</p>
-                {f.hint && editing ? <p className="mt-1 text-[11px] leading-4 text-zinc-500">{f.hint(shown)}</p> : null}
+                {f.hint && editing ? <p className="mt-1 text-[11px] leading-4 text-zinc-500">{f.hint(shown, ctx)}</p> : null}
               </div>
             );
           }
@@ -740,7 +762,26 @@ export function FormSection({
           const canReset =
             editing && typeof f.auto === "function" && !isLocked(f, shown) && touchedRef.current.has(f.key);
           const canClear = editing && f.clearable && String(shown[f.key] ?? "") !== "";
-          const hint = editing && f.hint ? f.hint(shown) : "";
+          const hint = editing && f.hint ? f.hint(shown, ctx) : "";
+          if (!editing || f.readOnly) {
+            if (!editing) {
+              const kosong = teksBaca.trim() === "" || teksBaca.trim() === "-";
+              return (
+                <div key={f.key} className={`${tile} ${spanBaca} ${span}`}>
+                  <p className="text-[11px] font-medium leading-4 text-zinc-500">{f.label}</p>
+                  {f.type === "toggle" ? (
+                    <div className="mt-1">
+                      <ToggleBadge field={f} value={shown[f.key]} />
+                    </div>
+                  ) : (
+                    <p className={`mt-0.5 break-words text-[14px] font-semibold leading-5 ${kosong ? "text-zinc-300" : "text-zinc-900"}`}>
+                      {kosong ? "—" : displayValue(f, shown[f.key])}
+                    </p>
+                  )}
+                </div>
+              );
+            }
+          }
           return (
             <div key={f.key} className={span}>
               <label htmlFor={id} className="mb-1 flex flex-wrap items-center text-xs font-medium text-zinc-500">
