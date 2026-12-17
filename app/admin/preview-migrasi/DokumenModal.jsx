@@ -69,6 +69,7 @@ export default function DokumenModal({ rows, unit, pengawas, mbcm, onClose, toas
     };
   });
   const [tab, setTab] = useState("cover");
+  const [panel, setPanel] = useState("isian");
   const [mode, setMode] = useState("pas");
   const [idx, setIdx] = useState(0);
   const [busy, setBusy] = useState("");
@@ -144,9 +145,24 @@ export default function DokumenModal({ rows, unit, pengawas, mbcm, onClose, toas
       busy={Boolean(busy)}
       width="sm:max-w-6xl"
     >
+      <div className="sticky -top-4 z-10 -mx-4 mb-3 flex border-b border-zinc-200 bg-white px-4 pt-1 lg:hidden">
+        {[
+          ["isian", "Isian & unduh"],
+          ["pratinjau", "Pratinjau"],
+        ].map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setPanel(k)}
+            className={`flex-1 border-b-2 py-2.5 text-sm font-semibold ${panel === k ? "border-emerald-700 text-emerald-800" : "border-transparent text-zinc-500"}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
       <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
         {/* ---------- isian ---------- */}
-        <div className="space-y-4">
+        <div className={`space-y-4 ${panel === "isian" ? "" : "hidden lg:block"}`}>
           <section className="space-y-3 rounded-xl border border-zinc-200 p-3">
             <h4 className="text-sm font-bold text-zinc-800">Nomor dan tanggal</h4>
             {!opts.nomorManual ? (
@@ -212,9 +228,9 @@ export default function DokumenModal({ rows, unit, pengawas, mbcm, onClose, toas
         </div>
 
         {/* ---------- pratinjau ---------- */}
-        <div className="min-w-0 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex rounded-lg bg-zinc-100 p-1 text-xs font-semibold">
+        <div className={`min-w-0 space-y-3 ${panel === "pratinjau" ? "" : "hidden lg:block"}`}>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="grid grid-cols-3 rounded-lg bg-zinc-100 p-1 text-xs font-semibold sm:flex">
               {[
                 ["cover", "Cover"],
                 ["lampiran", "Lampiran BAST"],
@@ -230,7 +246,7 @@ export default function DokumenModal({ rows, unit, pengawas, mbcm, onClose, toas
                 </button>
               ))}
             </div>
-            <div className="flex rounded-lg bg-zinc-100 p-1 text-xs font-semibold">
+            <div className="grid grid-cols-2 rounded-lg bg-zinc-100 p-1 text-xs font-semibold sm:flex">
               {[
                 ["pas", "Sesuai layar"],
                 ["asli", "Ukuran asli"],
@@ -266,7 +282,7 @@ export default function DokumenModal({ rows, unit, pengawas, mbcm, onClose, toas
             </div>
           ) : null}
 
-          <div className="rounded-xl bg-zinc-100 p-2 sm:p-4">
+          <div className="-mx-2 rounded-xl bg-zinc-100 p-1.5 sm:mx-0 sm:p-4">
             {tab === "cover" && model.items[coverIdx] ? (
               <CoverPreview model={model} item={model.items[coverIdx]} mode={mode} />
             ) : null}

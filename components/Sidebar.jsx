@@ -148,6 +148,36 @@ const menuSections = [
         href: "/admin/bast-agunan-lunas",
         icon: FileCheck,
       },
+      {
+        label: "Surat Lunas Kredit Normal",
+        href: "/admin/surat/surat-lunas",
+        icon: FileCheck,
+      },
+      {
+        label: "Surat Peringatan (SP)",
+        href: "/admin/surat/surat-peringatan",
+        icon: FileText,
+      },
+      {
+        label: "Underlying LMAP",
+        href: "/admin/surat/underlying-lmap",
+        icon: Files,
+      },
+      {
+        label: "Memo Aktivasi",
+        href: "/admin/surat/memo-aktivasi",
+        icon: ClipboardList,
+      },
+      {
+        label: "Surat Pernyataan Beda TTD",
+        href: "/admin/surat/pernyataan-beda-ttd",
+        icon: FileSignature,
+      },
+      {
+        label: "BAST User ID",
+        href: "/admin/surat/bast-user-id",
+        icon: KeyRound,
+      },
     ],
   },
   {

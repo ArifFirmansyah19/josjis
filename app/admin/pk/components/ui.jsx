@@ -492,6 +492,10 @@ function displayValue(field, raw) {
     return field.type === "money" ? rupiah(n) : `${angka(n)}${field.unit ? ` ${field.unit}` : ""}`;
   }
   if (field.type === "number") return angka(raw);
+  if (field.type === "date" && field.dmy) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw));
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : tanggal(raw);
+  }
   if (field.type === "date") return tanggal(raw);
   if (field.type === "select") {
     const opt = (field.options || []).find((o) => String(typeof o === "string" ? o : o.value) === String(raw));

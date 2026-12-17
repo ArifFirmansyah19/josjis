@@ -65,7 +65,9 @@ function AgunanCell({ row, peran }) {
               {a.pengikatan ? (
                 <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
                   {a.pengikatan}
-                  {a.pengikatan === "APHT" ? ` · ${a.nomor_apht || "no. belum ada"}` : ""}
+                  {a.pengikatan === "APHT" ? ` · ${a.nomor_apht || "belum selesai"}` : ""}
+                  {a.pengikatan === "APHT" && a.tanggal_apht ? ` · ${ddmmyyyy(a.tanggal_apht)}` : ""}
+                  {a.pengikatan === "APHT" && a.peringkat_apht ? ` · Peringkat ${a.peringkat_apht}` : ""}
                 </span>
               ) : null}
             </div>
@@ -73,6 +75,126 @@ function AgunanCell({ row, peran }) {
         );
       })}
     </div>
+  );
+}
+
+function Baris({ label, children }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-1">
+      <span className="shrink-0 text-[11px] text-zinc-500">{label}</span>
+      <span className="min-w-0 break-words text-right text-xs text-zinc-800">{children}</span>
+    </div>
+  );
+}
+
+function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, onHapus }) {
+  const kur = row.jenis_kredit === "KUR";
+  const ikat = Boolean(row.jenis_pengikatan);
+  return (
+    <li className={`px-4 py-3.5 ${dipilih ? "bg-emerald-50/70" : ""}`}>
+      <div className="flex items-start gap-3">
+        <input
+          type="checkbox"
+          checked={dipilih}
+          onChange={onPilih}
+          aria-label={`Pilih ${row.nama_debitur}`}
+          className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-700"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="break-words text-sm font-bold text-zinc-900">
+                <span className="mr-1 font-normal text-zinc-400">{no}.</span>
+                {row.nama_debitur || "-"}
+              </p>
+              <p className="mt-0.5 break-all font-mono text-[11px] text-zinc-500">
+                {row.rekening_kredit || "-"} · CIF {row.cif || "-"}
+              </p>
+            </div>
+            {row.sumber === "MANUAL" ? (
+              <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">Manual</span>
+            ) : null}
+          </div>
+
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-700">
+            <span className="font-semibold">{rupiah(row.limit_kredit)}</span>
+            <span>{row.jenis_kredit || "-"}</span>
+            <span>{row.tenor ? `${row.tenor} bln` : "-"}</span>
+            {row.nama_mks ? <span>MKS {row.nama_mks}</span> : null}
+          </div>
+
+          <div className="mt-2 divide-y divide-zinc-100 rounded-lg border border-zinc-100 bg-white px-2.5">
+            <Baris label="Nomor PK"><span className="font-mono">{row.nomor_pk || "-"}</span></Baris>
+            <Baris label="Tgl PK / aplikasi">
+              {tanggal(row.tanggal_pk)} / {tanggal(row.tanggal_aplikasi)}
+            </Baris>
+            <Baris label="No. aplikasi"><span className="font-mono">{row.nomor_aplikasi || "-"}</span></Baris>
+            {kur ? (
+              <Baris label="Penjaminan">
+                {row.asuradur_penjaminan || "-"}
+                {row.nomor_polis_penjaminan ? <span className="block font-mono">{row.nomor_polis_penjaminan}</span> : null}
+              </Baris>
+            ) : null}
+            {ikat ? (
+              <>
+                <Baris label="Pengikatan">{row.jenis_pengikatan}</Baris>
+                <Baris label="Notaris">{row.notaris || "-"}</Baris>
+                <Baris label="No. CN"><span className="font-mono">{row.nomor_covernote || "-"}</span></Baris>
+                {String(row.jenis_pengikatan).includes("APHT") ? (
+                  <Baris label="Nomor APHT"><span className="font-mono">{row.nomor_apht || "-"}</span></Baris>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+
+          <div className="mt-2 grid gap-2">
+            <div className="rounded-lg bg-zinc-50 px-2.5 py-2 text-xs">
+              <p className="mb-1 text-[11px] font-semibold text-zinc-500">Agunan utama</p>
+              <AgunanCell row={row} peran="UTAMA" />
+            </div>
+            <div className="rounded-lg bg-zinc-50 px-2.5 py-2 text-xs">
+              <p className="mb-1 text-[11px] font-semibold text-zinc-500">Agunan moral</p>
+              <AgunanCell row={row} peran="MORAL" />
+            </div>
+          </div>
+
+          <div className="mt-3 flex items-center gap-2">
+            <select
+              value={row.jenis_penggunaan || ""}
+              disabled={saving}
+              onChange={(e) => onPenggunaan(e.target.value)}
+              aria-label={`Jenis penggunaan ${row.nama_debitur}`}
+              className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 text-sm outline-none focus:border-emerald-600 disabled:opacity-60"
+            >
+              <option value="">Jenis penggunaan...</option>
+              {PENGGUNAAN.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+            {row.sumber === "MANUAL" ? (
+              <button
+                type="button"
+                onClick={onEdit}
+                aria-label={`Ubah ${row.nama_debitur}`}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600"
+              >
+                <Pencil size={16} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onHapus}
+              aria-label={`Hapus ${row.nama_debitur}`}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 active:bg-red-50 active:text-red-600"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </li>
   );
 }
 
@@ -304,7 +426,30 @@ export default function PreviewMigrasiPage() {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2.5 md:hidden">
+            <label className="flex items-center gap-2 text-xs font-semibold text-zinc-600">
+              <input type="checkbox" checked={semuaTerpilih} onChange={togglePilihSemua} className="h-5 w-5 accent-emerald-700" />
+              Pilih semua ({filtered.length})
+            </label>
+            <span className="text-[11px] text-zinc-400">Hal. {curPage}/{totalPages}</span>
+          </div>
+          <ul className="divide-y divide-zinc-100 md:hidden">
+            {visible.map((row, i) => (
+              <KartuMobile
+                key={row.id}
+                row={row}
+                no={(curPage - 1) * PAGE_SIZE + i + 1}
+                dipilih={pilih.has(row.id)}
+                onPilih={() => togglePilih(row.id)}
+                onPenggunaan={(v) => ubahPenggunaan(row, v)}
+                saving={savingId === row.id}
+                onEdit={() => setManual({ row })}
+                onHapus={() => setHapus(row)}
+              />
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="min-w-max text-left text-xs">
               <thead className="bg-zinc-50 font-semibold text-zinc-500">
                 <tr className="border-b border-zinc-200">
@@ -404,23 +549,24 @@ export default function PreviewMigrasiPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
 
         {filtered.length > 0 ? (
-          <div className="flex items-center justify-between gap-2 border-t border-zinc-200 px-4 py-3">
-            <p className="text-xs text-zinc-500">{filtered.length.toLocaleString("id-ID")} data</p>
+          <div className="flex flex-col gap-2 border-t border-zinc-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-center text-xs text-zinc-500 sm:text-left">{filtered.length.toLocaleString("id-ID")} data</p>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={() => setPage(Math.max(1, curPage - 1))} disabled={curPage <= 1} className={`${btnGhost} !h-9 !px-3`}>
+              <button type="button" onClick={() => setPage(Math.max(1, curPage - 1))} disabled={curPage <= 1} className={`${btnGhost} !h-10 flex-1 !px-3 sm:!h-9 sm:flex-none`}>
                 Sebelumnya
               </button>
-              <span className="text-xs font-semibold text-zinc-600">
+              <span className="shrink-0 text-xs font-semibold text-zinc-600">
                 {curPage} / {totalPages}
               </span>
               <button
                 type="button"
                 onClick={() => setPage(Math.min(totalPages, curPage + 1))}
                 disabled={curPage >= totalPages}
-                className={`${btnGhost} !h-9 !px-3`}
+                className={`${btnGhost} !h-10 flex-1 !px-3 sm:!h-9 sm:flex-none`}
               >
                 Berikutnya
               </button>
@@ -430,9 +576,9 @@ export default function PreviewMigrasiPage() {
       </div>
 
       {pilih.size > 0 ? (
-        <div className="fixed inset-x-0 bottom-0 z-[120] border-t border-zinc-200 bg-white/95 px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur sm:bottom-4 sm:left-auto sm:right-4 sm:rounded-xl sm:border">
+        <div className="fixed inset-x-0 bottom-0 z-[120] border-t border-zinc-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur sm:bottom-4 sm:left-auto sm:right-4 sm:rounded-xl sm:border">
           <div className="flex items-center gap-3">
-            <p className="text-sm font-semibold text-zinc-800">{pilih.size} data diceklis</p>
+            <p className="min-w-0 text-sm font-semibold text-zinc-800">{pilih.size} diceklis</p>
             <button type="button" onClick={() => setPilih(new Set())} className={`${btnGhost} !h-9 !px-3`}>
               <X size={15} />
               <span className="hidden sm:inline">Batal</span>

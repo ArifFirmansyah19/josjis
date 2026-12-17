@@ -964,6 +964,17 @@ export async function savePengikatan(pkAgunanId, id, values) {
   );
 }
 
+// nomor order notaris dari Register Surat Keluar
+export async function alokasiNomorOrderNotaris(pengikatanId, tanggal, nomor = null) {
+  return must(
+    supabase.rpc("alokasi_nomor_order_notaris", {
+      p_pengikatan_id: pengikatanId,
+      p_tanggal: tanggal || null,
+      p_nomor: Number.isInteger(nomor) && nomor > 0 ? nomor : null,
+    }),
+  );
+}
+
 export async function saveMigrasi(pkAgunanId, id, values) {
   const row = { ...values, updated_at: new Date().toISOString() };
   if (id) return must(supabase.from("pk_agunan_migrasi").update(row).eq("id", id).select("*").single());

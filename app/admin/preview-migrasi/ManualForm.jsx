@@ -229,7 +229,7 @@ export default function ManualForm({ row, unit, onClose, onSave }) {
               </Isian>
               {a.pengikatan === "APHT" ? (
                 <Isian label="Nomor APHT (boleh kosong)" className="sm:col-span-3">
-                  <input value={a.nomor_apht} onChange={(e) => setAg(i, "nomor_apht", e.target.value)} className={inputCls} />
+                  <input placeholder="APHT 0465/2026" value={a.nomor_apht} onChange={(e) => setAg(i, "nomor_apht", e.target.value)} className={inputCls} />
                 </Isian>
               ) : (
                 <div className="hidden sm:col-span-3 sm:block" />

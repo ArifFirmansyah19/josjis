@@ -8,6 +8,7 @@ import {
   moneyStr,
   nilaiPengikatan,
   numOrZero,
+  alokasiNomorOrderNotaris,
   savePengikatan,
   updatePkAgunan,
 } from "./pkData";
@@ -40,7 +41,14 @@ function buildFields(notaris) {
       },
       hint: () => "Otomatis dari notaris yang dipilih.",
     },
-    { key: "nomor_pengikatan", label: "Nomor order notaris" },
+    {
+      key: "nomor_pengikatan",
+      label: "Nomor order notaris",
+      inputMode: "numeric",
+      placeholder: "Otomatis",
+      hint: () =>
+        "Otomatis dari Register Surat Keluar saat disimpan (keterangan: jenis pengikatan + nama debitur, tujuan: notaris). Isi angka bila ingin memakai nomor tertentu.",
+    },
     {
       key: "tanggal_order_notaris",
       label: "Tanggal order notaris",
@@ -57,6 +65,25 @@ function buildFields(notaris) {
       clearable: true,
       clearLabel: "Reset tanggal",
       hint: () => "Boleh dikosongkan dulu. Dipakai untuk BAST notaris.",
+    },
+
+    { heading: "APHT (setelah selesai dari notaris)", visible: (v) => v.jenis_pengikatan === "APHT" },
+    {
+      key: "nomor_apht",
+      label: "Nomor APHT",
+      placeholder: "APHT 0465/2026",
+      upper: true,
+      visible: (v) => v.jenis_pengikatan === "APHT",
+      hint: () => "Diisi setelah pengikatan APHT selesai dari notaris. Boleh dikosongkan dulu.",
+    },
+    { key: "tanggal_apht", label: "Tanggal APHT", type: "date", dmy: true, clearable: true, visible: (v) => v.jenis_pengikatan === "APHT" },
+    {
+      key: "peringkat_apht",
+      label: "Peringkat APHT",
+      type: "select",
+      options: ["1", "2", "3", "4", "5"].map((x) => ({ value: x, label: `Peringkat ${x}` })),
+      emptyLabel: "Belum dipilih",
+      visible: (v) => v.jenis_pengikatan === "APHT",
     },
 
     { heading: "Biaya dan nilai" },
@@ -96,6 +123,7 @@ function PengikatanCard({ pk, row, index, notaris, fields, canEdit, toast, reloa
   const source = {
     ...ikat,
     jenis_pengikatan: row.status_pengikatan,
+    peringkat_apht: ikat.peringkat_apht ? String(ikat.peringkat_apht) : "",
     nomor_sertifikat: flat.nomor_sertifikat,
     nama_pemilik: flat.nama_pemilik,
     luas: flat.luas,
@@ -131,10 +159,26 @@ function PengikatanCard({ pk, row, index, notaris, fields, canEdit, toast, reloa
           biaya: patch.biaya ?? null,
           nilai_pengikatan: patch.nilai_pengikatan ?? null,
           catatan: patch.catatan ?? null,
+          nomor_apht: jenis === "APHT" ? String(patch.nomor_apht ?? "").trim() || null : null,
+          tanggal_apht: jenis === "APHT" ? patch.tanggal_apht ?? null : null,
+          peringkat_apht: jenis === "APHT" && patch.peringkat_apht ? Number(patch.peringkat_apht) : null,
           required_type: jenis,
           actual_type: jenis,
         };
-        await savePengikatan(row.id, ikat.id, record);
+        const saved = await savePengikatan(row.id, ikat.id, record);
+        // nomor order notaris dari Register Surat Keluar (butuh notaris)
+        let nomorInfo = "";
+        const isiBaru = String(patch.nomor_pengikatan ?? "").trim();
+        const berubah = isiBaru !== String(ikat.nomor_pengikatan ?? "").trim();
+        // nomor lama yang diketik manual (belum tercatat di surat keluar) dibiarkan apa adanya
+        const nomorLamaManual = !ikat.nomor_surat_keluar_id && !berubah && isiBaru !== "";
+        if (record.notaris_id && !nomorLamaManual) {
+          const angka = parseInt(isiBaru.replace(/\D/g, ""), 10);
+          const pakai = berubah && Number.isInteger(angka) && angka > 0 ? angka : null;
+          const res = await alokasiNomorOrderNotaris(saved?.id || ikat.id, record.tanggal_order_notaris, pakai);
+          record.nomor_pengikatan = res?.nomor || record.nomor_pengikatan;
+          nomorInfo = res?.nomor ? ` Nomor order notaris: ${res.nomor}/${res.tahun}.` : "";
+        }
         // salin ringkasan ke data agunan agar halaman lain tetap konsisten
         await updatePkAgunan(row.id, {
           nomor_pengikatan: record.nomor_pengikatan,
@@ -142,7 +186,7 @@ function PengikatanCard({ pk, row, index, notaris, fields, canEdit, toast, reloa
           nilai_pengikatan: record.nilai_pengikatan,
         });
         await reload(["agunan"]);
-        toast("Data pengikatan tersimpan.");
+        toast(`Data pengikatan tersimpan.${nomorInfo}`);
       }}
     />
   );

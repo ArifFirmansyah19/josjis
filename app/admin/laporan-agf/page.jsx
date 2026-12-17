@@ -29,7 +29,7 @@ import {
 
 const PAGE_SIZE = 15;
 const KOLOM_DB =
-  "id, unit_id, rekening_pinjaman, nama_debitur, bade, total_tunggakan, tunggakan_bulat, tanggal_jatuh_tempo, kol, produk, jenis_kredit, rek_agf, mks, status, status_diubah_at";
+  "id, unit_id, rekening_pinjaman, cif, nama_debitur, bade, total_tunggakan, tunggakan_bulat, tanggal_jatuh_tempo, kol, produk, jenis_kredit, rek_agf, mks, status, status_diubah_at";
 
 const STATUS = {
   BELUM_UPGRADE: "Belum upgrade",
@@ -362,7 +362,7 @@ export default function LaporanAgfPage() {
       const idUnit = Object.fromEntries((units || []).map((u) => [u.kode_unit, u.id]));
       const payload = hasil.records
         .filter((r) => idUnit[r.unitCode])
-        .map(({ unitCode, ...r }) => ({ ...r, unit_id: idUnit[unitCode], kol: r.kol || null, produk: r.produk || null, rek_agf: r.rek_agf || null, mks: r.mks || null }));
+        .map(({ unitCode, ...r }) => ({ ...r, unit_id: idUnit[unitCode], cif: r.cif || null, kol: r.kol || null, produk: r.produk || null, rek_agf: r.rek_agf || null, mks: r.mks || null }));
       // status tidak ikut dikirim: data yang sudah ada tetap memakai status terakhirnya
       for (let i = 0; i < payload.length; i += 300) {
         const { error: e } = await supabase

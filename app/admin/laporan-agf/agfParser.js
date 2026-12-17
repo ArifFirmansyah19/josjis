@@ -6,6 +6,7 @@ export const NAMA_UNIT = { JKK1: "Jambi Kuamang Kuning 1", JKK2: "Jambi Kuamang 
 // Nama kolom di file (dinormalisasi) dan huruf kolom sebagai cadangan bila judul tidak ditemukan.
 const KOLOM = {
   mbu: { judul: "mbunew", huruf: "AC", idx: 28, label: "mbu_new" },
+  cif: { judul: "cifno", huruf: "C", idx: 2, label: "cifno" },
   rekening: { judul: "acctno", huruf: "D", idx: 3, label: "acctno" },
   nama: { judul: "lnacn1", huruf: "E", idx: 4, label: "lnacn1" },
   bade: { judul: "badedaily", huruf: "F", idx: 5, label: "bade_daily" },
@@ -140,6 +141,7 @@ export function bacaBaris(rows) {
     const rec = {
       unitCode,
       rekening_pinjaman: rekening,
+      cif: teksNomor(row[idx.cif]),
       nama_debitur: teks(row[idx.nama]),
       bade: Math.round(angka(row[idx.bade]) * 100) / 100,
       total_tunggakan: Math.round(angka(row[idx.tunggakan]) * 100) / 100,

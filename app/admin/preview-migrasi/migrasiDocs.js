@@ -97,12 +97,25 @@ function fileSafe(text) {
 
 /* ---------------- model dokumen ---------------- */
 
-function dokumenPengikatan(row) {
-  const cn = String(row.nomor_covernote || "").trim();
-  if (cn) return /^cn\b/i.test(cn) ? cn : `CN NO ${cn}`;
-  const apht = String(row.nomor_apht || "").trim();
-  if (apht) return /^apht\b/i.test(apht) ? apht : `APHT NO ${apht}`;
-  return "-";
+// buang awalan yang sudah ada agar tidak dobel ("APHT APHT", "CN NO CN NO")
+function tanpaAwalan(text, kata) {
+  return String(text || "")
+    .trim()
+    .replace(new RegExp(`^(${kata})\\b[\\s.:]*(no\\b[\\s.:]*)?`, "i"), "")
+    .trim();
+}
+
+// Pengikatan:
+// - APHT yang sudah selesai (nomor APHT ada) -> "APHT 0045/2026"
+// - APHT belum selesai atau SKMHT -> "CN NO <covernote>", kosong bila covernote belum ada
+// - tidak ada pengikatan -> "-"
+export function dokumenPengikatan(row) {
+  const jenis = String(row.jenis_pengikatan || "").toUpperCase();
+  if (!jenis) return "-";
+  const apht = tanpaAwalan(row.nomor_apht, "apht");
+  if (jenis.includes("APHT") && apht) return `APHT ${apht}`;
+  const cn = tanpaAwalan(row.nomor_covernote, "cn|covernote|cover note");
+  return cn ? `CN NO ${cn}` : "";
 }
 
 // agunan hanya dibawa bila posisinya di cabang dan statusnya siap migrasi
@@ -133,14 +146,21 @@ export function buildModel(rows, opts, unit) {
   const items = rows.map((r, i) => {
     const utama = agunanSiap(r, "UTAMA");
     const moral = agunanSiap(r, "MORAL");
-    let agunanLampiran = "-";
-    if (utama.length && moral.length) {
-      agunanLampiran = [...utama.map((t) => `${t} (Utama)`), ...moral.map((t) => `${t} (Moral)`)].join(", ");
-    } else if (utama.length) {
-      agunanLampiran = utama.join(", ");
-    } else if (moral.length) {
-      agunanLampiran = moral.map((t) => `${t} (Moral)`).join(", ");
-    }
+    // Cover baris 5: dari kolom U dan X (hanya agunan di cabang dan siap migrasi), diberi keterangan
+    const agunanCover =
+      utama.length && moral.length
+        ? [...utama.map((t) => `${t} (Utama)`), ...moral.map((t) => `${t} (Moral)`)].join(", ")
+        : utama.length
+          ? utama.join(", ")
+          : moral.length
+            ? moral.map((t) => `${t} (Moral)`).join(", ")
+            : "-";
+    const moralSemua =
+      (Array.isArray(r.agunan_detail) ? r.agunan_detail : [])
+        .filter((a) => a.peran === "MORAL")
+        .map((a) => String(a.teks || "").trim())
+        .filter(Boolean)
+        .join(", ") || "-";
     return {
       no: i + 1,
       id: r.id,
@@ -153,7 +173,10 @@ export function buildModel(rows, opts, unit) {
       tglPk: r.tanggal_pk,
       utama: utama.join(", ") || "-",
       moral: moral.join(", ") || "-",
-      agunanLampiran,
+      // Lampiran BAST mengikuti aturan yang sama dengan Cover (kolom U dan X, hanya yang siap migrasi)
+      agunanLampiran: agunanCover,
+      agunanCover,
+      moralSemua,
       pengikatan: dokumenPengikatan(r),
     };
   });
@@ -315,6 +338,12 @@ export async function buatDatabase(model) {
   cover.getCell("D25").value = model.co.nama;
   cover.getCell("D26").value = model.co.jabatan;
   cover.getCell("E9").numFmt = "dd/mm/yyyy";
+  // baris 5 menggabungkan kolom U (utama) dan X (moral) dari Data Mentah; baris 6 cukup "-"
+  cover.getCell("C13").value = {
+    formula:
+      'IF(AND(\'Data Mentah\'!U1<>"-",\'Data Mentah\'!X1<>"-"),\'Data Mentah\'!U1&" (Utama), "&\'Data Mentah\'!X1&" (Moral)",IF(\'Data Mentah\'!X1<>"-",\'Data Mentah\'!X1&" (Moral)",\'Data Mentah\'!U1))',
+  };
+  cover.getCell("C14").value = "-";
   cover.eachRow((row) => row.eachCell((cell) => setValueKeepFormula(cell)));
 
   wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
@@ -331,8 +360,9 @@ export function coverRows(it) {
     ["Form Hasil Micro Business Scoring System (MBSS)", "-", "Asli"],
     ["Nota Analisa Kredit Micro & Keputusan Kredit", "-", "Ada"],
     ["Perjanjian Kredit (PK)", it.nomorPk, "Asli"],
-    ["Bukti / Surat Kepemilikan Agunan seperti SHM, SHGB, BPKB", it.utama, ""],
-    ["Obligo Jaminan", it.moral, ""],
+    ["Bukti / Surat Kepemilikan Agunan seperti SHM, SHGB, BPKB", it.agunanCover, ""],
+    // agunan moral sudah ikut di baris 5
+    ["Obligo Jaminan", "-", ""],
     ["Surat Pengikatan Agunan (SKMHT, Fiducia, APHT)", it.pengikatan, ""],
     ["Polis Asuransi Jiwa", "-", ""],
     ["Polis Asuransi Kerugian", "-", ""],
