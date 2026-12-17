@@ -1,0 +1,470 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FileStack, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { useUnit } from "@/components/UnitContext";
+import { ConfirmDialog, EmptyState, Skeleton, btnGhost, btnPrimary, useToast } from "../pk/components/ui";
+import { friendlyError, resolveUnit, rupiah, tanggal, unitCandidates } from "../pk/components/pkData";
+import { POSISI_LABEL, STATUS_AGUNAN, ddmmyyyy, titleName } from "./migrasiDocs";
+import DokumenModal from "./DokumenModal";
+import ManualForm from "./ManualForm";
+
+const PAGE_SIZE = 20;
+const PENGGUNAAN = ["KI", "KMK"];
+
+const COLUMNS = [
+  { key: "nama_mks", label: "Nama MKS" },
+  { key: "nama_debitur", label: "Nama debitur", strong: true },
+  { key: "rekening_kredit", label: "No. rekening pinjaman", mono: true },
+  { key: "cif", label: "CIF", mono: true },
+  { key: "tanggal_aplikasi", label: "Tgl aplikasi", date: true },
+  { key: "tanggal_pk", label: "Tgl PK", date: true },
+  { key: "nomor_pk", label: "Nomor PK", mono: true },
+  { key: "nomor_aplikasi", label: "Nomor aplikasi", mono: true },
+  { key: "jenis_kredit", label: "Jenis kredit" },
+  { key: "limit_kredit", label: "Limit", money: true },
+  { key: "tenor", label: "Tenor", suffix: " bln" },
+  { key: "jenis_penggunaan", label: "Jenis penggunaan", select: true },
+  { key: "asuradur_penjaminan", label: "Asuradur penjaminan", kurOnly: true },
+  { key: "nomor_polis_penjaminan", label: "No. polis penjaminan", kurOnly: true, mono: true },
+  { key: "UTAMA", label: "Agunan utama", agunan: true },
+  { key: "MORAL", label: "Agunan moral", agunan: true },
+  { key: "jenis_pengikatan", label: "Pengikatan" },
+  { key: "notaris", label: "Notaris", ikatOnly: true },
+  { key: "nomor_covernote", label: "No. CN / cover note", ikatOnly: true, mono: true },
+  { key: "nomor_apht", label: "Nomor APHT", aphtOnly: true, mono: true },
+];
+
+function tampil(col, row) {
+  if (col.kurOnly && row.jenis_kredit !== "KUR") return "-";
+  if (col.ikatOnly && !row.jenis_pengikatan) return "-";
+  if (col.aphtOnly && !String(row.jenis_pengikatan || "").includes("APHT")) return "-";
+  const v = row[col.key];
+  if (v === null || v === undefined || v === "") return "-";
+  if (col.date) return tanggal(v);
+  if (col.money) return rupiah(v);
+  return `${v}${col.suffix || ""}`;
+}
+
+function AgunanCell({ row, peran }) {
+  const list = (Array.isArray(row.agunan_detail) ? row.agunan_detail : []).filter((a) => a.peran === peran);
+  if (!list.length) return <span>-</span>;
+  return (
+    <div className="space-y-2">
+      {list.map((a, i) => {
+        const st = STATUS_AGUNAN[a.status] || { label: a.status || "-", tone: "bg-zinc-100 text-zinc-600" };
+        const posisi = a.posisi === "LAINNYA" ? a.posisi_keterangan || "Lainnya" : POSISI_LABEL[a.posisi] || a.posisi || "-";
+        return (
+          <div key={i}>
+            <p className="font-medium text-zinc-800">{a.teks || "-"}</p>
+            <p className="mt-0.5 text-[11px] text-zinc-500">Terbit {ddmmyyyy(a.tanggal_terbit)}</p>
+            <div className="mt-1 flex flex-wrap gap-1">
+              <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">{posisi}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${st.tone}`}>{st.label}</span>
+              {a.pengikatan ? (
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
+                  {a.pengikatan}
+                  {a.pengikatan === "APHT" ? ` · ${a.nomor_apht || "no. belum ada"}` : ""}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function urutTanggalPk(a, b) {
+  const x = a.tanggal_pk || "9999";
+  const y = b.tanggal_pk || "9999";
+  return x.localeCompare(y) || String(a.nama_debitur || "").localeCompare(String(b.nama_debitur || ""));
+}
+
+export default function PreviewMigrasiPage() {
+  const { activeUnit } = useUnit();
+  const unitKey = unitCandidates(activeUnit)[0] || "";
+  const [toastNode, toast] = useToast();
+
+  const [unit, setUnit] = useState(null);
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [savingId, setSavingId] = useState(null);
+  const [hapus, setHapus] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [pilih, setPilih] = useState(() => new Set());
+  const [manual, setManual] = useState(null); // { row } atau { row: null }
+  const [dokumen, setDokumen] = useState(false);
+  const [pengawas, setPengawas] = useState(null);
+  const [mbcm, setMbcm] = useState(null);
+
+  const load = useCallback(async (u) => {
+    if (!u) return;
+    setLoading(true);
+    const { data, error: err } = await supabase
+      .from("preview_migrasi")
+      .select("*")
+      .eq("unit_id", u.id)
+      .order("tanggal_pk", { ascending: false, nullsFirst: true })
+      .order("dikirim_at", { ascending: false });
+    if (err) setError(friendlyError(err, "Data Preview Migrasi gagal dimuat."));
+    else {
+      setError("");
+      setRows(data || []);
+      setPilih((cur) => new Set([...cur].filter((id) => (data || []).some((r) => r.id === id))));
+    }
+    setLoading(false);
+  }, []);
+
+  const loadPejabat = useCallback(async (u) => {
+    const [pRes, mRes] = await Promise.all([
+      supabase
+        .from("pegawai")
+        .select("nama, nip, jabatan")
+        .eq("unit_id", u.id)
+        .eq("jenis_pegawai", "PENGAWAS")
+        .eq("aktif", true)
+        .order("nama")
+        .limit(1),
+      supabase
+        .from("josjis_pegawai_pengawas")
+        .select("nama, nip, jabatan, status")
+        .ilike("jabatan", "%MBCM%")
+        .eq("status", "Aktif")
+        .order("updated_at", { ascending: false })
+        .limit(1),
+    ]);
+    const p = pRes.data?.[0];
+    const m = mRes.data?.[0];
+    setPengawas(p ? { nama: titleName(p.nama), nip: p.nip || "", jabatan: p.jabatan || "" } : null);
+    setMbcm(m ? { nama: m.nama, nip: m.nip || "", jabatan: m.jabatan || "MBCM" } : null);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const u = await resolveUnit(activeUnit);
+        if (!alive) return;
+        setUnit(u);
+        setPilih(new Set());
+        if (!u) {
+          setError("Unit kerja belum ditentukan.");
+          setLoading(false);
+          return;
+        }
+        await Promise.all([load(u), loadPejabat(u)]);
+      } catch (err) {
+        if (alive) {
+          setError(friendlyError(err, "Data unit gagal dimuat."));
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unitKey, load, loadPejabat]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) =>
+      [r.nama_debitur, r.nama_mks, r.rekening_kredit, r.cif, r.nomor_pk, r.nomor_aplikasi, r.agunan_utama, r.agunan_moral, r.notaris]
+        .some((v) => String(v || "").toLowerCase().includes(q)),
+    );
+  }, [rows, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const curPage = Math.min(page, totalPages);
+  const visible = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const semuaTerpilih = filtered.length > 0 && filtered.every((r) => pilih.has(r.id));
+  const terpilih = useMemo(() => rows.filter((r) => pilih.has(r.id)).sort(urutTanggalPk), [rows, pilih]);
+
+  function togglePilih(id) {
+    setPilih((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function togglePilihSemua() {
+    setPilih((cur) => {
+      const next = new Set(cur);
+      if (semuaTerpilih) filtered.forEach((r) => next.delete(r.id));
+      else filtered.forEach((r) => next.add(r.id));
+      return next;
+    });
+  }
+
+  async function ubahPenggunaan(row, value) {
+    const nilai = value || null;
+    setSavingId(row.id);
+    const { error: err } = await supabase
+      .from("preview_migrasi")
+      .update({ jenis_penggunaan: nilai, updated_at: new Date().toISOString() })
+      .eq("id", row.id);
+    setSavingId(null);
+    if (err) {
+      toast(friendlyError(err, "Jenis penggunaan gagal disimpan."), "error");
+      return;
+    }
+    setRows((cur) => cur.map((r) => (r.id === row.id ? { ...r, jenis_penggunaan: nilai } : r)));
+  }
+
+  async function simpanManual(data) {
+    const editId = manual?.row?.id;
+    const q = editId
+      ? supabase.from("preview_migrasi").update(data).eq("id", editId).select("*").single()
+      : supabase.from("preview_migrasi").insert(data).select("*").single();
+    const { data: saved, error: err } = await q;
+    if (err) throw new Error(friendlyError(err, "Data gagal disimpan."));
+    setRows((cur) => (editId ? cur.map((r) => (r.id === editId ? saved : r)) : [saved, ...cur]));
+    toast(editId ? `Data ${saved.nama_debitur} diperbarui.` : `Data ${saved.nama_debitur} ditambahkan.`);
+    setManual(null);
+  }
+
+  async function konfirmasiHapus() {
+    if (!hapus) return;
+    setDeleting(true);
+    const { error: err } = await supabase.from("preview_migrasi").delete().eq("id", hapus.id);
+    setDeleting(false);
+    if (err) {
+      toast(friendlyError(err, "Data gagal dihapus."), "error");
+      return;
+    }
+    setRows((cur) => cur.filter((r) => r.id !== hapus.id));
+    setPilih((cur) => {
+      const next = new Set(cur);
+      next.delete(hapus.id);
+      return next;
+    });
+    toast(`Data ${hapus.nama_debitur} dihapus dari Preview Migrasi.`);
+    setHapus(null);
+  }
+
+  return (
+    <div className="w-full space-y-4 pb-20">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Preview Data Migrasi</h1>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            {unit ? `${unit.kode_unit} · ` : ""}PK baru masuk otomatis. Ceklis data untuk membuat BAST, Database Migrasi, dan Cover.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <button type="button" onClick={() => load(unit)} disabled={loading || !unit} className={btnGhost}>
+            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+            Muat ulang
+          </button>
+          <button type="button" onClick={() => setManual({ row: null })} disabled={!unit} className={btnPrimary}>
+            <Plus size={15} />
+            Tambah manual
+          </button>
+        </div>
+      </div>
+
+      <div className="relative">
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Cari nama, MKS, rekening, CIF, nomor PK, agunan..."
+          className="h-10 w-full rounded-lg border border-zinc-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+        />
+      </div>
+
+      {error ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">{error}</div>
+      ) : null}
+
+      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+        {loading && rows.length === 0 ? (
+          <div className="space-y-2 p-4">
+            {[1, 2, 3, 4].map((n) => (
+              <Skeleton key={n} className="h-12" />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              title={search ? "Tidak ada data yang cocok" : "Belum ada data"}
+              text={search ? "Coba kata kunci lain." : "PK baru akan otomatis muncul di sini, atau tambahkan data manual."}
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-max text-left text-xs">
+              <thead className="bg-zinc-50 font-semibold text-zinc-500">
+                <tr className="border-b border-zinc-200">
+                  <th className="px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      checked={semuaTerpilih}
+                      onChange={togglePilihSemua}
+                      aria-label="Pilih semua data"
+                      className="h-4 w-4 accent-emerald-700"
+                    />
+                  </th>
+                  <th className="px-3 py-2.5">No</th>
+                  {COLUMNS.map((c) => (
+                    <th key={c.key} className="whitespace-nowrap px-3 py-2.5">
+                      {c.label}
+                    </th>
+                  ))}
+                  <th className="px-3 py-2.5">
+                    <span className="sr-only">Aksi</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 text-zinc-700">
+                {visible.map((row, i) => (
+                  <tr key={row.id} className={`align-top ${pilih.has(row.id) ? "bg-emerald-50/60" : "hover:bg-zinc-50"}`}>
+                    <td className="px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={pilih.has(row.id)}
+                        onChange={() => togglePilih(row.id)}
+                        aria-label={`Pilih ${row.nama_debitur}`}
+                        className="h-4 w-4 accent-emerald-700"
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 text-zinc-400">
+                      {(curPage - 1) * PAGE_SIZE + i + 1}
+                      {row.sumber === "MANUAL" ? (
+                        <span className="mt-1 block rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-800">Manual</span>
+                      ) : null}
+                    </td>
+                    {COLUMNS.map((c) => (
+                      <td
+                        key={c.key}
+                        className={`px-3 py-2.5 ${c.mono ? "font-mono" : ""} ${c.strong ? "font-semibold text-zinc-900" : ""} ${
+                          c.agunan ? "min-w-[16rem] max-w-[22rem] whitespace-normal" : "whitespace-nowrap"
+                        }`}
+                      >
+                        {c.select ? (
+                          <select
+                            value={row.jenis_penggunaan || ""}
+                            disabled={savingId === row.id}
+                            onChange={(e) => ubahPenggunaan(row, e.target.value)}
+                            aria-label={`Jenis penggunaan ${row.nama_debitur}`}
+                            className="h-8 rounded-md border border-zinc-300 bg-white px-2 text-xs outline-none focus:border-emerald-600 disabled:opacity-60"
+                          >
+                            <option value="">Pilih...</option>
+                            {PENGGUNAAN.map((o) => (
+                              <option key={o} value={o}>
+                                {o}
+                              </option>
+                            ))}
+                          </select>
+                        ) : c.agunan ? (
+                          <AgunanCell row={row} peran={c.key} />
+                        ) : (
+                          tampil(c, row)
+                        )}
+                      </td>
+                    ))}
+                    <td className="px-3 py-2.5">
+                      <div className="flex justify-end gap-1.5">
+                        {row.sumber === "MANUAL" ? (
+                          <button
+                            type="button"
+                            onClick={() => setManual({ row })}
+                            aria-label={`Ubah ${row.nama_debitur}`}
+                            title="Ubah data manual"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 transition hover:bg-zinc-50 hover:text-zinc-800"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => setHapus(row)}
+                          aria-label={`Hapus ${row.nama_debitur}`}
+                          title="Hapus dari Preview Migrasi"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {filtered.length > 0 ? (
+          <div className="flex items-center justify-between gap-2 border-t border-zinc-200 px-4 py-3">
+            <p className="text-xs text-zinc-500">{filtered.length.toLocaleString("id-ID")} data</p>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setPage(Math.max(1, curPage - 1))} disabled={curPage <= 1} className={`${btnGhost} !h-9 !px-3`}>
+                Sebelumnya
+              </button>
+              <span className="text-xs font-semibold text-zinc-600">
+                {curPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage(Math.min(totalPages, curPage + 1))}
+                disabled={curPage >= totalPages}
+                className={`${btnGhost} !h-9 !px-3`}
+              >
+                Berikutnya
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {pilih.size > 0 ? (
+        <div className="fixed inset-x-0 bottom-0 z-[120] border-t border-zinc-200 bg-white/95 px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur sm:bottom-4 sm:left-auto sm:right-4 sm:rounded-xl sm:border">
+          <div className="flex items-center gap-3">
+            <p className="text-sm font-semibold text-zinc-800">{pilih.size} data diceklis</p>
+            <button type="button" onClick={() => setPilih(new Set())} className={`${btnGhost} !h-9 !px-3`}>
+              <X size={15} />
+              <span className="hidden sm:inline">Batal</span>
+            </button>
+            <button type="button" onClick={() => setDokumen(true)} className={`${btnPrimary} !h-9 flex-1 sm:flex-none`}>
+              <FileStack size={15} />
+              Buat dokumen
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {dokumen && unit ? (
+        <DokumenModal rows={terpilih} unit={unit} pengawas={pengawas} mbcm={mbcm} onClose={() => setDokumen(false)} toast={toast} />
+      ) : null}
+
+      {manual && unit ? <ManualForm row={manual.row} unit={unit} onClose={() => setManual(null)} onSave={simpanManual} /> : null}
+
+      {hapus ? (
+        <ConfirmDialog
+          title="Hapus dari Preview Migrasi"
+          text={`Data ${hapus.nama_debitur} akan dihapus dari Preview Data Migrasi.${
+            hapus.sumber === "MANUAL" ? " Data manual ini hilang permanen." : " Data PK aslinya tidak ikut terhapus dan bisa dikirim lagi dari Data PK."
+          }`}
+          confirmLabel="Hapus"
+          busy={deleting}
+          onCancel={() => !deleting && setHapus(null)}
+          onConfirm={konfirmasiHapus}
+        />
+      ) : null}
+
+      {toastNode}
+    </div>
+  );
+}

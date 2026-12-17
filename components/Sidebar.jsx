@@ -37,6 +37,7 @@ import {
   X,
   ListTodo,
   ClipboardList,
+  Send,
 } from "lucide-react";
 
 // ======================================================
@@ -119,6 +120,11 @@ const menuSections = [
         label: "Checklist Doc PK",
         href: "/admin/pemeriksaan",
         icon: ClipboardCheck,
+      },
+      {
+        label: "Preview Data Migrasi",
+        href: "/admin/preview-migrasi",
+        icon: Send,
       },
     ],
   },

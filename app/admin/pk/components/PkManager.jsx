@@ -17,6 +17,7 @@ import {
   fetchPkList,
   friendlyError,
   hapusPk,
+  kirimPreviewMigrasi,
   kunciPk,
   peekPkList,
 } from "./pkData";
@@ -34,7 +35,8 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
 
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState(EMPTY_FILTER);
-  const [page, setPage] = useState(1);
+  // null = halaman terakhir (PK terbaru). Halaman 1 berisi tanggal PK terlama.
+  const [page, setPage] = useState(null);
 
   const [data, setData] = useState({ rows: [], total: 0 });
   const [loading, setLoading] = useState(true);
@@ -47,13 +49,14 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
   const [hapusTarget, setHapusTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [kirimId, setKirimId] = useState(null);
   const reqRef = useRef(0);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
 
-  /* ----- ganti unit: kembali ke halaman 1 ----- */
+  /* ----- ganti unit: kembali ke halaman terbaru ----- */
   useEffect(() => {
-    setPage(1);
+    setPage(null);
   }, [unit?.id]);
 
   /* ----- pencarian dengan jeda ----- */
@@ -61,7 +64,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
     const t = window.setTimeout(() => {
       const next = search.trim();
       if (next === filtersRef.current.q) return;
-      setPage(1);
+      setPage(null);
       setFilters((cur) => ({ ...cur, q: next }));
     }, 250);
     return () => window.clearTimeout(t);
@@ -71,7 +74,8 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
   const load = useCallback(
     async (force = false) => {
       if (!unit?.id) return;
-      const cached = peekPkList(unit.id, filters, page, PAGE_SIZE);
+      const pageKey = page ?? "last";
+      const cached = peekPkList(unit.id, filters, pageKey, PAGE_SIZE);
       if (cached) {
         setData(cached);
         setLoading(false);
@@ -81,13 +85,18 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
       setRefreshing(true);
       const req = ++reqRef.current;
       try {
-        const result = await fetchPkList(unit.id, filters, page, PAGE_SIZE, { force });
+        const result = await fetchPkList(unit.id, filters, pageKey, PAGE_SIZE, { force });
         if (req !== reqRef.current) return;
         setData(result);
         setError("");
-        // siapkan halaman berikutnya
-        if (page * PAGE_SIZE < result.total) {
-          fetchPkList(unit.id, filters, page + 1, PAGE_SIZE).catch(() => {});
+        if (page === null) {
+          // halaman terakhir sudah diketahui nomornya; datanya sudah ada di cache
+          setPage(result.page);
+          return;
+        }
+        // siapkan halaman sebelumnya (data yang lebih lama)
+        if (page > 1) {
+          fetchPkList(unit.id, filters, page - 1, PAGE_SIZE).catch(() => {});
         }
       } catch (err) {
         if (req !== reqRef.current) return;
@@ -108,7 +117,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
 
   /* ----- aksi ----- */
   const setFilter = useCallback((key, value) => {
-    setPage(1);
+    setPage(null);
     setFilters((cur) => {
       const next = { ...cur, [key]: value };
       if (key === "tahun" && !value) next.bulan = "";
@@ -118,7 +127,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
 
   function resetFilters() {
     setSearch("");
-    setPage(1);
+    setPage(null);
     setFilters(EMPTY_FILTER);
   }
 
@@ -136,7 +145,20 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
     clearListCache();
     setShowTambah(false);
     setOpenRow(row);
-    load(true);
+    if (page === null) load(true);
+    else setPage(null);
+  }
+
+  async function kirimMigrasi(pk) {
+    setKirimId(pk.id);
+    try {
+      await kirimPreviewMigrasi(pk.id);
+      toast(`Data ${pk.nama_debitur} dikirim ke Preview Data Migrasi.`);
+    } catch (err) {
+      toast(friendlyError(err, "Data gagal dikirim ke Preview Data Migrasi."), "error");
+    } finally {
+      setKirimId(null);
+    }
   }
 
   async function toggleLock(pk) {
@@ -154,7 +176,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
     (pk) => {
       clearListCache();
       setOpenRow((cur) => (cur && cur.id === pk.id ? null : cur));
-      if (data.rows.length <= 1 && page > 1) setPage((p) => p - 1);
+      if (data.rows.length <= 1 && (page ?? 1) > 1) setPage((p) => (p ?? 1) - 1);
       else load(true);
     },
     [data.rows.length, page, load],
@@ -211,8 +233,9 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
   }, [mksOptions]);
 
   const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
-  const from = data.total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const to = Math.min(page * PAGE_SIZE, data.total);
+  const curPage = page ?? data.page ?? totalPages;
+  const from = data.total === 0 ? 0 : (curPage - 1) * PAGE_SIZE + 1;
+  const to = Math.min(curPage * PAGE_SIZE, data.total);
   const filtered = Boolean(filters.q || filters.status || filters.jenis || filters.mks || filters.tahun);
 
   return (
@@ -287,6 +310,8 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
           isAdmin={isAdmin}
           onToggleLock={toggleLock}
           onDelete={setHapusTarget}
+          onKirim={isAdmin ? kirimMigrasi : null}
+          kirimId={kirimId}
         />
 
         {data.total > 0 ? (
@@ -297,19 +322,19 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
             <div className="flex w-full items-center gap-2 sm:w-auto">
               <button
                 type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1 || loading}
+                onClick={() => setPage(Math.max(1, curPage - 1))}
+                disabled={curPage <= 1 || loading}
                 className={`${btnGhost} !h-11 flex-1 !px-3 sm:!h-9 sm:flex-none`}
               >
                 Sebelumnya
               </button>
               <span className="shrink-0 px-1 text-center text-xs font-semibold text-zinc-600 sm:min-w-24">
-                {page} / {totalPages}
+                {curPage} / {totalPages}
               </span>
               <button
                 type="button"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page >= totalPages || loading}
+                onClick={() => setPage(Math.min(totalPages, curPage + 1))}
+                disabled={curPage >= totalPages || loading}
                 className={`${btnGhost} !h-11 flex-1 !px-3 sm:!h-9 sm:flex-none`}
               >
                 Berikutnya
@@ -351,8 +376,8 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
           onClose={() => setShowImport(false)}
           onDone={() => {
             clearListCache();
-            setPage(1);
-            load(true);
+            if (page === null) load(true);
+            else setPage(null);
           }}
           toast={toast}
         />

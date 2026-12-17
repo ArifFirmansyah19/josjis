@@ -8,7 +8,9 @@ import {
   Trash2,
   X,
   ChevronDown,
+  Database,
 } from "lucide-react";
+import PkPicker from "./PkPicker";
 import { getNotarisData } from "@/app/admin/notaris/services/notarisSupabase";
 
 const UNITS = [
@@ -69,10 +71,11 @@ const juta = (value) =>
 
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-export default function BookingHarian({ bookings = [], setBookings }) {
+export default function BookingHarian({ bookings = [], setBookings, defaultUnit = "JKK1" }) {
   const bookingRows = Array.isArray(bookings) ? bookings : [];
 
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(() => ({ ...EMPTY_FORM, unit: defaultUnit }));
+  const [showPicker, setShowPicker] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [showShareOptions, setShowShareOptions] = useState(false);
 
@@ -141,7 +144,7 @@ export default function BookingHarian({ bookings = [], setBookings }) {
   }, []);
 
   function resetForm() {
-    setForm({ ...EMPTY_FORM });
+    setForm({ ...EMPTY_FORM, unit: defaultUnit });
     setEditingId(null);
   }
 
@@ -298,7 +301,15 @@ export default function BookingHarian({ bookings = [], setBookings }) {
           <p className="mt-1 text-sm text-zinc-500">Rencana Booking {today}</p>
         </div>
 
-        <div className="relative">
+        <div className="relative flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={() => setShowPicker(true)}
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50 sm:w-auto"
+          >
+            <Database className="h-4 w-4" />
+            Ambil dari Database PK
+          </button>
           <button
             onClick={() => setShowShareOptions((value) => !value)}
             type="button"
@@ -488,6 +499,9 @@ export default function BookingHarian({ bookings = [], setBookings }) {
                     {notaris.nama_notaris}
                   </option>
                 ))}
+                {form.notarisName && !notarisList.some((n) => n.nama_notaris === form.notarisName) ? (
+                  <option value={form.notarisName}>{form.notarisName}</option>
+                ) : null}
               </select>
 
               {notarisError && (
@@ -554,7 +568,7 @@ export default function BookingHarian({ bookings = [], setBookings }) {
               className={inputClass}
             >
               <option value="">Pilih Nama MKS</option>
-              {availableMks.map((m) => (
+              {[...availableMks, ...(form.mksName && !availableMks.includes(form.mksName) ? [form.mksName] : [])].map((m) => (
                 <option key={m}>{m}</option>
               ))}
             </select>
@@ -773,6 +787,19 @@ export default function BookingHarian({ bookings = [], setBookings }) {
           );
         })}
       </section>
+      {showPicker && (
+        <PkPicker
+          defaultUnit={form.unit || defaultUnit}
+          title="Ambil booking dari Database PK"
+          actionLabel="Tambahkan ke booking"
+          existing={bookingRows}
+          onClose={() => setShowPicker(false)}
+          onPick={(list) => {
+            setBookings((current) => [...current, ...list.map((b) => ({ id: id(), ...b }))]);
+            setShowPicker(false);
+          }}
+        />
+      )}
     </section>
   );
 }

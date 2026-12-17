@@ -16,8 +16,24 @@ import {
   rupiah,
   tanggal,
   titleCase,
+  titleCaseLive,
   toForm,
 } from "./pkData";
+
+// Huruf besar di awal tiap kata langsung saat mengetik, kursor tetap di tempatnya.
+function liveTitle(e, onChange) {
+  const el = e.target;
+  const raw = el.value;
+  const next = titleCaseLive(raw);
+  const start = el.selectionStart;
+  const end = el.selectionEnd;
+  onChange(next);
+  if (next !== raw && start !== null && typeof window !== "undefined") {
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === el) el.setSelectionRange(start, end);
+    });
+  }
+}
 
 /* ============================================================
  * Komponen dasar halaman PK
@@ -318,7 +334,7 @@ function ComboInput({ field, id, value, onChange, disabled }) {
           disabled={disabled}
           autoComplete="off"
           placeholder={field.placeholder || "Ketik sendiri"}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => (field.title ? liveTitle(e, onChange) : onChange(e.target.value))}
           onBlur={() => field.title && text && onChange(titleCase(text))}
           className={inputCls}
         />
@@ -448,7 +464,11 @@ export function FieldInput({ field, value, onChange, id, values }) {
       inputMode={numeric ? "decimal" : field.inputMode}
       autoComplete="off"
       placeholder={field.placeholder}
-      onChange={(e) => onChange(numeric ? e.target.value.replace(/[^0-9.,-]/g, "") : fix(e.target.value))}
+      onChange={(e) => {
+        if (numeric) onChange(e.target.value.replace(/[^0-9.,-]/g, ""));
+        else if (field.title && !field.upper && !field.noSpace) liveTitle(e, onChange);
+        else onChange(fix(e.target.value));
+      }}
       onBlur={() => field.title && value && onChange(titleCase(String(value)))}
       className={`${inputCls}${lockedCls}`}
     />

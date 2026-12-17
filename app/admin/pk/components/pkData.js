@@ -148,6 +148,12 @@ export function titleCase(text) {
   return t.replace(/[\p{L}\p{N}]+/gu, hurufAwal);
 }
 
+// versi untuk saat mengetik: tiap kata diawali huruf besar tanpa membuang spasi,
+// panjang teks tetap sama sehingga posisi kursor tidak bergeser
+export function titleCaseLive(text) {
+  return String(text ?? "").replace(/[\p{L}\p{N}]+/gu, hurufAwal);
+}
+
 // Pengikatan untuk agunan. Sama dengan fungsi get_required_binding_type di database.
 export function requiredBinding(jenisKredit, limit, jenisAgunan, peran) {
   if (peran === "MORAL_OBLIGATION") return "MORAL_OBLIGATION";
@@ -547,25 +553,47 @@ export function peekPkList(unitId, filters, page, size) {
   return hit ? hit.data : null;
 }
 
+// Urutan daftar: tanggal PK terlama di halaman 1, terbaru di halaman terakhir.
+// page = "last" -> hitung dulu jumlah data lalu ambil halaman terakhir.
 export async function fetchPkList(unitId, filters, page, size, { force = false } = {}) {
   const key = listKey(unitId, filters, page, size);
   const hit = listCache.get(key);
   if (hit && !force && Date.now() - hit.at < TTL) return hit.data;
 
-  const from = (page - 1) * size;
+  let realPage = page;
+  if (page === "last") {
+    const { count, error: countError } = await applyListFilters(
+      supabase.from("pk").select("id", { count: "exact", head: true }),
+      unitId,
+      filters,
+    );
+    if (countError) throw countError;
+    realPage = Math.max(1, Math.ceil((count ?? 0) / size));
+  }
+
+  const from = (realPage - 1) * size;
   const { data, error, count } = await applyListFilters(
     supabase.from("pk").select(LIST_COLUMNS, { count: "exact" }),
     unitId,
     filters,
   )
-    .order("tanggal_pk", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: false })
+    .order("tanggal_pk", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true })
     .range(from, from + size - 1);
   if (error) throw error;
 
-  const result = { rows: data || [], total: count ?? 0 };
-  listCache.set(key, { at: Date.now(), data: result });
+  const result = { rows: data || [], total: count ?? 0, page: realPage };
+  const now = Date.now();
+  listCache.set(key, { at: now, data: result });
+  if (page === "last") listCache.set(listKey(unitId, filters, realPage, size), { at: now, data: result });
   return result;
+}
+
+// kirim (atau perbarui) satu PK ke menu Preview Data Migrasi
+export async function kirimPreviewMigrasi(pkId) {
+  const { error } = await supabase.rpc("kirim_pk_ke_preview_migrasi", { p_pk_id: pkId });
+  if (error) throw error;
 }
 
 /* ---------- referensi ---------- */

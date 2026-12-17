@@ -10,7 +10,9 @@ import {
   MessageCircle,
   RotateCcw,
   WandSparkles,
+  Database,
 } from "lucide-react";
+import PkPicker from "./PkPicker";
 
 const DRAFT_KEY = "josjis_laporan_aktivasi_draft";
 const UNITS = [
@@ -77,13 +79,14 @@ function appendLines(source, lines) {
   return `${text}\n${lines.join("\n")}`.trim();
 }
 
-export default function LaporanAktivasi({ bookings, revision }) {
+export default function LaporanAktivasi({ bookings, revision, defaultUnit = "JKK1" }) {
   const today = useMemo(() => dateKey(), []);
   const [source, setSource] = useState("");
   const [preview, setPreview] = useState("");
   const [generated, setGenerated] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [showPicker, setShowPicker] = useState(false);
   useEffect(() => {
     setSource(loadDraft());
     setLoaded(true);
@@ -282,6 +285,14 @@ export default function LaporanAktivasi({ bookings, revision }) {
           </button>
           <button
             type="button"
+            onClick={() => setShowPicker(true)}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-zinc-200 px-4 text-sm font-semibold hover:bg-zinc-50"
+          >
+            <Database className="h-4 w-4" />
+            Ambil dari Database PK
+          </button>
+          <button
+            type="button"
             onClick={reset}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-red-100 px-4 hover:bg-red-50 text-sm text-red-600"
           >
@@ -318,6 +329,18 @@ export default function LaporanAktivasi({ bookings, revision }) {
           dan pratinjau aktivasi. Booking harian tetap tersimpan.
         </div>
       </div>
+      {showPicker && (
+        <PkPicker
+          defaultUnit={defaultUnit}
+          title="Aktivasi dari Database PK"
+          actionLabel="Tambahkan ke laporan"
+          onClose={() => setShowPicker(false)}
+          onPick={(list) => {
+            setShowPicker(false);
+            generate(list);
+          }}
+        />
+      )}
     </section>
   );
 }

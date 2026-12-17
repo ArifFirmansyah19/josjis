@@ -1,11 +1,11 @@
 "use client";
 
 import { memo } from "react";
-import { ChevronRight, Lock, LockOpen, Trash2 } from "lucide-react";
+import { ChevronRight, Loader2, Lock, LockOpen, Send, Trash2 } from "lucide-react";
 import { Badge, EmptyState, Skeleton } from "./ui";
 import { rupiah, tanggal } from "./pkData";
 
-function Aksi({ pk, isAdmin, onToggleLock, onDelete, compact }) {
+function Aksi({ pk, isAdmin, onToggleLock, onDelete, onKirim, kirimId, compact }) {
   if (!isAdmin) return null;
   const btn =
     `inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-500 transition hover:bg-zinc-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 ${
@@ -13,6 +13,19 @@ function Aksi({ pk, isAdmin, onToggleLock, onDelete, compact }) {
     }`;
   return (
     <div className={`flex items-center gap-2 ${compact ? "w-full" : "justify-end"}`} onClick={(e) => e.stopPropagation()}>
+      {onKirim ? (
+        <button
+          type="button"
+          onClick={() => onKirim(pk)}
+          disabled={kirimId === pk.id}
+          aria-label="Kirim ke Preview Data Migrasi"
+          title="Kirim ke Preview Data Migrasi"
+          className={`${btn} hover:!border-emerald-200 hover:!bg-emerald-50 hover:!text-emerald-700 disabled:opacity-60`}
+        >
+          {kirimId === pk.id ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+          {compact ? "Migrasi" : null}
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={() => onToggleLock(pk)}
@@ -45,7 +58,7 @@ const KunciBadge = ({ pk }) =>
     </span>
   ) : null;
 
-const Row = memo(function Row({ pk, mks, onOpen, isAdmin, onToggleLock, onDelete }) {
+const Row = memo(function Row({ pk, mks, onOpen, isAdmin, onToggleLock, onDelete, onKirim, kirimId }) {
   return (
     <tr
       onClick={() => onOpen(pk)}
@@ -81,7 +94,7 @@ const Row = memo(function Row({ pk, mks, onOpen, isAdmin, onToggleLock, onDelete
       </td>
       <td className="px-3 py-3 text-right text-zinc-300">
         {isAdmin ? (
-          <Aksi pk={pk} isAdmin={isAdmin} onToggleLock={onToggleLock} onDelete={onDelete} />
+          <Aksi pk={pk} isAdmin={isAdmin} onToggleLock={onToggleLock} onDelete={onDelete} onKirim={onKirim} kirimId={kirimId} />
         ) : (
           <ChevronRight size={18} className="ml-auto" />
         )}
@@ -90,7 +103,7 @@ const Row = memo(function Row({ pk, mks, onOpen, isAdmin, onToggleLock, onDelete
   );
 });
 
-const Card = memo(function Card({ pk, mks, onOpen, isAdmin, onToggleLock, onDelete }) {
+const Card = memo(function Card({ pk, mks, onOpen, isAdmin, onToggleLock, onDelete, onKirim, kirimId }) {
   return (
     <li className="relative">
       <button
@@ -115,14 +128,14 @@ const Card = memo(function Card({ pk, mks, onOpen, isAdmin, onToggleLock, onDele
       </button>
       {isAdmin ? (
         <div className="px-4 pb-3.5">
-          <Aksi pk={pk} isAdmin={isAdmin} onToggleLock={onToggleLock} onDelete={onDelete} compact />
+          <Aksi pk={pk} isAdmin={isAdmin} onToggleLock={onToggleLock} onDelete={onDelete} onKirim={onKirim} kirimId={kirimId} compact />
         </div>
       ) : null}
     </li>
   );
 });
 
-export default function PkList({ rows, loading, mksNames, onOpen, filtered, isAdmin, onToggleLock, onDelete }) {
+export default function PkList({ rows, loading, mksNames, onOpen, filtered, isAdmin, onToggleLock, onDelete, onKirim, kirimId }) {
   if (loading && rows.length === 0) {
     return (
       <div className="space-y-2 p-4">
@@ -153,26 +166,26 @@ export default function PkList({ rows, loading, mksNames, onOpen, filtered, isAd
       <table className="hidden w-full table-fixed text-left md:table">
         <thead className="bg-zinc-50 text-xs font-semibold text-zinc-500">
           <tr className="border-b border-zinc-200">
-            <th className="w-[26%] px-4 py-2.5">Debitur</th>
-            <th className="w-[21%] px-4 py-2.5">Nomor PK</th>
+            <th className="w-[24%] px-4 py-2.5">Debitur</th>
+            <th className="w-[19%] px-4 py-2.5">Nomor PK</th>
             <th className="w-[16%] px-4 py-2.5">Limit dan jenis</th>
             <th className="w-[12%] px-4 py-2.5">MKS</th>
             <th className="w-[15%] px-4 py-2.5">Status</th>
-            <th className={`${isAdmin ? "w-[10%]" : "w-[6%]"} px-3 py-2.5`}>
+            <th className={`${isAdmin ? "w-[14%]" : "w-[6%]"} px-3 py-2.5`}>
               <span className="sr-only">Aksi</span>
             </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-100">
           {rows.map((pk) => (
-            <Row key={pk.id} pk={pk} mks={mksNames[pk.mks_id]} onOpen={onOpen} isAdmin={isAdmin} onToggleLock={onToggleLock} onDelete={onDelete} />
+            <Row key={pk.id} pk={pk} mks={mksNames[pk.mks_id]} onOpen={onOpen} isAdmin={isAdmin} onToggleLock={onToggleLock} onDelete={onDelete} onKirim={onKirim} kirimId={kirimId} />
           ))}
         </tbody>
       </table>
 
       <ul className="divide-y divide-zinc-100 md:hidden">
         {rows.map((pk) => (
-          <Card key={pk.id} pk={pk} mks={mksNames[pk.mks_id]} onOpen={onOpen} isAdmin={isAdmin} onToggleLock={onToggleLock} onDelete={onDelete} />
+          <Card key={pk.id} pk={pk} mks={mksNames[pk.mks_id]} onOpen={onOpen} isAdmin={isAdmin} onToggleLock={onToggleLock} onDelete={onDelete} onKirim={onKirim} kirimId={kirimId} />
         ))}
       </ul>
     </>

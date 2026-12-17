@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import BookingHarian from "./components/BookingHarian";
 import LaporanAktivasi from "./components/LaporanAktivasi";
+import { useUnit } from "@/components/UnitContext";
 
 const STORAGE_KEY = "josjis_booking_harian";
 const todayKey = () => {
@@ -28,6 +29,8 @@ function loadBookings() {
 }
 
 export default function BookingHarianPage() {
+  const { activeUnit } = useUnit();
+  const unitAktif = activeUnit?.value || "JKK1";
   const [bookings, setBookings] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -58,8 +61,8 @@ export default function BookingHarianPage() {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 overflow-x-clip pb-8">
-      <BookingHarian bookings={bookings} setBookings={updateBookings} />
-      <LaporanAktivasi bookings={bookings} revision={revision} />
+      <BookingHarian key={unitAktif} bookings={bookings} setBookings={updateBookings} defaultUnit={unitAktif} />
+      <LaporanAktivasi bookings={bookings} revision={revision} defaultUnit={unitAktif} />
     </div>
   );
 }
