@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { ConfirmDialog, Dialog, btnGhost, btnPrimary, useToast } from "../../pk/components/ui";
 import { Kertas } from "../../preview-migrasi/Previews";
+import { RASIO_LOGO } from "@/lib/logo-mandiri";
 import {
   ALAMAT_KCP,
   KEPADA,
@@ -65,8 +66,14 @@ function SuratPreview({ draft, mode }) {
     <Kertas width={794} height={tinggi} mode={mode}>
       <div style={{ padding: "56px 68px 56px 113px", ...serif }} className="relative text-[15px] leading-[1.35] text-black">
         <div className="absolute right-[45px] top-[52px] w-[170px] text-[11px] font-bold leading-[1.3]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/mandiri-logo.png" alt="Logo Bank Mandiri" className="mb-2 w-[166px]" />
+          <div className="mb-2 overflow-hidden" style={{ width: 166, height: 166 * RASIO_LOGO }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/mandiri-logo.png"
+              alt="Logo Bank Mandiri"
+              style={{ width: (166 * 800) / 770, maxWidth: "none", marginLeft: (-166 * 15) / 770, marginTop: (-166 * 188) / 770 }}
+            />
+          </div>
           {ALAMAT_KCP.map((t) => (
             <p key={t}>{t}</p>
           ))}

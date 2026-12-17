@@ -1,5 +1,7 @@
 // Surat Underlying LMAP (Permohonan Posting Pembayaran Angsuran)
 
+import { muatLogoMandiri } from "@/lib/logo-mandiri";
+
 export const PREFIX_NOMOR = "CSB.R02.JBI.JKK";
 export const PERIHAL = "Permohonan Posting Pembayaran Angsuran";
 export const ALAMAT_KCP = [
@@ -77,34 +79,12 @@ async function muatFont() {
   return fontCache;
 }
 
-async function muatLogo() {
-  try {
-    const res = await fetch("/images/mandiri-logo.png");
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const url = await new Promise((resolve) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result);
-      r.readAsDataURL(blob);
-    });
-    const ukuran = await new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
-      img.onerror = () => resolve({ w: 4, h: 1 });
-      img.src = url;
-    });
-    return { url, ...ukuran };
-  } catch {
-    return null;
-  }
-}
-
 export async function buatPdfLmap(draft) {
   const [{ jsPDF }, autoTableMod, font, logo] = await Promise.all([
     import("jspdf"),
     import("jspdf-autotable"),
     muatFont(),
-    muatLogo(),
+    muatLogoMandiri(),
   ]);
   const autoTable = autoTableMod.default || autoTableMod.autoTable;
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
@@ -122,13 +102,14 @@ export async function buatPdfLmap(draft) {
   const items = itemDipakai(draft);
 
   // kop kanan
-  if (logo) {
-    const w = 44;
-    doc.addImage(logo.url, "PNG", 140, 14, w, (w * logo.h) / logo.w);
-  }
+  // logo di atas, alamat di bawahnya (tidak bertumpuk)
+  const lebarLogo = 44;
+  const tinggiLogo = logo ? (lebarLogo * logo.h) / logo.w : 0;
+  if (logo) doc.addImage(logo.url, "PNG", 140, 14, lebarLogo, tinggiLogo, undefined, "FAST");
+  const kopY = 14 + tinggiLogo + 4;
   doc.setFont("times", "bold");
   doc.setFontSize(8.5);
-  ALAMAT_KCP.forEach((t, i) => doc.text(t, 140, 33 + i * 3.6));
+  ALAMAT_KCP.forEach((t, i) => doc.text(t, 140, kopY + i * 3.6));
 
   // nomor, tanggal, lampiran
   doc.setFont("times", "normal");

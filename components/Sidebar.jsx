@@ -256,8 +256,13 @@ const menuSections = [
     icon: Calculator,
     items: [
       {
-        label: "Kalkulator AFMS / AJK",
-        href: "/admin/rumus/afms-ajk",
+        label: "Kalkulator AMFS",
+        href: "/admin/rumus/amfs",
+        icon: Calculator,
+      },
+      {
+        label: "Kalkulator AII MAGI",
+        href: "/admin/rumus/aii-magi",
         icon: Calculator,
       },
       {
