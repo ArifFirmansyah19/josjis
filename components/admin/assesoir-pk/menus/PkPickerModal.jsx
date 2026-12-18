@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Search, X, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /* ------------------------------------------------------------
  * Modal pencarian debitur dari Database PK.
@@ -198,6 +199,7 @@ export default function PkPickerModal({
       aria-modal="true"
       aria-label={judul}
     >
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-zinc-100 p-4 sm:p-5">
           <div className="min-w-0">

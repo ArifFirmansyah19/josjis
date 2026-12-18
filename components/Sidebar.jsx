@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useKembali } from "@/lib/kembali";
 import {
   Home,
   BriefcaseBusiness,
@@ -185,19 +186,9 @@ const menuSections = [
         icon: ClipboardList,
       },
       {
-        label: "Surat Pernyataan Beda TTD",
-        href: "/admin/surat/pernyataan-beda-ttd",
-        icon: FileSignature,
-      },
-      {
         label: "BAST User ID",
         href: "/admin/surat/bast-user-id",
         icon: KeyRound,
-      },
-      {
-        label: "Surat Keterangan Pemilik Agunan",
-        href: "/admin/surat/keterangan-pemilik-agunan",
-        icon: FileSignature,
       },
     ],
   },
@@ -331,6 +322,7 @@ function sectionHasActiveItem(pathname, section) {
 
 export default function Sidebar({ open = false, onClose }) {
   const pathname = usePathname();
+  useKembali(onClose, open);
 
   const [expandedSections, setExpandedSections] = useState(() => {
     const initial = {};

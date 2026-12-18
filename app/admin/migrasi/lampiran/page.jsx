@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Download, Printer } from "lucide-react";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
 
 function formatTanggalPanjang(value) {
   if (!value) return "";
@@ -84,6 +82,7 @@ export default function LampiranMigrasiPage() {
     if (!page1Ref.current || !page2Ref.current || downloading) return;
     setDownloading(true);
     try {
+      const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import("jspdf"), import("html2canvas")]);
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
       const pages = [page1Ref.current, page2Ref.current];
 

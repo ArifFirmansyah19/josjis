@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Eye, EyeOff, Pencil, Save, ShieldCheck, X } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const DEFAULT_USERS = {
   JKK1: {
@@ -107,6 +108,7 @@ export default function MigrasiCredentialEditor({ unitCode = "JKK1" }) {
 
       {editing && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-label="Edit akun Maker Checker">
+          <LapisKembali tutup={() => setEditing(null)} />
           <form onSubmit={save} className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <div><h3 className="text-lg font-bold text-slate-900">Edit {editing.role === "maker" ? "Maker" : "Checker"}</h3><p className="text-sm text-slate-500">Unit {unitCode}</p></div>

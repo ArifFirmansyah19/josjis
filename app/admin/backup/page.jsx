@@ -23,6 +23,7 @@ import {
   ClipboardList,
   FileArchive,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 /* =========================================================
    DUMMY DATA
@@ -978,6 +979,7 @@ function EmptyState({ text }) {
 function Modal({ title, description, onClose, children }) {
   return (
     <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/40 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl">
         <div className="flex items-start justify-between border-b border-slate-200 px-4 py-4 sm:px-5">
           <div>

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /* ============================================================
  * DRAFT PENYERAHAN AGUNAN LUNAS
@@ -31,6 +32,19 @@ const BAST_PAGE_PATH = "/admin/bast-agunan-lunas";
 const SERAH_TERIMA_PATH = "/admin/penyerahan-agunan-lunas";
 const BUCKET = "dokumen-penyerahan-agunan-lunas";
 const PAGE_SIZE = 20;
+
+const DRAFT_COLUMNS =
+  "id, unit_id, nama_debitur, nomor_rekening_pinjaman, nomor_pk, nomor_bast, tanggal_bast, created_at, updated_at, jenis:payload->>jenis, ringkasan:payload->ringkasan";
+
+// Agunan yang dipakai lagi di pinjaman lain: tanpa BAST penyerahan, cukup foto bukti.
+const isPindah = (item) => item?.jenis === "PINDAH_PINJAMAN";
+const BUKTI_PINDAH = [
+  { id: "pk-lama", label: "Halaman awal PK pinjaman lama" },
+  { id: "sertifikat", label: "Sertifikat" },
+  { id: "pk-baru", label: "Halaman awal PK pinjaman baru / BAST-nya" },
+];
+const namaDraft = (item) =>
+  isPindah(item) ? "Pindah ke pinjaman lain" : item.nomor_bast;
 
 // Pengaturan kompresi foto (ukuran PDF akhir dijaga tetap kecil)
 const MAX_PHOTOS = 12;
@@ -216,7 +230,9 @@ async function buildPdf(photos, caption) {
     const y = margin + (boxH - drawH) / 2;
     page.drawImage(image, { x, y, width: drawW, height: drawH });
 
-    const text = asciiOnly(`${caption} - Foto ${i + 1}/${photos.length}`);
+    const text = asciiOnly(
+      `${caption} - ${photo.label || "Foto"} ${i + 1}/${photos.length}`,
+    );
     page.drawText(text.slice(0, 110), {
       x: margin,
       y: pageH - margin - 12,
@@ -310,6 +326,7 @@ function ModalShell({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
+      <LapisKembali tutup={() => !busy && onClose()} />
       <div
         role="dialog"
         aria-modal="true"
@@ -383,11 +400,18 @@ const DraftCard = memo(function DraftCard({
             {titleCase(item.nama_debitur)}
           </h3>
           <p className="mt-0.5 break-all text-xs text-zinc-500">
-            {item.nomor_bast}
+            {namaDraft(item)}
           </p>
         </div>
-        <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
-          Draft
+        <span
+          className={cx(
+            "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold",
+            isPindah(item)
+              ? "bg-blue-100 text-blue-800"
+              : "bg-amber-100 text-amber-800",
+          )}
+        >
+          {isPindah(item) ? "Pindah pinjaman" : "Draft"}
         </span>
       </div>
 
@@ -405,7 +429,9 @@ const DraftCard = memo(function DraftCard({
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-zinc-500">Tanggal BAST</dt>
+          <dt className="text-zinc-500">
+            {isPindah(item) ? "Tanggal" : "Tanggal BAST"}
+          </dt>
           <dd className="truncate font-semibold text-zinc-800">
             {formatDate(item.tanggal_bast)}
           </dd>
@@ -429,20 +455,22 @@ const DraftCard = memo(function DraftCard({
         </button>
         {isAdmin && (
           <>
-            <Link
-              href={`${BAST_PAGE_PATH}?draft=${item.id}`}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100"
-            >
-              <Pencil size={15} />
-              Edit di BAST
-            </Link>
+            {!isPindah(item) && (
+              <Link
+                href={`${BAST_PAGE_PATH}?draft=${item.id}`}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100"
+              >
+                <Pencil size={15} />
+                Edit di BAST
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => onProcess(item)}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
             >
               <Send size={15} />
-              Proses Bukti Penyerahan
+              {isPindah(item) ? "Unggah Foto Bukti" : "Proses Bukti Penyerahan"}
             </button>
             <button
               type="button"
@@ -473,18 +501,20 @@ function DetailModal({ item, onClose }) {
     <ModalShell
       wide
       title={titleCase(item.nama_debitur)}
-      subtitle={item.nomor_bast}
+      subtitle={namaDraft(item)}
       onClose={onClose}
     >
       <div className="space-y-5">
         <section>
           <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-blue-700">
-            Berita Acara
+            {isPindah(item) ? "Pindah ke pinjaman lain" : "Berita Acara"}
           </h3>
           <dl className="divide-y divide-zinc-100">
-            <InfoRow label="Nomor BAST" value={item.nomor_bast} />
+            {!isPindah(item) && (
+              <InfoRow label="Nomor BAST" value={item.nomor_bast} />
+            )}
             <InfoRow
-              label="Tanggal BAST"
+              label={isPindah(item) ? "Tanggal" : "Tanggal BAST"}
               value={formatDate(item.tanggal_bast)}
             />
             <InfoRow label="Unit kerja" value={r.unit_kerja} />
@@ -581,10 +611,92 @@ function DetailModal({ item, onClose }) {
   );
 }
 
+function PhotoTile({ photo, nomor, disabled, onRemove, onLeft, onRight }) {
+  return (
+    <li className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+      <div className="relative aspect-[4/3] bg-zinc-100">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={photo.url}
+          alt={`Foto ${nomor}`}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover"
+        />
+        <span className="absolute left-1.5 top-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+          {nomor}
+        </span>
+        <button
+          type="button"
+          onClick={() => onRemove(photo.id)}
+          disabled={disabled}
+          aria-label="Hapus foto"
+          className="absolute right-1.5 top-1.5 rounded-lg bg-white/90 p-1.5 text-red-600 shadow hover:bg-white disabled:opacity-50"
+        >
+          <Trash2 size={14} />
+        </button>
+      </div>
+      <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+        <span className="truncate text-[11px] text-zinc-500">
+          {formatBytes(photo.blob.size)}
+          <span className="text-zinc-300"> • </span>
+          <span className="line-through">{formatBytes(photo.originalSize)}</span>
+        </span>
+        <span className="flex shrink-0 gap-0.5">
+          <button
+            type="button"
+            onClick={onLeft}
+            disabled={disabled || !onLeft}
+            aria-label="Geser ke kiri"
+            className="rounded px-1.5 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-30"
+          >
+            ◀
+          </button>
+          <button
+            type="button"
+            onClick={onRight}
+            disabled={disabled || !onRight}
+            aria-label="Geser ke kanan"
+            className="rounded px-1.5 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-30"
+          >
+            ▶
+          </button>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+function TombolFoto({ disabled, onKamera, onGaleri }) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <button
+        type="button"
+        onClick={onKamera}
+        disabled={disabled}
+        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+      >
+        <Camera size={18} />
+        Kamera
+      </button>
+      <button
+        type="button"
+        onClick={onGaleri}
+        disabled={disabled}
+        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-3 py-3 text-sm font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+      >
+        <Upload size={18} />
+        Galeri / File
+      </button>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------
  * Modal proses bukti penyerahan
  * ---------------------------------------------------------- */
 function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
+  const pindah = isPindah(item);
   const [photos, setPhotos] = useState([]);
   const [compressing, setCompressing] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -596,6 +708,7 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
   const [rekening, setRekening] = useState(item.nomor_rekening_pinjaman || "");
   const galleryRef = useRef(null);
   const cameraRef = useRef(null);
+  const kategoriRef = useRef(null);
   const urlsRef = useRef(new Set());
 
   useEffect(() => {
@@ -612,7 +725,13 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
     [photos],
   );
 
+  function pilihFoto(inputRef, kategori) {
+    kategoriRef.current = kategori;
+    inputRef.current?.click();
+  }
+
   async function addFiles(fileList) {
+    const kategori = kategoriRef.current;
     const files = Array.from(fileList || []);
     if (!files.length) return;
     const room = MAX_PHOTOS - photos.length;
@@ -634,6 +753,8 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
           ...current,
           {
             id: `${Date.now()}-${Math.random()}`,
+            kategori,
+            label: BUKTI_PINDAH.find((b) => b.id === kategori)?.label,
             name: file.name,
             originalSize: file.size,
             blob: result.blob,
@@ -672,21 +793,49 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
     });
   }
 
+  function tukarFoto(idA, idB) {
+    setPhotos((current) => {
+      const a = current.findIndex((p) => p.id === idA);
+      const b = current.findIndex((p) => p.id === idB);
+      if (a < 0 || b < 0) return current;
+      const copy = current.slice();
+      [copy[a], copy[b]] = [copy[b], copy[a]];
+      return copy;
+    });
+  }
+
   async function save() {
     if (busy) return;
     if (!photos.length)
-      return notifyErr("Unggah minimal satu foto bukti penyerahan.");
-    if (!rekening.trim())
-      return notifyErr("Nomor rekening pinjaman wajib diisi.");
-    if (!tanggal) return notifyErr("Tanggal penyerahan wajib diisi.");
+      return notifyErr("Unggah minimal satu foto bukti.");
+    if (pindah) {
+      const kurang = BUKTI_PINDAH.filter(
+        (b) => !photos.some((p) => p.kategori === b.id),
+      );
+      if (
+        kurang.length &&
+        !window.confirm(
+          `Belum ada foto:\n${kurang.map((b) => `- ${b.label}`).join("\n")}\n\nTetap simpan? Data di Agunan Lunas akan dihapus.`,
+        )
+      )
+        return;
+    } else {
+      if (!rekening.trim())
+        return notifyErr("Nomor rekening pinjaman wajib diisi.");
+      if (!tanggal) return notifyErr("Tanggal penyerahan wajib diisi.");
+    }
+    // PDF mengikuti urutan jenis bukti
+    const urut = pindah
+      ? BUKTI_PINDAH.flatMap((b) => photos.filter((p) => p.kategori === b.id))
+      : photos;
 
     setSaving(true);
     let uploadedPath = null;
     try {
       setStage("Menyusun PDF...");
       const pdfBlob = await buildPdf(
-        photos,
-        `${titleCase(item.nama_debitur)} - ${item.nomor_bast || ""}`,
+        urut,
+        `${titleCase(item.nama_debitur)} - ${namaDraft(item) || ""}`,
       );
 
       setStage("Mengunggah PDF...");
@@ -705,21 +854,23 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
       uploadedPath = path;
 
       setStage("Menyimpan data...");
-      const { data, error } = await supabase.rpc(
-        "proses_draft_penyerahan_agunan_lunas",
-        {
-          p_draft_id: item.id,
-          p_dokumen_path: path,
-          p_nama_file_asli: photos
-            .map((p) => p.name)
-            .join(", ")
-            .slice(0, 1000),
-          p_ukuran_file_bytes: pdfBlob.size,
-          p_jumlah_foto: photos.length,
-          p_tanggal_penyerahan: tanggal,
-          p_nomor_rekening_pinjaman: rekening.trim(),
-        },
-      );
+      const bukti = {
+        p_draft_id: item.id,
+        p_dokumen_path: path,
+        p_nama_file_asli: urut
+          .map((p) => p.name)
+          .join(", ")
+          .slice(0, 1000),
+        p_ukuran_file_bytes: pdfBlob.size,
+        p_jumlah_foto: urut.length,
+      };
+      const { data, error } = pindah
+        ? await supabase.rpc("proses_pindah_pinjaman_agunan_lunas", bukti)
+        : await supabase.rpc("proses_draft_penyerahan_agunan_lunas", {
+            ...bukti,
+            p_tanggal_penyerahan: tanggal,
+            p_nomor_rekening_pinjaman: rekening.trim(),
+          });
       if (error) throw error;
       onDone(item, data, pdfBlob.size);
     } catch (error) {
@@ -741,8 +892,8 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
     <ModalShell
       wide
       busy={busy}
-      title="Proses Bukti Penyerahan"
-      subtitle={`${titleCase(item.nama_debitur)} • ${item.nomor_bast}`}
+      title={pindah ? "Pindah ke Pinjaman Lain" : "Proses Bukti Penyerahan"}
+      subtitle={`${titleCase(item.nama_debitur)} • ${pindah ? item.nomor_rekening_pinjaman || "-" : item.nomor_bast}`}
       onClose={onClose}
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -786,32 +937,34 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
           satu PDF.
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-zinc-700">
-              Tanggal penyerahan <span className="text-red-500">*</span>
-            </span>
-            <input
-              type="date"
-              value={tanggal}
-              onChange={(e) => setTanggal(e.target.value)}
-              disabled={saving}
-              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-zinc-700">
-              Nomor rekening pinjaman <span className="text-red-500">*</span>
-            </span>
-            <input
-              value={rekening}
-              onChange={(e) => setRekening(e.target.value)}
-              disabled={saving}
-              inputMode="numeric"
-              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
-            />
-          </label>
-        </div>
+        {!pindah && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-zinc-700">
+                Tanggal penyerahan <span className="text-red-500">*</span>
+              </span>
+              <input
+                type="date"
+                value={tanggal}
+                onChange={(e) => setTanggal(e.target.value)}
+                disabled={saving}
+                className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-zinc-700">
+                Nomor rekening pinjaman <span className="text-red-500">*</span>
+              </span>
+              <input
+                value={rekening}
+                onChange={(e) => setRekening(e.target.value)}
+                disabled={saving}
+                inputMode="numeric"
+                className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+              />
+            </label>
+          </div>
+        )}
 
         <div>
           <div className="mb-2 flex items-center justify-between">
@@ -820,26 +973,69 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
             </h3>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => cameraRef.current?.click()}
+          {pindah ? (
+            <div className="space-y-4">
+              {BUKTI_PINDAH.map((bukti, nomor) => {
+                const isi = photos.filter((p) => p.kategori === bukti.id);
+                return (
+                  <section
+                    key={bukti.id}
+                    className="rounded-xl border border-zinc-200 p-3"
+                  >
+                    <div className="mb-2 flex items-start justify-between gap-2">
+                      <p className="text-sm font-semibold text-zinc-800">
+                        {nomor + 1}. {bukti.label}
+                      </p>
+                      <span
+                        className={cx(
+                          "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                          isi.length
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-zinc-100 text-zinc-600",
+                        )}
+                      >
+                        {isi.length ? `${isi.length} foto` : "Belum ada"}
+                      </span>
+                    </div>
+                    <TombolFoto
+                      disabled={busy}
+                      onKamera={() => pilihFoto(cameraRef, bukti.id)}
+                      onGaleri={() => pilihFoto(galleryRef, bukti.id)}
+                    />
+                    {isi.length > 0 && (
+                      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        {isi.map((photo, index) => (
+                          <PhotoTile
+                            key={photo.id}
+                            photo={photo}
+                            nomor={index + 1}
+                            disabled={saving}
+                            onRemove={removePhoto}
+                            onLeft={
+                              index > 0
+                                ? () => tukarFoto(photo.id, isi[index - 1].id)
+                                : null
+                            }
+                            onRight={
+                              index < isi.length - 1
+                                ? () => tukarFoto(photo.id, isi[index + 1].id)
+                                : null
+                            }
+                          />
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <TombolFoto
               disabled={busy}
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
-            >
-              <Camera size={18} />
-              Kamera
-            </button>
-            <button
-              type="button"
-              onClick={() => galleryRef.current?.click()}
-              disabled={busy}
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-3 py-3 text-sm font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
-            >
-              <Upload size={18} />
-              Galeri / File
-            </button>
-          </div>
+              onKamera={() => pilihFoto(cameraRef, null)}
+              onGaleri={() => pilihFoto(galleryRef, null)}
+            />
+          )}
           <input
             ref={cameraRef}
             type="file"
@@ -870,7 +1066,7 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
             </p>
           )}
 
-          {photos.length === 0 && compressing === 0 ? (
+          {pindah ? null : photos.length === 0 && compressing === 0 ? (
             <div className="mt-3 flex flex-col items-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50 px-4 py-8 text-center">
               <ImageIcon size={28} className="text-zinc-400" />
               <p className="mt-2 text-sm font-medium text-zinc-600">
@@ -883,62 +1079,19 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
           ) : (
             <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {photos.map((photo, index) => (
-                <li
+                <PhotoTile
                   key={photo.id}
-                  className="overflow-hidden rounded-xl border border-zinc-200 bg-white"
-                >
-                  <div className="relative aspect-[4/3] bg-zinc-100">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={photo.url}
-                      alt={`Foto ${index + 1}`}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover"
-                    />
-                    <span className="absolute left-1.5 top-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold text-white">
-                      {index + 1}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => removePhoto(photo.id)}
-                      disabled={saving}
-                      aria-label="Hapus foto"
-                      className="absolute right-1.5 top-1.5 rounded-lg bg-white/90 p-1.5 text-red-600 shadow hover:bg-white disabled:opacity-50"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between gap-1 px-2 py-1.5">
-                    <span className="truncate text-[11px] text-zinc-500">
-                      {formatBytes(photo.blob.size)}
-                      <span className="text-zinc-300"> • </span>
-                      <span className="line-through">
-                        {formatBytes(photo.originalSize)}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => movePhoto(photo.id, -1)}
-                        disabled={saving || index === 0}
-                        aria-label="Geser ke kiri"
-                        className="rounded px-1.5 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-30"
-                      >
-                        ◀
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => movePhoto(photo.id, 1)}
-                        disabled={saving || index === photos.length - 1}
-                        aria-label="Geser ke kanan"
-                        className="rounded px-1.5 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-30"
-                      >
-                        ▶
-                      </button>
-                    </span>
-                  </div>
-                </li>
+                  photo={photo}
+                  nomor={index + 1}
+                  disabled={saving}
+                  onRemove={removePhoto}
+                  onLeft={index > 0 ? () => movePhoto(photo.id, -1) : null}
+                  onRight={
+                    index < photos.length - 1
+                      ? () => movePhoto(photo.id, 1)
+                      : null
+                  }
+                />
               ))}
             </ul>
           )}
@@ -982,9 +1135,9 @@ function ConfirmDelete({ item, deleting, onCancel, onConfirm }) {
       }
     >
       <p className="text-sm leading-relaxed text-zinc-600">
-        Draft BAST <strong>{item.nomor_bast}</strong> akan dihapus permanen.
-        Data debitur di Agunan Lunas tidak ikut terhapus, dan draft dapat dibuat
-        ulang dari halaman BAST. (Data di Agunan Lunas baru terhapus saat bukti
+        Draft <strong>{namaDraft(item)}</strong> akan dihapus permanen. Data
+        debitur di Agunan Lunas tidak ikut terhapus, dan draft dapat dibuat
+        ulang{isPindah(item) ? " dari Agunan Lunas" : " dari halaman BAST"}. (Data di Agunan Lunas baru terhapus saat bukti
         penyerahan berhasil disimpan.)
       </p>
     </ModalShell>
@@ -1073,7 +1226,7 @@ export default function DraftPenyerahanAgunanLunasPage() {
       let q = supabase
         .from("draft_penyerahan_agunan_lunas")
         .select(
-          "id, nama_debitur, nomor_rekening_pinjaman, nomor_pk, nomor_bast, tanggal_bast, created_at, updated_at, ringkasan:payload->ringkasan",
+          DRAFT_COLUMNS,
           { count: "exact" },
         )
         .eq("unit_id", unitId)
@@ -1117,6 +1270,27 @@ export default function DraftPenyerahanAgunanLunasPage() {
     load();
   }, [load]);
 
+  // Datang dari tombol "Pindahkan ke Pinjaman Lain": langsung buka unggah foto
+  useEffect(() => {
+    if (!unitId || !isAdmin) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("proses");
+    if (!id) return;
+    url.searchParams.delete("proses");
+    window.history.replaceState(window.history.state, "", url);
+    supabase
+      .from("draft_penyerahan_agunan_lunas")
+      .select(DRAFT_COLUMNS)
+      .eq("id", id)
+      .eq("unit_id", unitId)
+      .maybeSingle()
+      .then(({ data, error: err }) => {
+        if (err || !data)
+          notifyErr("Draft tidak ditemukan. Pilih dari daftar di bawah.");
+        else setProcessing(data);
+      });
+  }, [unitId, isAdmin, notifyErr]);
+
   async function loadMore() {
     if (loadingMore) return;
     setLoadingMore(true);
@@ -1146,7 +1320,7 @@ export default function DraftPenyerahanAgunanLunasPage() {
       ? ` (surat ${result.nomor_urut_surat}/${result.tahun_surat})`
       : "";
     showToast(
-      `Bukti penyerahan ${titleCase(item.nama_debitur)} tersimpan${nomor}, PDF ${formatBytes(size)}. Data pindah ke Penyerahan Agunan Lunas${result?.agunan_lunas_dihapus ? " dan dihapus dari Agunan Lunas" : ""}.`,
+      `Bukti ${isPindah(item) ? "pindah pinjaman" : "penyerahan"} ${titleCase(item.nama_debitur)} tersimpan${nomor}, PDF ${formatBytes(size)}. Data pindah ke Penyerahan Agunan Lunas${result?.agunan_lunas_dihapus ? " dan dihapus dari Agunan Lunas" : ""}.`,
     );
   }
 
@@ -1188,7 +1362,7 @@ export default function DraftPenyerahanAgunanLunasPage() {
                 Draft Penyerahan Agunan
               </h1>
               <p className="mt-1 text-sm text-zinc-500">
-                BAST yang sudah disimpan, menunggu bukti foto penyerahan.
+                BAST dan agunan pindah pinjaman yang menunggu foto bukti.
               </p>
             </div>
           </div>

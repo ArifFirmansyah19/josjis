@@ -2,6 +2,7 @@
 
 import { Pencil, Trash2, X } from "lucide-react";
 import { formatDateLong } from "../utils/lemburHelpers";
+import { LapisKembali } from "@/lib/kembali";
 
 export default function ModalDetailLembur({
   modal,
@@ -16,6 +17,7 @@ export default function ModalDetailLembur({
     <>
       {modal?.type === "detail" ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[2px]">
+          <LapisKembali tutup={() => setModal(null)} />
           <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex items-start justify-between border-b border-zinc-200 p-5">
               <div>

@@ -95,8 +95,21 @@ export const METODE_BAYAR = [
   { value: "VA", label: "Virtual account" },
 ];
 
-// asuransi tambahan: di bawah 50 tahun SIJITU, 50 tahun ke atas MMS
-export const tambahanDefault = (umur) => (umur !== null && umur !== undefined && umur >= 50 ? "MMS" : "SIJITU");
+// MMS hanya bisa didaftarkan sampai usia 51 tahun (usia saat tanggal PK)
+export const MMS_USIA_MAKS = 51;
+export const mmsLewatUsia = (umur) => umur !== null && umur !== undefined && umur > MMS_USIA_MAKS;
+export const pesanMmsLewatUsia = (umur) =>
+  `Batas usia MMS terlewati: usia debitur ${umur} tahun, batasnya ${MMS_USIA_MAKS} tahun. MMS tidak bisa didaftarkan.`;
+
+// usia debitur saat booking (tanggal PK); bila tanggal PK belum ada, usia hari ini
+export const umurSaatPk = (pk) =>
+  hitungUmur(pk?.tanggal_lahir, pk?.tanggal_pk ? new Date(`${pk.tanggal_pk}T12:00:00`) : new Date());
+
+// asuransi tambahan: di bawah 50 tahun SIJITU, 50 sampai 51 tahun MMS, di atasnya tidak ada
+export const tambahanDefault = (umur) => {
+  if (mmsLewatUsia(umur)) return "NONE";
+  return umur !== null && umur !== undefined && umur >= 50 ? "MMS" : "SIJITU";
+};
 
 // asuransi jiwa default: MAGI atau AFMS dari rekomendasi, AFMS bila tidak ada
 export function jiwaDefault(rekomendasiNames) {
@@ -198,6 +211,12 @@ export function rekomendasiAsuransi(umur, limit) {
   const l = Number(limit) || 0;
   if (umur === null || umur === undefined || l <= 0) {
     return { names: [], text: "Isi tanggal lahir dan limit kredit untuk melihat rekomendasi asuransi." };
+  }
+  if (mmsLewatUsia(umur)) {
+    return {
+      names: ["AFMS"],
+      text: `Usia ${umur} tahun: AJK AMFS untuk limit sampai Rp500 juta. MMS tidak bisa didaftarkan karena batas usia ${MMS_USIA_MAKS} tahun terlewati.`,
+    };
   }
   if (umur > 50) return { names: ["AFMS", "MMS"], text: `Usia ${umur} tahun (di atas 50): AJK AMFS dan MMS untuk limit sampai Rp500 juta.` };
   if (l <= 300_000_000) return { names: ["MAGI", "SIJITU"], text: `Usia ${umur} tahun, limit sampai Rp300 juta: AII MAGI dan SIJITU.` };
@@ -999,6 +1018,33 @@ export async function saveAsuransi(pkId, jenis, values) {
       .select("*")
       .single(),
   );
+}
+
+// KUM: asuransi jiwa dan kebakaran dipotong sistem saat pencairan, jadi selalu sudah dibayar.
+// KUR diisi manual. AXA dan asuransi tambahan (SIJITU/MMS) selalu manual.
+const ASURANSI_BAYAR_SISTEM = [...JENIS_JIWA, "KEBAKARAN"];
+const isKum = (jenisKredit) => String(jenisKredit || "").trim().toUpperCase() === "KUM";
+
+export const bayarOlehSistem = (pk, jenisAsuransi) =>
+  isKum(pk?.jenis_pengajuan_kredit) && ASURANSI_BAYAR_SISTEM.includes(jenisAsuransi);
+
+/** Ubah status bayar asuransi jiwa dan kebakaran satu PK. Mengembalikan true bila ada yang berubah. */
+export async function setBayarSistem(pkId, status) {
+  const data = await must(
+    supabase
+      .from("pk_asuransi")
+      .update({ payment_status: status, updated_at: new Date().toISOString() })
+      .eq("pk_id", pkId)
+      .in("jenis_asuransi", ASURANSI_BAYAR_SISTEM)
+      .select("id"),
+  );
+  return Boolean(data?.length);
+}
+
+/** Status baru bila jenis kredit berpindah KUM <-> KUR, atau null bila tidak perlu diubah. */
+export function statusBayarSetelahGantiJenis(lama, baru) {
+  if (isKum(lama) === isKum(baru)) return null;
+  return isKum(baru) ? "SUDAH" : "BELUM";
 }
 
 export async function deleteAsuransi(pkId, jenis) {

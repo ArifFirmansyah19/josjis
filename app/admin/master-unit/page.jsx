@@ -18,6 +18,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const STATUS = {
   AKTIF: "AKTIF",
@@ -1431,6 +1432,7 @@ function Modal({ title, subtitle, onClose, children, maxWidth = "max-w-xl" }) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
+      <LapisKembali tutup={onClose} />
       <div
         className={`max-h-[92dvh] w-full ${maxWidth} overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:rounded-2xl sm:p-5`}
       >

@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { PDFDocument } from "pdf-lib";
 import {
   ArrowLeft,
   Download,
@@ -21,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
+import { namaFileAdvis } from "@/lib/advis-titipan";
 import { supabase } from "@/lib/supabase";
 
 /* =========================================================
@@ -365,7 +365,6 @@ export default function AdvisAngsuranPage() {
           "id, unit_id, mks_id, jenis_data, tanggal_data, nama_file, data, total_rows, updated_at",
         )
         .eq("jenis_data", "DUA_A")
-        .eq("tanggal_data", tanggalHariIni())
         .order("updated_at", { ascending: false });
 
       if (queryError) throw queryError;
@@ -373,7 +372,6 @@ export default function AdvisAngsuranPage() {
       const records = (data || []).filter((record) => {
         return (
           record.jenis_data === "DUA_A" &&
-          record.tanggal_data === tanggalHariIni() &&
           Array.isArray(record.data) &&
           record.data.length > 0
         );
@@ -382,7 +380,7 @@ export default function AdvisAngsuranPage() {
       setData2A(records);
 
       if (!records.length) {
-        setError2A("Belum ada Data 2A untuk akun Anda hari ini.");
+        setError2A("Belum ada Data 2A untuk akun Anda.");
       }
     } catch (err) {
       console.error("Gagal mengambil Data 2A:", err);
@@ -641,6 +639,7 @@ export default function AdvisAngsuranPage() {
     try {
       setLoading(true);
 
+      const { PDFDocument } = await import("pdf-lib");
       const pdfGabungan = await PDFDocument.create();
 
       for (let index = 0; index < dataDenganNominal.length; index++) {
@@ -702,7 +701,10 @@ export default function AdvisAngsuranPage() {
 
     const link = document.createElement("a");
     link.href = previewUrl;
-    link.download = `Advis_Angsuran_${dataList.length}_Data.pdf`;
+    link.download = namaFileAdvis(
+      "Angsuran",
+      dataList.map((item) => item.nama),
+    );
 
     document.body.appendChild(link);
     link.click();

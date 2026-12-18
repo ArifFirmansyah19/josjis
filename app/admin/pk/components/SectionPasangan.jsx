@@ -7,6 +7,11 @@ import { updatePk } from "./pkData";
 // Lawan jenis kelamin debitur: debitur laki-laki -> pasangan perempuan (istri, Nyonya), dan sebaliknya.
 const lakiDebitur = (ctx) => (/^LAKI/i.test(ctx?.jk || "") ? true : /^PEREMPUAN/i.test(ctx?.jk || "") ? false : null);
 
+const PUNYA_REKENING = [
+  { value: false, label: "Tidak" },
+  { value: true, label: "Ya" },
+];
+
 const FIELDS = [
   { key: "nama_pasangan", label: "Nama pasangan", span: 2, title: true },
   { key: "nik_pasangan", label: "NIK pasangan", inputMode: "numeric" },
@@ -45,6 +50,33 @@ const FIELDS = [
     hint: () => "Otomatis: Tuan untuk pasangan laki-laki, Nyonya untuk pasangan perempuan.",
   },
   { key: "nomor_handphone_pasangan", label: "Nomor HP", inputMode: "tel" },
+  { heading: "Rekening Mandiri pasangan" },
+  {
+    key: "pasangan_punya_rekening",
+    label: "Apakah pasangan punya rekening Mandiri?",
+    type: "boolselect",
+    boolOptions: PUNYA_REKENING,
+    hint: () => "Dipakai juga untuk mengisi Update JAPS.",
+  },
+  {
+    key: "cif_pasangan",
+    label: "CIF pasangan",
+    inputMode: "numeric",
+    noSpace: true,
+    // boleh kosong, kecuali nomor rekeningnya diisi
+    required: (v) => String(v.rekening_tabungan_pasangan || "").trim() !== "",
+    hint: () => "Boleh dikosongkan. Wajib bila nomor rekening diisi.",
+    visible: (v) => Boolean(v.pasangan_punya_rekening),
+  },
+  {
+    key: "rekening_tabungan_pasangan",
+    label: "Nomor rekening tabungan pasangan",
+    inputMode: "numeric",
+    noSpace: true,
+    hint: () => "Boleh dikosongkan.",
+    visible: (v) => Boolean(v.pasangan_punya_rekening),
+  },
+  { heading: "Alamat pasangan" },
   {
     key: "alamat_pasangan_sama_debitur",
     label: "Alamat",
@@ -73,6 +105,11 @@ export default function SectionPasangan({ pk, canEdit, toast, onPkChange }) {
       canEdit={canEdit}
       toast={toast}
       onSave={async (patch) => {
+        for (const [kunci, label] of [["cif_pasangan", "CIF pasangan"], ["rekening_tabungan_pasangan", "Nomor rekening pasangan"]]) {
+          if (patch[kunci] && !/^\d+$/.test(patch[kunci])) throw new Error(`${label} hanya boleh angka.`);
+        }
+        if (patch.rekening_tabungan_pasangan && !patch.cif_pasangan)
+          throw new Error("CIF pasangan wajib diisi bila nomor rekening diisi.");
         const row = await updatePk(pk.id, patch);
         onPkChange(row);
         toast("Data pasangan tersimpan.");

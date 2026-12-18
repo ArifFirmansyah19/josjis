@@ -7,7 +7,6 @@ import React, {
   useRef,
   useState,
 } from "react";
-import * as XLSX from "xlsx";
 import {
   Upload,
   Plus,
@@ -40,6 +39,13 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
+import { LapisKembali } from "@/lib/kembali";
+
+// pustaka Excel baru dimuat saat ekspor/impor dipakai
+let XLSX;
+async function muatXlsx() {
+  XLSX ??= await import("xlsx");
+}
 
 const PAGE_SIZE = 20;
 
@@ -821,6 +827,7 @@ function PreviewModal({ preview, onClose, onDownload }) {
       role="dialog"
       aria-modal="true"
     >
+      <LapisKembali tutup={onClose} />
       <div
         className="bg-white w-full md:max-w-4xl h-[92vh] md:h-[88vh] rounded-t-2xl md:rounded-2xl flex flex-col shadow-2xl overflow-hidden"
         onClick={(event) => event.stopPropagation()}
@@ -2629,7 +2636,8 @@ export default function OrderAgunanPage() {
   };
 
   /* ---------- Template & ekspor Excel ---------- */
-  const handleDownloadTemplate = () => {
+  const handleDownloadTemplate = async () => {
+    await muatXlsx();
     const wb = XLSX.utils.book_new();
 
     const sample = [
@@ -2667,8 +2675,9 @@ export default function OrderAgunanPage() {
     XLSX.writeFile(wb, "TEMPLATE_IMPORT_ORDER_AGUNAN.xlsx");
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     const targets = isAdmin ? JKK_TABS : [effectiveJkk];
+    await muatXlsx();
     const wb = XLSX.utils.book_new();
     let total = 0;
 
@@ -3154,6 +3163,7 @@ export default function OrderAgunanPage() {
 
     try {
       const buffer = await file.arrayBuffer();
+      await muatXlsx();
       const workbook = XLSX.read(buffer, { type: "array" });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
 
@@ -4240,6 +4250,7 @@ export default function OrderAgunanPage() {
       {/* MODAL EDIT DATA */}
       {editForm && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 p-0 md:p-4 print:hidden">
+          <LapisKembali tutup={() => setEditForm(null)} />
           <form
             onSubmit={handleEditSubmit}
             className="bg-white w-full md:max-w-lg rounded-t-2xl md:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl"
@@ -4340,6 +4351,7 @@ export default function OrderAgunanPage() {
       {/* MODAL INPUT MANUAL */}
       {isManualModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-xs p-0 md:p-4 print:hidden">
+          <LapisKembali tutup={() => setIsManualModalOpen(false)} />
           <form
             onSubmit={handleManualSubmit}
             className="bg-white w-full md:max-w-lg rounded-t-2xl md:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl"

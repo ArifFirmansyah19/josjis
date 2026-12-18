@@ -3,6 +3,7 @@
 import { FileDown, X } from "lucide-react";
 import SpklTemplate from "./SpklTemplate";
 import { MONTHS } from "../utils/lemburConstants";
+import { LapisKembali } from "@/lib/kembali";
 
 export default function SpklPreviewModal({
   previewOpen,
@@ -23,6 +24,7 @@ export default function SpklPreviewModal({
     <>
       {previewOpen ? (
         <div className="fixed inset-0 z-[60] flex flex-col bg-zinc-950/80">
+          <LapisKembali tutup={() => setPreviewOpen(false)} />
           <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-zinc-950 px-4 py-3 text-white">
             <div>
               <div className="text-sm font-bold">

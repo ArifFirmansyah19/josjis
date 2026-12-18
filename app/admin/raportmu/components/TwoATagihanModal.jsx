@@ -13,9 +13,10 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import { EXCEL_ENGINE_URL } from "@/lib/excel-engine";
+import { proses2A } from "@/lib/raportmu-lokal";
 import { supabase } from "@/lib/supabase";
 import html2canvas from "html2canvas";
+import { LapisKembali } from "@/lib/kembali";
 
 const DISPLAY_COLUMNS = [
   { excel: "F", index: 5, label: "acctno" },
@@ -199,8 +200,7 @@ export default function TwoATagihanModal({ open, onClose, file }) {
   const [unit, setUnit] = useState("JKK 1");
   const [rows, setRows] = useState([]);
   const [sourceSheet, setSourceSheet] = useState("");
-  const [createdSheet, setCreatedSheet] = useState("");
-  const [targetCell, setTargetCell] = useState("");
+  const [pembanding, setPembanding] = useState(null);
   const [selectedSgp, setSelectedSgp] = useState("ALL");
 
   const [loading, setLoading] = useState(false);
@@ -221,8 +221,7 @@ export default function TwoATagihanModal({ open, onClose, file }) {
 
     setRows([]);
     setSourceSheet("");
-    setCreatedSheet("");
-    setTargetCell("");
+    setPembanding(null);
     setSelectedSgp("ALL");
     setError("");
     setSaveMessage("");
@@ -231,7 +230,6 @@ export default function TwoATagihanModal({ open, onClose, file }) {
   /**
    * Memuat data 2A yang sudah tersimpan untuk:
    * - Unit yang sedang dipilih.
-   * - Tanggal WIB hari ini.
    * - Jenis data DUA_A.
    */
   useEffect(() => {
@@ -263,7 +261,6 @@ export default function TwoATagihanModal({ open, onClose, file }) {
           )
           .eq("unit_id", unitData.id)
           .eq("jenis_data", "DUA_A")
-          .eq("tanggal_data", getJakartaDate())
           .order("updated_at", { ascending: false });
 
         if (queryError) {
@@ -341,50 +338,16 @@ export default function TwoATagihanModal({ open, onClose, file }) {
     setError("");
     setSaveMessage("");
     setRows([]);
+    setPembanding(null);
 
     try {
-      const buffer = await file.arrayBuffer();
-
-      let binary = "";
-
-      const bytes = new Uint8Array(buffer);
-      const chunkSize = 0x8000;
-
-      for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-        const chunk = bytes.subarray(
-          offset,
-          Math.min(offset + chunkSize, bytes.length),
-        );
-
-        binary += String.fromCharCode(...chunk);
-      }
-
-      const base64 = btoa(binary);
-
-      const response = await fetch(`${EXCEL_ENGINE_URL}/raportmu/port-unit`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          fileName: file.name,
-          unit: getUnitName(unit),
-          file: base64,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result?.error || "Excel Engine gagal memproses data.");
-      }
-
-      const resultRows = result.data || [];
+      // diproses di perangkat ini, file tidak dikirim ke server
+      const result = await proses2A(file, getUnitName(unit));
+      const resultRows = result.data;
 
       setRows(resultRows);
-      setSourceSheet(result.sourceSheet || "");
-      setCreatedSheet(result.createdSheet || "");
-      setTargetCell(result.targetCell || "");
+      setSourceSheet("PortUnit");
+      setPembanding(result);
 
       const detectedSgp = getUniqueSgp(resultRows.slice(DATA_START_ROW_INDEX));
 
@@ -587,6 +550,24 @@ export default function TwoATagihanModal({ open, onClose, file }) {
         throw upsertError;
       }
 
+      // File baru menggantikan seluruh data 2A unit ini: hapus data lama milik
+      // MKS yang tidak ada di file baru.
+      const { error: hapusError } = await supabase
+        .from("raportmu_hasil")
+        .delete()
+        .eq("unit_id", unitData.id)
+        .eq("jenis_data", "DUA_A")
+        .not("mks_id", "in", `(${payload.map((item) => item.mks_id).join(",")})`);
+
+      if (hapusError) {
+        throw new Error(
+          `Data baru tersimpan, tetapi data lama belum terhapus. Klik Simpan Data 2A sekali lagi. ${hapusError.message || ""}`,
+        );
+      }
+
+      // Tabel 2A di halaman RaportMU ikut dimuat ulang.
+      window.dispatchEvent(new Event("raportmu-data-updated"));
+
       /**
        * Muat ulang data tersimpan setelah berhasil.
        */
@@ -597,7 +578,6 @@ export default function TwoATagihanModal({ open, onClose, file }) {
         )
         .eq("unit_id", unitData.id)
         .eq("jenis_data", "DUA_A")
-        .eq("tanggal_data", today)
         .order("updated_at", { ascending: false });
 
       if (refreshError) {
@@ -643,7 +623,6 @@ export default function TwoATagihanModal({ open, onClose, file }) {
         )
         .eq("unit_id", unitData.id)
         .eq("jenis_data", "DUA_A")
-        .eq("tanggal_data", getJakartaDate())
         .order("updated_at", { ascending: false });
 
       if (queryError) {
@@ -866,6 +845,7 @@ export default function TwoATagihanModal({ open, onClose, file }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-3 sm:p-6">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[94vh] w-full max-w-[1500px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         {/* Header Popup */}
         <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-5 py-4">
@@ -894,11 +874,14 @@ export default function TwoATagihanModal({ open, onClose, file }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-zinc-900">
-                Data 2A Tersimpan Hari Ini
+                Data 2A Tersimpan
               </h3>
 
               <p className="mt-1 text-xs text-zinc-500">
-                {unit} · {getJakartaDate()}
+                {unit}
+                {savedRows[0]?.tanggal_data
+                  ? ` · disimpan ${savedRows[0].tanggal_data}`
+                  : ""}
               </p>
             </div>
 
@@ -930,7 +913,7 @@ export default function TwoATagihanModal({ open, onClose, file }) {
             </div>
           ) : savedRows.length === 0 ? (
             <div className="mt-3 rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-4 text-center text-xs text-zinc-500">
-              Belum ada data 2A tersimpan untuk unit dan tanggal ini.
+              Belum ada data 2A tersimpan untuk unit ini.
             </div>
           ) : (
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -1116,6 +1099,14 @@ export default function TwoATagihanModal({ open, onClose, file }) {
             </div>
           )}
 
+          {pembanding && !pembanding.cocok ? (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              {pembanding.cocok === null
+                ? "Angka pembanding di sheet PortUnit tidak ditemukan. Periksa datanya sebelum disimpan."
+                : `Total bade hasil ${formatNumber(pembanding.bade)} juta, sedangkan di PortUnit ${formatNumber(pembanding.pembanding)} juta. Periksa dulu sebelum disimpan.`}
+            </div>
+          ) : null}
+
           {dataRows.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-zinc-500">
               <span>
@@ -1123,15 +1114,11 @@ export default function TwoATagihanModal({ open, onClose, file }) {
                 <strong className="text-zinc-700">{sourceSheet || "-"}</strong>
               </span>
 
-              <span>
-                Detail:{" "}
-                <strong className="text-zinc-700">{createdSheet || "-"}</strong>
-              </span>
-
-              <span>
-                Target:{" "}
-                <strong className="text-zinc-700">{targetCell || "-"}</strong>
-              </span>
+              {pembanding?.cocok ? (
+                <span className="font-semibold text-emerald-700">
+                  Cocok dengan PortUnit: {formatNumber(pembanding.bade)} juta
+                </span>
+              ) : null}
 
               <span>
                 Menampilkan:{" "}

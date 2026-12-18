@@ -1,4 +1,9 @@
-import * as XLSX from "xlsx";
+
+// pustaka Excel baru dimuat saat ekspor/impor dipakai
+let XLSX;
+async function muatXlsx() {
+  XLSX ??= await import("xlsx");
+}
 
 const ALLOWED_EXTENSIONS = [".xls", ".xlsx", ".xlsm", ".xlsb"];
 
@@ -48,6 +53,7 @@ export async function parseRaportMuExcel(file) {
 
   const arrayBuffer = await file.arrayBuffer();
 
+  await muatXlsx();
   const workbook = XLSX.read(arrayBuffer, {
     type: "array",
     cellDates: true,

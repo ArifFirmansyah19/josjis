@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const EMPTY_FORM = {
   namaNotaris: "",
@@ -106,6 +107,7 @@ export default function NotarisForm({ open, editingRecord, onClose, onSave }) {
       className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
+      <LapisKembali tutup={onClose} />
       <div
         className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl"
         onClick={(event) => event.stopPropagation()}

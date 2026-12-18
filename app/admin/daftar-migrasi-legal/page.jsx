@@ -19,6 +19,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
+import { LapisKembali } from "@/lib/kembali";
 
 const STATUS_OPTIONS = [
   ["BELUM_LENGKAP", "Belum lengkap"],
@@ -386,6 +387,7 @@ function FormModal({
       className="fixed inset-0 z-[100] flex items-end justify-center overflow-y-auto bg-black/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}
     >
+      <LapisKembali tutup={() => !saving && onClose()} />
       <div className="flex max-h-[96dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl bg-zinc-50 shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-4 sm:px-6">
           <div>
@@ -856,6 +858,7 @@ function DetailModal({ item, notaris, mksList, onClose, onEdit, onDelete }) {
 
   return (
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between border-b border-zinc-100 px-4 py-4 sm:px-6">
           <div className="min-w-0">

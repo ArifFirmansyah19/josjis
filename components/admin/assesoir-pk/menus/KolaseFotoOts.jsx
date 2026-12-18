@@ -10,6 +10,7 @@ import {
   Building2,
   Home,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 export default function KolaseOTS() {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -411,6 +412,7 @@ export default function KolaseOTS() {
       {/* MODAL FORM INPUT & UPLOAD FOTO */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-xs p-0 md:p-4 print:hidden">
+          <LapisKembali tutup={() => setIsModalOpen(false)} />
           <div className="bg-white w-full md:max-w-lg rounded-t-2xl md:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl">
             {/* Header Modal */}
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">

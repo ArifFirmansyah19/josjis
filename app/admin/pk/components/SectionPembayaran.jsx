@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Badge, EmptyState, FormSection } from "./ui";
-import { JENIS_JIWA, STATUS_BAYAR, asuradurUntuk, rupiah, saveAsuransi, savePengikatan } from "./pkData";
+import { JENIS_JIWA, STATUS_BAYAR, asuradurUntuk, bayarOlehSistem, rupiah, saveAsuransi, savePengikatan, mmsLewatUsia, umurSaatPk } from "./pkData";
 import { agunanTitle } from "./SectionAgunan";
 
 const HIJAU = "bg-emerald-100 text-emerald-800";
@@ -23,6 +23,12 @@ const VA = {
   hint: () => "Tidak wajib. Isi bila pembayaran lewat virtual account.",
 };
 const STATUS = { key: "payment_status", label: "Status pembayaran", type: "select", options: STATUS_BAYAR };
+// pengganti STATUS untuk asuransi KUM yang dibayar sistem: tidak bisa diubah
+const STATUS_SISTEM = {
+  label: "Status pembayaran",
+  static: "Sudah",
+  hint: () => "Otomatis: KUM dibayar oleh sistem saat pencairan.",
+};
 const REKENING = { label: "Nomor rekening", static: (v, ctx) => ctx.rekening || "Belum ada nomor rekening" };
 
 const FIELDS_JIWA_AXA = [
@@ -58,17 +64,20 @@ const FIELDS_NOTARIS = [
 ];
 
 function AsuransiBayar({ pk, row, title, fields, ctx, canEdit, toast, reload }) {
+  const sistem = bayarOlehSistem(pk, row.jenis_asuransi);
+  const daftarField = useMemo(() => (sistem ? fields.map((f) => (f === STATUS ? STATUS_SISTEM : f)) : fields), [sistem, fields]);
   return (
     <FormSection
       title={title}
-      badge={statusBadge(row.payment_status)}
-      fields={fields}
+      subtitle={sistem ? "KUM: dibayar otomatis oleh sistem saat pencairan." : undefined}
+      badge={statusBadge(sistem ? "SUDAH" : row.payment_status)}
+      fields={daftarField}
       source={row}
       ctx={ctx}
       canEdit={canEdit}
       toast={toast}
       onSave={async (patch) => {
-        await saveAsuransi(pk.id, row.jenis_asuransi, patch);
+        await saveAsuransi(pk.id, row.jenis_asuransi, sistem ? { ...patch, payment_status: "SUDAH" } : patch);
         await reload(["asuransi"]);
         toast("Data pembayaran tersimpan.");
       }}
@@ -83,7 +92,12 @@ export default function SectionPembayaran({ pk, rows, agunan = [], refs, canEdit
   const jiwa = rows.find((r) => JENIS_JIWA.includes(r.jenis_asuransi));
   const axa = rows.find((r) => r.jenis_asuransi === "AXA");
   const kebakaran = rows.find((r) => r.jenis_asuransi === "KEBAKARAN");
-  const tambahan = rows.find((r) => r.jenis_asuransi === "SIJITU" || r.jenis_asuransi === "MMS");
+  // MMS di atas batas usia tidak ditagih, kecuali sudah terlanjur dibayar
+  const tambahan = rows.find(
+    (r) =>
+      r.jenis_asuransi === "SIJITU" ||
+      (r.jenis_asuransi === "MMS" && (!mmsLewatUsia(umurSaatPk(pk)) || r.payment_status === "SUDAH")),
+  );
   const notaris = agunan.map((a, i) => ({ a, i })).filter(({ a }) => diikat(a));
 
   // asuradur dan rekening mengikuti tab Asuransi; data lama tanpa asuradur dicarikan yang cocok

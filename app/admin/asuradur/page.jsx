@@ -15,6 +15,7 @@ import {
   HeartPulse,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 const JENIS_ASURANSI = [
   { value: "ASURANSI_KEBAKARAN", label: "Asuransi Kebakaran" },
@@ -379,6 +380,7 @@ export default function AsuradurPage() {
             if (e.target === e.currentTarget) closeForm();
           }}
         >
+          <LapisKembali tutup={closeForm} />
           <div className="w-full max-w-lg overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl">
             {/* MODAL HEADER */}
             <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-4 sm:px-6">

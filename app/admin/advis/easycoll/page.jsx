@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { PDFDocument } from "pdf-lib";
 import {
   ArrowLeft,
   Download,
@@ -16,6 +15,9 @@ import {
 } from "lucide-react";
 
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
+import { bacaTitipanAdvis, bulatRibuanAtas, angkaRupiah, namaFileAdvis } from "@/lib/advis-titipan";
+import { kunciCeklis, useCeklis } from "@/lib/ceklis";
+import { supabase } from "@/lib/supabase";
 
 const STORAGE_KEY = "raportmu_advis_easycoll_source";
 
@@ -189,7 +191,10 @@ function base64ToBlob(base64) {
 export default function EasyCollAdvisPage() {
   const [sourceData, setSourceData] = useState([]);
   const [branch, setBranch] = useState("SEMUA");
-  const [selectedIds, setSelectedIds] = useState([]);
+  // Semua debitur tercentang dari awal, jadi yang diingat adalah yang dilepas.
+  const [dilepas, ubahDilepas] = useCeklis("advis_ec_dilepas", tanggalHariIni());
+  const [dariTombol, setDariTombol] = useState(false);
+  const [lepasSementara, setLepasSementara] = useState(() => new Set());
   const [tanggal, setTanggal] = useState(tanggalHariIni());
 
   const [loading, setLoading] = useState(false);
@@ -213,31 +218,94 @@ export default function EasyCollAdvisPage() {
     };
   }, []);
 
+  // Data dari tombol Advis hanya berlaku untuk sekali buka, tidak mengubah ceklis Easy Call
+  const lepas = dariTombol ? lepasSementara : dilepas;
+  const selectedIds = useMemo(
+    () => sourceData.filter((item) => !lepas.has(item.ceklis)).map((item) => item.id),
+    [sourceData, lepas],
+  );
+  const aturCeklis = (daftar, aktif) => {
+    const kunci = daftar.map((item) => item.ceklis);
+    if (!dariTombol) {
+      ubahDilepas(kunci, !aktif);
+      return;
+    }
+    setLepasSementara((cur) => {
+      const baru = new Set(cur);
+      kunci.forEach((k) => (aktif ? baru.delete(k) : baru.add(k)));
+      return baru;
+    });
+  };
+
   // Membaca sumber data dari Easy Call.
   useEffect(() => {
+    // dibuka dari tombol Advis di Laporan AGF / RaportMU 2A
+    const titipan = bacaTitipanAdvis();
+    if (titipan) {
+      setDariTombol(true);
+      setSourceData(
+        titipan.map((item, i) => ({
+          ...item,
+          id: `titipan-${i}`,
+          ceklis: `titipan-${i}`,
+          total_tgg: item.nominal,
+        })),
+      );
+      return undefined;
+    }
+
+    const pasang = (daftar) =>
+      setSourceData(
+        daftar.map((item) => ({
+          ...item,
+          ceklis: kunciCeklis(item.norekPinjaman, item.id),
+        })),
+      );
+
     try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
-
-      if (!raw) {
-        setError(
-          "Data Easy Call tidak ditemukan. Silakan kembali dan proses Easy Call terlebih dahulu.",
-        );
-        return;
+      const parsed = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
+      if (Array.isArray(parsed) && parsed.length) {
+        pasang(parsed);
+        return undefined;
       }
-
-      const parsed = JSON.parse(raw);
-
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        setError("Data Easy Call kosong atau tidak valid.");
-        return;
-      }
-
-      setSourceData(parsed);
-      setSelectedIds(parsed.map((item) => item.id));
     } catch (err) {
       console.error("Gagal membaca data Easy Call:", err);
-      setError("Data Easy Call gagal dibaca dari penyimpanan browser.");
     }
+
+    // Aplikasi baru dibuka: pakai data Easy Call yang sudah disimpan hari ini.
+    let aktif = true;
+    (async () => {
+      const { data, error: galat } = await supabase
+        .from("raportmu_hasil")
+        .select("id,data")
+        .eq("jenis_data", "EASYCALL")
+        .eq("tanggal_data", tanggalHariIni());
+      if (!aktif) return;
+      const daftar = (data || []).flatMap((record) =>
+        (Array.isArray(record.data) ? record.data : []).map((row, index) => {
+          const tunggakan = angkaRupiah(row?.[24]);
+          const mbu = String(row?.[3] ?? "").trim().toLowerCase();
+          return {
+            id: `${record.id}-${index}`,
+            nama: String(row?.[6] ?? "").trim(),
+            norekPinjaman: String(row?.[5] ?? "").trim(),
+            norekTabungan: String(row?.[25] ?? "").trim(),
+            total_tgg: tunggakan === null ? "" : bulatRibuanAtas(tunggakan),
+            mbu: [BRANCH_1, BRANCH_2].find((b) => b.toLowerCase() === mbu) || "",
+          };
+        }),
+      ).filter((item) => item.nama && item.norekPinjaman && item.mbu);
+      if (daftar.length) pasang(daftar);
+      else
+        setError(
+          galat
+            ? `Data Easy Call gagal dimuat. ${galat.message || ""}`
+            : "Belum ada data Easy Call hari ini. Proses lalu simpan Easy Call di RaportMU.",
+        );
+    })();
+    return () => {
+      aktif = false;
+    };
   }, []);
 
   // Filter data sesuai unit yang dipilih.
@@ -276,25 +344,14 @@ export default function EasyCollAdvisPage() {
   function changeBranch(nextBranch) {
     setBranch(nextBranch);
 
-    const dataUnit =
-      nextBranch === "JKK1"
-        ? sourceData.filter((item) => item.mbu === BRANCH_1)
-        : nextBranch === "JKK2"
-          ? sourceData.filter((item) => item.mbu === BRANCH_2)
-          : sourceData;
-
-    // Otomatis pilih seluruh data pada unit yang baru dipilih.
-    setSelectedIds(dataUnit.map((item) => item.id));
-
     clearPreview();
     setError("");
   }
 
   function toggleItem(id) {
-    setSelectedIds((current) =>
-      current.includes(id)
-        ? current.filter((itemId) => itemId !== id)
-        : [...current, id],
+    aturCeklis(
+      sourceData.filter((item) => item.id === id),
+      !selectedIds.includes(id),
     );
 
     clearPreview();
@@ -302,24 +359,14 @@ export default function EasyCollAdvisPage() {
   }
 
   function toggleAllVisible() {
-    const visibleIds = visibleData.map((item) => item.id);
-
-    if (allVisibleSelected) {
-      setSelectedIds((current) =>
-        current.filter((id) => !visibleIds.includes(id)),
-      );
-    } else {
-      setSelectedIds((current) =>
-        Array.from(new Set([...current, ...visibleIds])),
-      );
-    }
+    aturCeklis(visibleData, !allVisibleSelected);
 
     clearPreview();
     setError("");
   }
 
   function handleResetSelection() {
-    setSelectedIds(visibleData.map((item) => item.id));
+    aturCeklis(visibleData, true);
     clearPreview();
     setError("");
   }
@@ -365,6 +412,7 @@ export default function EasyCollAdvisPage() {
     try {
       setLoading(true);
 
+      const { PDFDocument } = await import("pdf-lib");
       const pdfGabungan = await PDFDocument.create();
 
       for (let index = 0; index < selectedData.length; index++) {
@@ -417,7 +465,10 @@ export default function EasyCollAdvisPage() {
 
     const link = document.createElement("a");
     link.href = previewUrl;
-    link.download = `Advis_EasyColl_${selectedData.length}_Data.pdf`;
+    link.download = namaFileAdvis(
+      "EC",
+      selectedData.map((item) => item.nama),
+    );
 
     document.body.appendChild(link);
     link.click();
@@ -578,7 +629,57 @@ export default function EasyCollAdvisPage() {
             </button>
           </div>
 
-          <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200">
+          {/* HP: kartu, tanpa geser ke samping */}
+          <ul className="mt-4 space-y-2 md:hidden">
+            {visibleData.map((item) => {
+              const checked = selectedIds.includes(item.id);
+              const nominal = bulatkanKeAtasRibuan(item.total_tgg);
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => toggleItem(item.id)}
+                    aria-pressed={checked}
+                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left ${
+                      checked
+                        ? "border-blue-300 bg-blue-50"
+                        : "border-gray-200 bg-white"
+                    }`}
+                  >
+                    {checked ? (
+                      <CheckSquare size={20} className="mt-0.5 shrink-0 text-blue-600" />
+                    ) : (
+                      <Square size={20} className="mt-0.5 shrink-0 text-gray-400" />
+                    )}
+                    <span className="min-w-0 flex-1 text-xs text-gray-600">
+                      <span className="block break-words text-sm font-semibold text-gray-900">
+                        {item.nama}
+                      </span>
+                      <span className="mt-1 block">Pinjaman: {item.norekPinjaman}</span>
+                      <span className="block">Tabungan: {item.norekTabungan}</span>
+                      <span className="mt-1 flex justify-between gap-2 text-sm font-semibold text-gray-900">
+                        <span>
+                          {nominal !== null
+                            ? `Rp${formatRupiah(nominal)}`
+                            : "Tidak valid"}
+                        </span>
+                        <span className="text-xs font-medium text-gray-500">
+                          {item.mbu === BRANCH_1 ? "JKK 1" : "JKK 2"}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+            {!visibleData.length && (
+              <li className="rounded-xl border border-dashed border-gray-300 px-4 py-10 text-center text-sm text-gray-500">
+                Tidak ada data untuk unit ini.
+              </li>
+            )}
+          </ul>
+
+          <div className="mt-4 hidden overflow-x-auto rounded-xl border border-gray-200 md:block">
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr className="bg-gray-50">

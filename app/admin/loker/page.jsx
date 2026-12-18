@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const SLOT_ORDER = ["1-A", "1-B", "1-C", "1-D", "2-A", "2-B", "2-C", "2-D"];
 
@@ -475,6 +476,7 @@ function EditKeteranganModal({ loker, saving, onClose, onSave }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">
+      <LapisKembali tutup={onClose} />
       <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
         {/* HEADER */}
         <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">

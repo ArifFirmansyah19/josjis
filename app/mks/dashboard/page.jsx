@@ -1,12 +1,6 @@
-import { cookies } from "next/headers";
-
-import { redirect } from "next/navigation";
-
-import { createServerClient } from "@supabase/ssr";
-
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
-import { APP_SESSION_COOKIE, hasValidAppSession } from "@/lib/app-session";
+import { ambilKonteksMksUnitTunggal } from "@/lib/mks-konteks";
 
 import RoleDashboardMks from "@/components/RoleDashboardMks";
 
@@ -80,243 +74,10 @@ function getDebtorKey(row) {
 
 export default async function MKSDashboardPage({ searchParams }) {
 
-  // 1. Ambil cookie dan konfigurasi Supabase.
+  // Sesi, unit, dan identitas MKS divalidasi di server.
+  const { unit, mksId, namaMks, nip } = await ambilKonteksMksUnitTunggal();
 
-  const cookieStore = await cookies();
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-
-    throw new Error("Konfigurasi Supabase belum lengkap.");
-
-  }
-
-  // File ini JSX, jadi tidak menggunakan tanda ! TypeScript.
-
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
-
-    cookies: {
-
-      getAll() {
-
-        return cookieStore.getAll();
-
-      },
-
-      setAll() {
-
-        // Cookie dikelola melalui alur autentikasi aplikasi.
-
-      },
-
-    },
-
-  });
-
-  // 2. Validasi autentikasi Supabase.
-
-  const {
-
-    data: { user },
-
-    error: authError,
-
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-
-    redirect("/login");
-
-  }
-
-  // 3. Validasi sesi aplikasi JOSJIS.
-
-  const sessionToken = cookieStore.get(APP_SESSION_COOKIE)?.value;
-
-  if (!sessionToken || !(await hasValidAppSession(user.id, sessionToken))) {
-
-    redirect("/login");
-
-  }
-
-  // 4. Ambil profil pengguna.
-
-  const { data: profile, error: profileError } = await supabaseAdmin
-
-    .from("user_profiles")
-
-    .select("user_id, nip, role, status, wajib_ganti_password")
-
-    .eq("user_id", user.id)
-
-    .maybeSingle();
-
-  if (
-
-    profileError ||
-
-    !profile ||
-
-    profile.user_id !== user.id ||
-
-    profile.status !== "AKTIF"
-
-  ) {
-
-    redirect("/login");
-
-  }
-
-  if (profile.wajib_ganti_password) {
-
-    redirect("/ganti-password");
-
-  }
-
-  if (profile.role !== "MKS") {
-
-    if (profile.role === "ADMIN") {
-
-      redirect("/admin/dashboard");
-
-    }
-
-    if (profile.role === "PENGAWAS") {
-
-      redirect("/pengawas/dashboard");
-
-    }
-
-    redirect("/login");
-
-  }
-
-  // 5. Pastikan akun MKS aktif dan mempunyai penugasan unit.
-
-  const { data: pengguna, error: penggunaError } = await supabaseAdmin
-
-    .from("pengguna")
-
-    .select("id, pegawai_id, role, unit_id, aktif")
-
-    .eq("auth_user_id", user.id)
-
-    .maybeSingle();
-
-  if (
-
-    penggunaError ||
-
-    !pengguna ||
-
-    pengguna.aktif !== true ||
-
-    pengguna.role !== "MKS" ||
-
-    !pengguna.unit_id ||
-
-    !pengguna.pegawai_id
-
-  ) {
-
-    redirect("/login");
-
-  }
-
-  const { data: penugasan, error: penugasanError } = await supabaseAdmin
-
-    .from("pengguna_unit")
-
-    .select("unit_id")
-
-    .eq("pengguna_id", pengguna.id);
-
-  if (
-
-    penugasanError ||
-
-    !penugasan ||
-
-    penugasan.length !== 1 ||
-
-    penugasan[0].unit_id !== pengguna.unit_id
-
-  ) {
-
-    redirect("/login");
-
-  }
-
-  // 6. Ambil unit aktif.
-
-  const { data: unit, error: unitError } = await supabaseAdmin
-
-    .from("unit")
-
-    .select("id, nama_unit, kode_unit")
-
-    .eq("id", pengguna.unit_id)
-
-    .eq("status", "AKTIF")
-
-    .maybeSingle();
-
-  if (unitError || !unit) {
-
-    redirect("/login");
-
-  }
-
-  // 7. Ambil identitas pegawai yang sedang login.
-
-  const { data: pegawai, error: pegawaiError } = await supabaseAdmin
-
-    .from("pegawai")
-
-    .select("id, nama, nip, unit_id, aktif")
-
-    .eq("id", pengguna.pegawai_id)
-
-    .maybeSingle();
-
-  if (
-
-    pegawaiError ||
-
-    !pegawai ||
-
-    pegawai.aktif !== true ||
-
-    pegawai.unit_id !== pengguna.unit_id
-
-  ) {
-
-    redirect("/login");
-
-  }
-
-  // 8. Cari ID MKS untuk mengikat statistik ke MKS yang login.
-
-  const { data: mks, error: mksError } = await supabaseAdmin
-
-    .from("mks")
-
-    .select("id")
-
-    .eq("pegawai_id", pegawai.id)
-
-    .maybeSingle();
-
-  if (mksError) {
-
-    throw new Error("Gagal memuat data penugasan MKS.");
-
-  }
-
-  // 9. Filter bulan. Format URL: ?bulan=2026-10
+  // Filter bulan. Format URL: ?bulan=2026-10
 
   const params = await searchParams;
 
@@ -340,7 +101,7 @@ export default async function MKSDashboardPage({ searchParams }) {
 
   const tanggalAkhir = nextMonthDate.toISOString().slice(0, 10);
 
-  // 10. Statistik awal. Tetap nol jika data MKS belum tersedia.
+  // Statistik awal. Tetap nol jika data MKS belum tersedia.
 
   let jumlahPKBulan = 0;
 
@@ -359,18 +120,31 @@ export default async function MKSDashboardPage({ searchParams }) {
   let bulanTotalKUM = 0;
   let jumlahPKTotal = 0;
 
-  if (mks?.id) {
+  if (mksId) {
 
     // Seluruh query statistik dibatasi ke MKS dan unit yang sama.
 
-    // PK bulan terpilih (default bulan berjalan): jumlah NoA dan limit per jenis
-    const { data: pkBulan, error: countError } = await supabaseAdmin
-      .from("pk")
-      .select("id, jenis_pengajuan_kredit, limit_kredit")
-      .eq("unit_id", pengguna.unit_id)
-      .eq("mks_id", mks.id)
-      .gte("tanggal_pk", tanggalMulai)
-      .lt("tanggal_pk", tanggalAkhir);
+    // PK bulan terpilih (default bulan berjalan): jumlah NoA dan limit per jenis,
+    // dan seluruh PK untuk ringkasan sepanjang waktu, diambil bersamaan.
+    const [
+      { data: pkBulan, error: countError },
+      { data: daftarPK, error: pkError },
+    ] = await Promise.all([
+      supabaseAdmin
+        .from("pk")
+        .select("id, jenis_pengajuan_kredit, limit_kredit")
+        .eq("unit_id", unit.id)
+        .eq("mks_id", mksId)
+        .gte("tanggal_pk", tanggalMulai)
+        .lt("tanggal_pk", tanggalAkhir),
+      supabaseAdmin
+        .from("pk")
+        .select(
+          "id, cif, nomor_ktp, nama_debitur, jenis_pengajuan_kredit, limit_kredit",
+        )
+        .eq("unit_id", unit.id)
+        .eq("mks_id", mksId),
+    ]);
 
     if (countError) {
       throw new Error("Gagal menghitung PK pada bulan terpilih.");
@@ -388,22 +162,6 @@ export default async function MKSDashboardPage({ searchParams }) {
         bulanTotalKUM += limit;
       }
     }
-
-    // Ambil kolom yang dibutuhkan untuk ringkasan sepanjang waktu.
-
-    const { data: daftarPK, error: pkError } = await supabaseAdmin
-
-      .from("pk")
-
-      .select(
-
-        "id, cif, nomor_ktp, nama_debitur, jenis_pengajuan_kredit, limit_kredit",
-
-      )
-
-      .eq("unit_id", pengguna.unit_id)
-
-      .eq("mks_id", mks.id);
 
     if (pkError) {
 
@@ -453,7 +211,7 @@ export default async function MKSDashboardPage({ searchParams }) {
 
   }
 
-  // 11. Siapkan pilihan 24 bulan terakhir berdasarkan waktu Jakarta.
+  // Siapkan pilihan 24 bulan terakhir berdasarkan waktu Jakarta.
 
   const currentMonth = getJakartaMonth();
 
@@ -481,8 +239,6 @@ export default async function MKSDashboardPage({ searchParams }) {
 
   }
 
-  const nama = pegawai.nama || "Pengguna MKS";
-  const nip = profile.nip || pegawai.nip || "-";
   const monthOptions = pilihanBulan.map((value) => ({
     value,
     label: getMonthLabel(value),
@@ -505,7 +261,7 @@ export default async function MKSDashboardPage({ searchParams }) {
   return (
     <RoleDashboardMks
       role="MKS"
-      nama={nama}
+      nama={namaMks}
       nip={nip}
       unit={unit.nama_unit}
       unitCode={unit.kode_unit}

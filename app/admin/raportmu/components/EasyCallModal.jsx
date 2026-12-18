@@ -2,7 +2,7 @@
 
 "use client";
 
-import { EXCEL_ENGINE_URL } from "@/lib/excel-engine";
+import { prosesEasyCall } from "@/lib/raportmu-lokal";
 import { supabase } from "@/lib/supabase";
 
 import {
@@ -17,6 +17,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { useRouter } from "next/navigation";
+import { LapisKembali } from "@/lib/kembali";
 
 const BRANCH_1 = "Jambi Kuamang Kuning 1";
 const BRANCH_2 = "Jambi Kuamang Kuning 2";
@@ -226,9 +227,6 @@ export default function EasyCallModal({ open, onClose, file }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [createdSheet, setCreatedSheet] = useState("");
-  const [targetCell, setTargetCell] = useState("");
-  const [range, setRange] = useState("");
   const [processed, setProcessed] = useState(false);
 
   const [exporting, setExporting] = useState(false);
@@ -261,9 +259,6 @@ export default function EasyCallModal({ open, onClose, file }) {
     setRows([]);
     setLoading(false);
     setError("");
-    setCreatedSheet("");
-    setTargetCell("");
-    setRange("");
     setProcessed(false);
     setExporting(false);
     setSharing(false);
@@ -317,67 +312,21 @@ export default function EasyCallModal({ open, onClose, file }) {
     setRows([]);
 
     try {
-      const formData = new FormData();
+      // diproses di perangkat ini, file tidak dikirim ke server
+      const result = await prosesEasyCall(file);
 
-      formData.append("file", file, file.name);
-
-      const baseUrl = EXCEL_ENGINE_URL.replace(/\/+$/, "");
-
-      const response = await fetch(`${baseUrl}/run-josjis`, {
-        method: "POST",
-        body: formData,
-      });
-
-      const payload = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw new Error(
-          payload?.detail ||
-            payload?.message ||
-            payload?.error ||
-            `Engine gagal memproses file (HTTP ${response.status}).`,
-        );
+      if (result.data.length <= 3) {
+        throw new Error("Tidak ada data Easy Call untuk JKK 1 dan JKK 2 di file ini.");
       }
 
-      const result = payload?.result ?? payload;
-
-      if (payload?.status === "error" || result?.success === false) {
-        throw new Error(
-          result?.error ||
-            result?.message ||
-            payload?.message ||
-            "Proses Easy Call gagal.",
-        );
-      }
-
-      const resultRows = Array.isArray(result?.data) ? result.data : [];
-
-      if (resultRows.length === 0) {
-        throw new Error(
-          "Engine berhasil merespons, tetapi data Easy Call kosong.",
-        );
-      }
-
-      console.log("========== EASY CALL RESULT ==========");
-      console.log("Total rows dari engine:", resultRows.length);
-      console.log("Header index:", result.headerRowIndex);
-      console.log("Header Excel row:", result.headerExcelRow);
-      console.log("Data row count engine:", result.dataRowCount);
-      console.log("JKK 1 dari engine:", result.jkk1Count);
-      console.log("JKK 2 dari engine:", result.jkk2Count);
-      console.log("======================================");
-
-      setRows(resultRows);
-      setCreatedSheet(result.createdSheet || "");
-      setTargetCell(result.targetCell || "");
-      setRange(result.range || "");
+      setRows(result.data);
       setProcessed(true);
     } catch (processError) {
       console.error("Easy Call error:", processError);
 
       setError(
         processError?.message ||
-          "Proses Easy Call gagal. Periksa koneksi ke Josjis Engine.",
+          "Proses Easy Call gagal.",
       );
     } finally {
       setLoading(false);
@@ -703,6 +652,7 @@ export default function EasyCallModal({ open, onClose, file }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[92vh] w-full max-w-[1500px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         {/* HEADER */}
         <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
@@ -846,30 +796,6 @@ export default function EasyCallModal({ open, onClose, file }) {
               <span>
                 Sumber:
                 <strong className="ml-1 text-zinc-800">EasyColl</strong>
-              </span>
-
-              <span>
-                Target:
-                <strong className="ml-1 text-zinc-800">{targetCell}</strong>
-              </span>
-
-              <span>
-                Sheet hasil:
-                <strong className="ml-1 text-zinc-800">{createdSheet}</strong>
-              </span>
-
-              <span>
-                Range:
-                <strong className="ml-1 text-zinc-800">{range}</strong>
-              </span>
-
-              <span>
-                Header:
-                <strong className="ml-1 text-zinc-800">
-                  {headerRowIndex >= 0
-                    ? `baris ${headerRowIndex + 1}`
-                    : "tidak ditemukan"}
-                </strong>
               </span>
 
               <span>

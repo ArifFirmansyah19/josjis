@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   UserRound,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const EMPTY_FORM = {
   nama: "",
@@ -1239,6 +1240,7 @@ function Modal({ title, onClose, children }) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      <LapisKembali tutup={onClose} />
       <div className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:max-w-xl sm:rounded-2xl sm:p-5">
         <div className="mb-4 flex items-center justify-between gap-3 border-b border-zinc-100 pb-3">
           <h2 className="text-base font-semibold text-zinc-900">{title}</h2>

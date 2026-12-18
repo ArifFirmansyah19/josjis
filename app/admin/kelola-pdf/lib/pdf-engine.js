@@ -1,4 +1,5 @@
-import { grayscaleCanvas, getCompressionConfig } from "./pdf-utils";
+import { PETAK, kemasBit, pisahLapisan } from "./pdf-lapis";
+import { QUALITY_LEVELS, grayscaleCanvas } from "./pdf-utils";
 
 export async function loadPdfJs() {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -63,46 +64,220 @@ function canvasToJpegBlob(canvas, quality) {
   });
 }
 
-export async function compressPdf({ file, level, colorMode, onProgress }) {
-  const pdfjs = await loadPdfJs();
-  const loadingTask = pdfjs.getDocument({
-    data: new Uint8Array(await file.arrayBuffer()),
-  });
-  const source = await loadingTask.promise;
+// Susun ulang struktur PDF tanpa menyentuh isi: teks dan gambar tetap persis sama.
+async function rapikanTanpaUbahIsi(original) {
   const { PDFDocument } = await import("pdf-lib");
-  const output = await PDFDocument.create();
-  const config = getCompressionConfig(level);
   try {
-    for (let i = 1; i <= source.numPages; i++) {
-      const sourcePage = await source.getPage(i);
-      const canvas = await renderPdfPageToCanvas(sourcePage, config.scale);
-      if (colorMode === "grayscale") grayscaleCanvas(canvas);
-      const blob = await canvasToJpegBlob(canvas, config.quality);
-      const image = await output.embedJpg(
-        new Uint8Array(await blob.arrayBuffer()),
-      );
-      const viewport = sourcePage.getViewport({ scale: 1 });
-      const pageWidth = viewport.width;
-      const pageHeight = viewport.height;
-      const ratio = Math.min(
-        pageWidth / canvas.width,
-        pageHeight / canvas.height,
-      );
-      const width = canvas.width * ratio;
-      const height = canvas.height * ratio;
-      const page = output.addPage([pageWidth, pageHeight]);
-      page.drawImage(image, {
-        x: (pageWidth - width) / 2,
-        y: (pageHeight - height) / 2,
-        width,
-        height,
-      });
-      canvas.width = 0;
-      canvas.height = 0;
-      sourcePage.cleanup?.();
-      onProgress?.(i, source.numPages);
+    const doc = await PDFDocument.load(original.slice(), { updateMetadata: false });
+    return await doc.save({ useObjectStreams: true });
+  } catch {
+    return null; // mis. PDF terproteksi: lanjut ke kompresi gambar
+  }
+}
+
+// Skala render dari dpi. Halaman yang ukurannya melebihi A3 (umum pada hasil
+// foto HP) dibatasi supaya canvas tidak terlalu besar.
+function skalaRender(viewport, dpi) {
+  const sisiPanjang = Math.max(viewport.width, viewport.height);
+  return Math.min(dpi / 72, (dpi * 16.54) / sisiPanjang);
+}
+
+// Perkiraan ukuran struktur PDF di luar gambar.
+const OVERHEAD_DOKUMEN = 2048;
+const OVERHEAD_HALAMAN = 400;
+
+async function kempiskan(bytes) {
+  const aliran = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"));
+  return new Uint8Array(await new Response(aliran).arrayBuffer());
+}
+
+async function kemasHalaman(canvas, setting) {
+  if (setting.jenis === "gambar") {
+    const gambar = await canvasToJpegBlob(canvas, setting.quality);
+    return { gambar, ukuran: gambar.size };
+  }
+  const lapisan = pisahLapisan(canvas, setting.selLatar);
+  const { width, height } = lapisan;
+  // ukuran masker dibulatkan ke kelipatan petak supaya pas dengan lapisan warna tinta
+  const lebarMasker = lapisan.tinta.width * PETAK;
+  const tinggiMasker = lapisan.tinta.height * PETAK;
+  const latar = await canvasToJpegBlob(lapisan.latar, setting.quality);
+  const tinta = await canvasToJpegBlob(lapisan.tinta, 0.6);
+  const masker = await kempiskan(
+    kemasBit(lapisan.masker, width, height, lebarMasker, tinggiMasker),
+  );
+  return {
+    latar,
+    ukuranLatar: [lapisan.latar.width, lapisan.latar.height],
+    skalaLatar: [
+      (lapisan.latar.width * setting.selLatar) / width,
+      (lapisan.latar.height * setting.selLatar) / height,
+    ],
+    tinta,
+    ukuranTinta: [lapisan.tinta.width, lapisan.tinta.height],
+    masker,
+    ukuranMasker: [lebarMasker, tinggiMasker],
+    skalaTinta: [lebarMasker / width, tinggiMasker / height],
+    ukuran: latar.size + tinta.size + masker.length + 900,
+  };
+}
+
+/**
+ * Kemas semua halaman pada satu tingkat kualitas.
+ * Mengembalikan null begitu totalnya melewati batas, supaya percobaan yang
+ * pasti gagal tidak menghabiskan waktu.
+ */
+async function buatHalaman({ source, setting, colorMode, batas, onPage }) {
+  const hasil = [];
+  let total = OVERHEAD_DOKUMEN;
+  for (let i = 1; i <= source.numPages; i++) {
+    const sourcePage = await source.getPage(i);
+    const viewport = sourcePage.getViewport({ scale: 1 });
+    const canvas = await renderPdfPageToCanvas(
+      sourcePage,
+      skalaRender(viewport, setting.dpi),
+    );
+    if (colorMode === "grayscale") grayscaleCanvas(canvas);
+    const isi = await kemasHalaman(canvas, setting);
+    canvas.width = 0;
+    canvas.height = 0;
+    sourcePage.cleanup?.();
+    total += isi.ukuran + OVERHEAD_HALAMAN;
+    if (total > batas) return null;
+    hasil.push({ ...isi, width: viewport.width, height: viewport.height });
+    onPage?.(i, source.numPages);
+  }
+  return hasil;
+}
+
+async function susunPdf(halaman) {
+  const {
+    PDFDocument,
+    PDFName,
+    concatTransformationMatrix,
+    drawObject,
+    popGraphicsState,
+    pushGraphicsState,
+  } = await import("pdf-lib");
+  const output = await PDFDocument.create();
+  const { context } = output;
+
+  const daftarkan = (bytes, [w, h], lain) =>
+    context.register(
+      context.stream(bytes, {
+        Type: "XObject",
+        Subtype: "Image",
+        Width: w,
+        Height: h,
+        ...lain,
+      }),
+    );
+  const jpeg = async (blob, ukuran, lain = {}) =>
+    daftarkan(new Uint8Array(await blob.arrayBuffer()), ukuran, {
+      ColorSpace: "DeviceRGB",
+      BitsPerComponent: 8,
+      Filter: "DCTDecode",
+      ...lain,
+    });
+
+  for (const isi of halaman) {
+    const { width, height } = isi;
+    const page = output.addPage([width, height]);
+    if (isi.gambar) {
+      const image = await output.embedJpg(new Uint8Array(await isi.gambar.arrayBuffer()));
+      page.drawImage(image, { x: 0, y: 0, width, height });
+      continue;
     }
-    return await output.save({ useObjectStreams: true });
+    // gambar ditempel dari sudut kiri atas; kelebihan pembulatan jatuh di luar halaman
+    const tempel = (nama, ref, [sx, sy]) => {
+      page.node.setXObject(PDFName.of(nama), ref);
+      page.pushOperators(
+        pushGraphicsState(),
+        concatTransformationMatrix(width * sx, 0, 0, height * sy, 0, height - height * sy),
+        drawObject(nama),
+        popGraphicsState(),
+      );
+    };
+    const masker = daftarkan(isi.masker, isi.ukuranMasker, {
+      ColorSpace: "DeviceGray",
+      BitsPerComponent: 1,
+      Filter: "FlateDecode",
+    });
+    tempel("Latar", await jpeg(isi.latar, isi.ukuranLatar, { Interpolate: true }), isi.skalaLatar);
+    tempel("Tinta", await jpeg(isi.tinta, isi.ukuranTinta, { SMask: masker }), isi.skalaTinta);
+  }
+  return await output.save({ useObjectStreams: true });
+}
+
+/**
+ * Kompres PDF sampai muat di targetBytes dengan kualitas setinggi mungkin.
+ * Urutan: (1) sudah muat -> file asli, (2) rapikan tanpa mengubah isi,
+ * (3) cari tingkat kualitas terbaik yang masih muat.
+ * -> { bytes, cara: "asli" | "rapikan" | "gambar", tercapai }
+ */
+export async function compressPdf({ file, targetBytes, colorMode, onProgress }) {
+  const original = new Uint8Array(await file.arrayBuffer());
+  const grayscale = colorMode === "grayscale";
+  let cadangan = null;
+
+  if (!grayscale) {
+    if (original.length <= targetBytes) {
+      return { bytes: original, cara: "asli", tercapai: true };
+    }
+    onProgress?.("Merapikan struktur PDF...");
+    const rapi = await rapikanTanpaUbahIsi(original);
+    if (rapi && rapi.length <= targetBytes) {
+      return { bytes: rapi, cara: "rapikan", tercapai: true };
+    }
+    cadangan =
+      rapi && rapi.length < original.length
+        ? { bytes: rapi, cara: "rapikan", tercapai: false }
+        : { bytes: original, cara: "asli", tercapai: false };
+  }
+
+  const pdfjs = await loadPdfJs();
+  const loadingTask = pdfjs.getDocument({ data: original.slice() });
+  const source = await loadingTask.promise;
+  try {
+    let percobaan = 0;
+    const coba = async (index, batas) => {
+      percobaan += 1;
+      const ke = percobaan;
+      const halaman = await buatHalaman({
+        source,
+        setting: QUALITY_LEVELS[index],
+        colorMode,
+        batas,
+        onPage: (current, total) =>
+          onProgress?.(
+            `Mencari kualitas terbaik (percobaan ${ke}): halaman ${current} dari ${total}...`,
+          ),
+      });
+      if (!halaman) return null;
+      const bytes = await susunPdf(halaman);
+      return bytes.length <= batas ? bytes : null;
+    };
+
+    // pencarian biner: tingkat paling jelas yang masih muat
+    let terbaik = null;
+    let low = 0;
+    let high = QUALITY_LEVELS.length - 1;
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const bytes = await coba(mid, targetBytes);
+      if (bytes) {
+        terbaik = bytes;
+        high = mid - 1;
+      } else {
+        low = mid + 1;
+      }
+    }
+    if (terbaik) return { bytes: terbaik, cara: "gambar", tercapai: true };
+
+    // target terlalu kecil: berikan hasil terkecil yang tulisannya masih terbaca
+    const minimum = await coba(QUALITY_LEVELS.length - 1, Infinity);
+    if (cadangan && cadangan.bytes.length <= minimum.length) return cadangan;
+    return { bytes: minimum, cara: "gambar", tercapai: false };
   } finally {
     await loadingTask.destroy();
   }

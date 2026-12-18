@@ -18,6 +18,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const PAGE_SIZE = 15;
 
@@ -694,6 +695,7 @@ function AuditLogDetail({ log, onClose }) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px]"
       onClick={onClose}
     >
+      <LapisKembali tutup={onClose} />
       <div
         role="dialog"
         aria-modal="true"

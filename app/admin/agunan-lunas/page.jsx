@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import {
   Archive,
+  ArrowRightLeft,
   AlertCircle,
   ChevronRight,
   FileSpreadsheet,
@@ -27,7 +28,13 @@ import {
   CheckCircle2,
   FileDown,
 } from "lucide-react";
-import * as XLSX from "xlsx";
+import { LapisKembali } from "@/lib/kembali";
+
+// pustaka Excel baru dimuat saat ekspor/impor dipakai
+let XLSX;
+async function muatXlsx() {
+  XLSX ??= await import("xlsx");
+}
 
 const BLANK_MKS_VALUE = "__BLANK_MKS__";
 
@@ -122,8 +129,9 @@ function formatJaminanDanMoral(item) {
 /* ============================================================
  * KONSTANTA & HELPER DATA (akses langsung ke Supabase, tanpa API route)
  * ============================================================ */
-// Halaman BAST Pelunasan Agunan (ubah jika alamat halamannya berbeda)
+// Halaman BAST Penyerahan Agunan (ubah jika alamat halamannya berbeda)
 const BAST_PAGE_PATH = "/admin/bast-agunan-lunas";
+const DRAFT_PAGE_PATH = "/admin/penyerahan-agunan-lunas/draft";
 const PAGE_SIZE = 24;
 const IMPORT_CHUNK = 200;
 const MAX_IMPORT_ROWS = 2000;
@@ -771,6 +779,7 @@ function ConfirmModal({ state, onCancel }) {
   if (!state) return null;
   return (
     <div className="fixed inset-0 z-[150] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onCancel} />
       <div className="w-full max-w-sm rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
         <div className="flex items-start gap-3">
           <span
@@ -832,6 +841,7 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
 
   return (
     <div className="fixed inset-0 z-[140] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
           <div className="min-w-0">
@@ -1200,6 +1210,7 @@ function FormModal({
   }
   return (
     <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[96dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4 sm:px-5">
           <div>
@@ -1399,7 +1410,16 @@ function FormModal({
   );
 }
 
-function DetailModal({ item, isAdmin, onClose, onEdit, onDelete, onProcess }) {
+function DetailModal({
+  item,
+  isAdmin,
+  onClose,
+  onEdit,
+  onDelete,
+  onProcess,
+  onPindah,
+  pindahBusy,
+}) {
   const rows = [
     ["Nomor Urut", item.nomor_urut],
     ["Unit", item.unit_excel],
@@ -1422,6 +1442,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete, onProcess }) {
   ];
   return (
     <div className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="max-h-[94dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
         <div className="sticky top-0 flex items-start justify-between border-b border-slate-200 bg-white px-4 py-4 sm:px-5">
           <div>
@@ -1521,10 +1542,23 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete, onProcess }) {
             className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
           >
             <ClipboardList size={15} />
-            Proses Pelunasan
+            Proses Penyerahan
           </button>
           {isAdmin && (
             <>
+              <button
+                type="button"
+                onClick={() => onPindah(item)}
+                disabled={pindahBusy}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60 sm:flex-none"
+              >
+                {pindahBusy ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <ArrowRightLeft size={15} />
+                )}
+                Pindahkan ke Pinjaman Lain
+              </button>
               <button
                 type="button"
                 onClick={() => onDelete(item)}
@@ -1559,6 +1593,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete, onProcess }) {
 function TablePreviewModal({ unit, rows, onClose, onSelectItem }) {
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[95dvh] w-full max-w-[96vw] flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
           <div>
@@ -1724,6 +1759,7 @@ function BundelExportModal({
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
@@ -1864,6 +1900,7 @@ function ShareModal({ unit, options, data, onClose, onShare }) {
   );
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="w-full max-w-lg rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between">
           <div>
@@ -1943,6 +1980,7 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="w-full max-w-xl rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -2064,6 +2102,7 @@ export default function AgunanLunasPage() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [toast, setToast] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
+  const [pindahBusy, setPindahBusy] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
   const [importProgress, setImportProgress] = useState({
     running: false,
@@ -2404,9 +2443,77 @@ export default function AgunanLunasPage() {
     }
   }
 
-  function processPelunasan(item) {
-    showToast(`Membuka BAST pelunasan untuk ${item.nama_debitur}...`);
+  function processPenyerahan(item) {
+    showToast(`Membuka BAST penyerahan untuk ${item.nama_debitur}...`);
     router.push(`${BAST_PAGE_PATH}?debtor=${encodeURIComponent(item.id)}`);
+  }
+
+  // Agunan dipakai lagi di pinjaman lain: langsung jadi draft tanpa mengisi BAST,
+  // lalu halaman draft membuka unggah foto bukti.
+  async function pindahkanKePinjamanLain(item) {
+    if (pindahBusy) return;
+    setPindahBusy(true);
+    try {
+      const { data: existing, error: existingError } = await supabase
+        .from("draft_penyerahan_agunan_lunas")
+        .select("id, nomor_bast, jenis:payload->>jenis")
+        .eq("agunan_lunas_id", item.id)
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (existing && existing.jenis !== "PINDAH_PINJAMAN")
+        throw new Error(
+          `${item.nama_debitur} sudah punya draft BAST ${existing.nomor_bast}. Hapus draft itu dulu bila agunannya dipindahkan ke pinjaman lain.`,
+        );
+
+      let draftId = existing?.id;
+      if (!draftId) {
+        const user = await loadIdentity();
+        const { data: created, error } = await supabase
+          .from("draft_penyerahan_agunan_lunas")
+          .insert({
+            unit_id: item.unit_id,
+            agunan_lunas_id: item.id,
+            nama_debitur: item.nama_debitur,
+            nomor_rekening_pinjaman: item.nomor_rekening_pinjaman || null,
+            nomor_pk: item.nomor_pk || null,
+            nomor_bast: "PINDAH PINJAMAN",
+            nomor_bast_mode: "MANUAL",
+            tanggal_bast: new Date().toLocaleDateString("en-CA", {
+              timeZone: "Asia/Jakarta",
+            }),
+            payload: {
+              version: 1,
+              jenis: "PINDAH_PINJAMAN",
+              // salinan data asal, karena barisnya dihapus setelah bukti disimpan
+              agunan_lunas: item,
+              ringkasan: {
+                unit_kerja: item.unit_excel || "",
+                debitur: {
+                  nama: item.nama_debitur,
+                  nik: item.nik_debitur || "",
+                  nomor_pk: item.nomor_pk || "",
+                  nomor_rekening_pinjaman: item.nomor_rekening_pinjaman || "",
+                },
+                pihak_kedua: [],
+                agunan: [item.jaminan_utama, item.moral_obligasi]
+                  .map((v) => String(v || "").trim())
+                  .filter(Boolean),
+              },
+            },
+            created_by: user.authId,
+            updated_by: user.authId,
+          })
+          .select("id")
+          .single();
+        if (error) throw error;
+        draftId = created.id;
+      }
+      router.push(`${DRAFT_PAGE_PATH}?proses=${encodeURIComponent(draftId)}`);
+    } catch (err) {
+      showToast(friendlyError(err, "Draft gagal dibuat."), "error");
+    } finally {
+      setPindahBusy(false);
+    }
   }
 
   function requestDelete(item) {
@@ -2446,8 +2553,9 @@ export default function AgunanLunasPage() {
   }
 
   /* ---------------- Impor Excel ---------------- */
-  function downloadTemplate() {
+  async function downloadTemplate() {
     try {
+      await muatXlsx();
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(
         workbook,
@@ -2482,6 +2590,7 @@ export default function AgunanLunasPage() {
     setParsing(true);
     try {
       const buffer = await file.arrayBuffer();
+      await muatXlsx();
       const workbook = XLSX.read(buffer, { type: "array" });
       const sheetName =
         workbook.SheetNames.find((n) => /^data$/i.test(n.trim())) ||
@@ -2640,6 +2749,7 @@ export default function AgunanLunasPage() {
         "Tanggal Dibuat",
         "Terakhir Diperbarui",
       ];
+      await muatXlsx();
       const workbook = XLSX.utils.book_new();
       let total = 0;
       lists.forEach(([code, rows]) => {
@@ -2691,7 +2801,7 @@ export default function AgunanLunasPage() {
     }
   }
 
-  function exportByBundel(bundelValue) {
+  async function exportByBundel(bundelValue) {
     const target = String(bundelValue ?? "").trim();
     if (!target) return notifyErr("Pilih bundel terlebih dahulu.");
 
@@ -2724,6 +2834,7 @@ export default function AgunanLunasPage() {
         Number(item.nomor_urut),
         item.bundel_agunan ?? "",
       ]);
+      await muatXlsx();
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(
         workbook,
@@ -3444,7 +3555,9 @@ export default function AgunanLunasPage() {
           onClose={() => setSelected(null)}
           onEdit={editSelected}
           onDelete={requestDelete}
-          onProcess={processPelunasan}
+          onProcess={processPenyerahan}
+          onPindah={pindahkanKePinjamanLain}
+          pindahBusy={pindahBusy}
         />
       )}
       {showForm && isAdmin && (

@@ -10,8 +10,10 @@ import MergePdf from "./features/MergePdf";
 import EditPdfPages from "./features/EditPdfPages";
 import SplitPdf from "./features/SplitPdf";
 import {
+  BYTES_PER_MB,
   downloadBlob,
   ensurePdfExtension,
+  formatBytes,
   getBaseName,
   isImage,
   isPdf,
@@ -39,7 +41,7 @@ export default function KelolaPdfPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [outputName, setOutputName] = useState("");
-  const [compressionLevel, setCompressionLevel] = useState("medium");
+  const [targetMb, setTargetMb] = useState(2);
   const [scanOptions, setScanOptions] = useState({
     crops: {},
     level: "medium",
@@ -52,6 +54,7 @@ export default function KelolaPdfPage() {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [resultBlob, setResultBlob] = useState(null);
   const [resultSize, setResultSize] = useState(0);
+  const [resultNote, setResultNote] = useState("");
   const [selectedDirectory, setSelectedDirectory] = useState(null);
   const [selectedDirectoryName, setSelectedDirectoryName] = useState("");
   const [savingFile, setSavingFile] = useState(false);
@@ -94,6 +97,7 @@ export default function KelolaPdfPage() {
     setSaveModalOpen(false);
     setResultBlob(null);
     setResultSize(0);
+    setResultNote("");
     setSelectedDirectory(null);
     setSelectedDirectoryName("");
   }
@@ -210,24 +214,37 @@ export default function KelolaPdfPage() {
     setLoading(true);
     setError("");
     setMessage("");
+    setResultNote("");
     setProgress("Memulai proses...");
     try {
       let outputBytes;
       if (mode === "compress") {
-        outputBytes = await compressPdf({
+        const result = await compressPdf({
           file: files[0],
-          level: compressionLevel,
+          targetBytes: targetMb * BYTES_PER_MB,
           colorMode,
-          onProgress: (current, total) =>
-            setProgress(`Mengompres halaman ${current} dari ${total}...`),
+          onProgress: setProgress,
         });
+        outputBytes = result.bytes;
         prepareOutput(
           outputBytes,
           `${getBaseName(files[0].name)}-compressed.pdf`,
         );
-        showMessage(
-          `PDF selesai diproses. Ukuran hasil ${(outputBytes.length / 1024 / 1024).toFixed(2)} MB.`,
-        );
+        const targetLabel = `${targetMb} MB`;
+        const sizeLabel = `${formatBytes(files[0].size)} menjadi ${formatBytes(outputBytes.length)}`;
+        if (!result.tercapai) {
+          const note = `Target ${targetLabel} terlalu kecil untuk ${totalPages || "semua"} halaman. Hasil terkecil yang masih terbaca: ${sizeLabel}. ${
+              colorMode === "grayscale" ? "" : "Coba Hitam Putih, atau "
+            }${colorMode === "grayscale" ? "Pisahkan" : "pisahkan"} PDF menjadi beberapa file.`;
+          showError(note);
+          setResultNote(note);
+        } else if (result.cara === "asli") {
+          showMessage(
+            `Ukuran PDF sudah di bawah ${targetLabel} (${formatBytes(outputBytes.length)}), jadi isinya tidak diubah.`,
+          );
+        } else {
+          showMessage(`PDF selesai dikompres: ${sizeLabel} (maksimal ${targetLabel}).`);
+        }
       } else if (mode === "image-to-pdf") {
         outputBytes = await imagesToPdf({
           files,
@@ -473,8 +490,9 @@ export default function KelolaPdfPage() {
       />
       {mode === "compress" && (
         <CompressPdf
-          level={compressionLevel}
-          setLevel={setCompressionLevel}
+          targetMb={targetMb}
+          setTargetMb={setTargetMb}
+          disabled={loading}
           colorMode={colorMode}
           setColorMode={setColorMode}
           originalSize={files[0]?.size || 0}
@@ -543,6 +561,7 @@ export default function KelolaPdfPage() {
       <SavePdfModal
         open={saveModalOpen}
         size={resultSize}
+        note={resultNote}
         defaultName={outputName || "hasil-josjis.pdf"}
         directoryName={selectedDirectoryName}
         onClose={() => {

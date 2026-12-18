@@ -21,6 +21,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
+import { LapisKembali } from "@/lib/kembali";
 
 const EMPLOYEE_ROLES = ["MKS", "PENGAWAS"];
 
@@ -962,6 +963,7 @@ function Modal({ title, onClose, children }) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[88vh] sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>

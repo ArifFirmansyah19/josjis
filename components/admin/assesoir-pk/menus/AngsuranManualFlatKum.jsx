@@ -14,6 +14,7 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
+import { LapisKembali } from "@/lib/kembali";
 
 // @@LOGIKA-MULAI
 // Logo Bank Mandiri dari template JADWAL_ANGS_flat.xls (141 x 48 px).
@@ -1171,6 +1172,7 @@ export default function AngsuranManualFlatKum() {
             if (e.target === e.currentTarget) setPkBuka(false);
           }}
         >
+          <LapisKembali tutup={() => setPkBuka(false)} />
           <div className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
             <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-4">
               <div className="min-w-0">

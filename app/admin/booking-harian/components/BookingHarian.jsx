@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import PkPicker from "./PkPicker";
 import { getNotarisData } from "@/app/admin/notaris/services/notarisSupabase";
+import { LapisKembali } from "@/lib/kembali";
 
 const UNITS = [
   { value: "JKK1", label: "Kuamang Kuning 1" },
@@ -327,6 +328,7 @@ export default function BookingHarian({ bookings = [], setBookings, defaultUnit 
 
           {showShareOptions && (
             <>
+              <LapisKembali tutup={() => setShowShareOptions(false)} />
               <button
                 type="button"
                 aria-label="Tutup pilihan unit"

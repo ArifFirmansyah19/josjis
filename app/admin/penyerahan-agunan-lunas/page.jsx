@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 const PAGE_SIZE = 10;
 const API_BASE = "/api/admin/penyerahan-agunan-lunas";
@@ -34,7 +35,7 @@ const BUCKET = "dokumen-penyerahan-agunan-lunas";
 
 // Kolom ringan untuk daftar (data_lengkap yang besar hanya dimuat saat detail dibuka)
 const LIST_COLUMNS =
-  "id, nama_debitur, nomor_rekening_pinjaman, tanggal_penyerahan, tahun_surat, nomor_urut_surat, nama_file_asli, ukuran_file_bytes, tipe_file_asli, created_at, dokumen_path, nomor_bast, nomor_pk, jumlah_foto";
+  "id, nama_debitur, nomor_rekening_pinjaman, tanggal_penyerahan, tahun_surat, nomor_urut_surat, nama_file_asli, ukuran_file_bytes, tipe_file_asli, created_at, dokumen_path, nomor_bast, nomor_pk, jumlah_foto, jenis:data_lengkap->>jenis";
 
 const CACHE_TTL = 30 * 1000; // data dianggap segar 30 detik
 const SIGNED_TTL = 8 * 60 * 1000; // URL PDF dipakai ulang 8 menit
@@ -78,6 +79,7 @@ async function queryPage({ unitId, q, page }) {
     .eq("unit_id", unitId)
     .order("tanggal_penyerahan", { ascending: false })
     .order("nomor_urut_surat", { ascending: false })
+    .order("id")
     .range(from, from + PAGE_SIZE - 1);
 
   const safe = String(q || "")
@@ -202,7 +204,11 @@ function formatTanggalWaktu(value) {
   });
 }
 
+// Agunan yang dipakai lagi di pinjaman lain: tidak punya BAST dan nomor surat
+const isPindah = (item) => item?.jenis === "PINDAH_PINJAMAN";
+
 function formatNomorBast(item) {
+  if (isPindah(item)) return "Pindah";
   if (item?.nomor_urut_surat == null || item?.tahun_surat == null) {
     return "-";
   }
@@ -1585,6 +1591,7 @@ export default function PenyerahanAgunanLunasPage() {
             }
           }}
         >
+          <LapisKembali tutup={() => !detailLoading && setDetail(null)} />
           <section
             role="dialog"
             aria-modal="true"
@@ -1602,7 +1609,7 @@ export default function PenyerahanAgunanLunasPage() {
                 </h2>
                 <p className="mt-1 text-xs text-zinc-500">
                   {detail
-                    ? `BAST ${detail.nomor_bast || formatNomorBast(detail)} · ${formatTanggal(detail.tanggal_penyerahan)}`
+                    ? `${isPindah(detail) ? "Pindah ke pinjaman lain" : `BAST ${detail.nomor_bast || formatNomorBast(detail)}`} · ${formatTanggal(detail.tanggal_penyerahan)}`
                     : "Memuat..."}
                 </p>
               </div>
@@ -1630,25 +1637,35 @@ export default function PenyerahanAgunanLunasPage() {
                     value={detail.nama_debitur}
                   />
                   <DetailField
-                    label="Nomor BAST"
-                    value={formatNomorBast(detail)}
+                    label={isPindah(detail) ? "Jenis" : "Nomor BAST"}
+                    value={
+                      isPindah(detail)
+                        ? "Pindah ke pinjaman lain"
+                        : formatNomorBast(detail)
+                    }
                   />
                   <DetailField
                     label="Nomor Rekening Pinjaman"
                     value={detail.nomor_rekening_pinjaman}
                   />
                   <DetailField
-                    label="Tanggal Penyerahan"
+                    label={
+                      isPindah(detail) ? "Tanggal Pindah" : "Tanggal Penyerahan"
+                    }
                     value={formatTanggal(detail.tanggal_penyerahan)}
                   />
-                  <DetailField
-                    label="Tahun Surat Keluar"
-                    value={detail.tahun_surat}
-                  />
-                  <DetailField
-                    label="Nomor Urut Surat"
-                    value={detail.nomor_urut_surat}
-                  />
+                  {!isPindah(detail) && (
+                    <>
+                      <DetailField
+                        label="Tahun Surat Keluar"
+                        value={detail.tahun_surat}
+                      />
+                      <DetailField
+                        label="Nomor Urut Surat"
+                        value={detail.nomor_urut_surat}
+                      />
+                    </>
+                  )}
                   <DetailField
                     label="Nama File"
                     value={detail.nama_file_asli}
@@ -1737,6 +1754,7 @@ export default function PenyerahanAgunanLunasPage() {
           className="fixed inset-0 z-[60] overflow-hidden overscroll-none bg-black/75"
           style={{ height: "100dvh" }}
         >
+          <LapisKembali tutup={closePreview} />
           <section
             role="dialog"
             aria-modal="true"
@@ -1808,6 +1826,7 @@ export default function PenyerahanAgunanLunasPage() {
             if (event.target === event.currentTarget) closeFileAction();
           }}
         >
+          <LapisKembali tutup={closeFileAction} />
           <section
             role="dialog"
             aria-modal="true"

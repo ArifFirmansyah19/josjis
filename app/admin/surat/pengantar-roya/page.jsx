@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /* ============================================================
  * PENGANTAR ROYA
@@ -710,6 +711,7 @@ function PendingPicker({ unitId, onAdd, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:max-w-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 p-4">
           <div>

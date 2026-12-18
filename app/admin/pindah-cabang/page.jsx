@@ -19,6 +19,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 /* =========================================================
    CHECKLIST
@@ -733,6 +734,7 @@ export default function PindahCabangPage() {
 
       {showVerificationModal && (
         <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+          <LapisKembali tutup={() => setShowVerificationModal(false)} />
           <div className="w-full max-w-md overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
             <div className="flex items-start justify-between border-b border-slate-200 p-4 sm:p-5">
               <div className="flex items-start gap-3">
@@ -831,6 +833,7 @@ export default function PindahCabangPage() {
 
       {showFinalModal && (
         <div className="fixed inset-0 z-[110] flex items-end justify-center bg-red-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+          <LapisKembali tutup={() => setShowFinalModal(false)} />
           <div className="w-full max-w-lg overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
             <div className="border-b border-red-100 bg-red-50 p-4 sm:p-5">
               <div className="flex items-start gap-3">

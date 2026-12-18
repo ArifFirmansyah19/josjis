@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -9,17 +10,26 @@ import {
   FileSpreadsheet,
   X,
   Eye,
+  Trash2,
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
 
-import BookingModal from "./components/BookingModal";
-import EasyCallModal from "./components/EasyCallModal";
 import ExcelImportCard from "./components/ExcelImportCard";
 import RaportMuProcessMenu from "./components/RaportMuProcessMenu";
-import TwoATagihanModal from "./components/TwoATagihanModal";
 
 import { getRaportMuData, saveRaportMuData } from "./services/raportMuStorage";
+import { LapisKembali } from "@/lib/kembali";
+import { useUnit } from "@/components/UnitContext";
+import PilihAdvis, { TombolAdvis } from "@/components/admin/PilihAdvis";
+import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
+import { kunciCeklis, useCeklis } from "@/lib/ceklis";
+import { CATEGORY_GROUPS, CATEGORY_LABEL, cekKategoriMassal, simpanKategoriMassal } from "@/lib/upgrade-kategori";
+
+// jendela proses dimuat saat dibuka
+const BookingModal = dynamic(() => import("./components/BookingModal"));
+const EasyCallModal = dynamic(() => import("./components/EasyCallModal"));
+const TwoATagihanModal = dynamic(() => import("./components/TwoATagihanModal"));
 
 const UNITS = [
   { id: "JKK1", name: "Jambi Kuamang Kuning 1" },
@@ -44,21 +54,6 @@ const COLUMNS = [
 const DESKTOP_COLUMNS = COLUMNS.filter((column) => column.index !== 30);
 
 const MKS_PRIORITY = ["syech", "aris", "andri", "fadil"];
-
-function getJakartaDate() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-
-  const values = Object.fromEntries(
-    parts.map((part) => [part.type, part.value]),
-  );
-
-  return `${values.year}-${values.month}-${values.day}`;
-}
 
 function formatNumber(value) {
   if (value === null || value === undefined || value === "") return "-";
@@ -132,7 +127,19 @@ function DetailItem({ label, value }) {
   );
 }
 
-function DataDetailModal({ item, onClose }) {
+// baris 2A (urutan kolom Excel) -> data advis
+const dataAdvis2A = (item) => ({
+  key: item.key,
+  nama: item.row?.[6],
+  norekPinjaman: item.row?.[5],
+  norekTabungan: item.row?.[25],
+  tunggakan: item.row?.[24],
+  bade: item.row?.[8],
+  badeJuta: true,
+  mbu: item.unitName,
+});
+
+function DataDetailModal({ item, onClose, onAdvis }) {
   if (!item) return null;
 
   const row = item.row;
@@ -144,6 +151,7 @@ function DataDetailModal({ item, onClose }) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
         <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-4 py-4 sm:px-6">
           <div className="min-w-0">
@@ -227,7 +235,12 @@ function DataDetailModal({ item, onClose }) {
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-zinc-200 bg-white px-4 py-3 sm:px-6">
+        <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-zinc-200 bg-white px-4 py-3 sm:px-6">
+          <TombolAdvis
+            nama={row?.[6]}
+            onClick={() => onAdvis(item)}
+            className="!h-10 w-full !text-sm"
+          />
           <button
             type="button"
             onClick={onClose}
@@ -246,21 +259,26 @@ function DataSeluruh2A() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedItem, setSelectedItem] = useState(null);
+  const [advis, setAdvis] = useState(null);
+  // ceklis sama dengan tab Data 2A di Laporan Upgrade
+  const [dipilih, pilihBaris] = useCeklis("DUA_A");
+  const [statusBaris, setStatusBaris] = useState({});
+  const [konfirmasi, setKonfirmasi] = useState(false);
+  const { activeUnit } = useUnit();
+  const [unitHapus, setUnitHapus] = useState("");
+  const [menghapus, setMenghapus] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const today = getJakartaDate();
-
       const { data, error: queryError } = await supabase
         .from("raportmu_hasil")
         .select(
           "id,unit_id,mks_id,jenis_data,tanggal_data,nama_file,data,total_rows,updated_at",
         )
         .eq("jenis_data", "DUA_A")
-        .eq("tanggal_data", today)
         .order("updated_at", { ascending: false });
 
       if (queryError) throw queryError;
@@ -284,6 +302,23 @@ function DataSeluruh2A() {
       }));
 
       setRecords(normalized);
+
+      // status dari Laporan Upgrade; bila gagal, tabel 2A tetap tampil
+      const ids = normalized.map((record) => record.id);
+      const { data: pilihan } = ids.length
+        ? await supabase
+            .from("laporan_upgrade_pilihan")
+            .select("record_id,row_index,kategori,perlu_diperiksa")
+            .in("record_id", ids)
+        : { data: [] };
+      setStatusBaris(
+        Object.fromEntries(
+          (pilihan || []).map((item) => [
+            `${item.record_id}-${item.row_index}`,
+            item.perlu_diperiksa ? "Perlu diperiksa" : CATEGORY_LABEL[item.kategori] || "",
+          ]),
+        ),
+      );
     } catch (err) {
       console.error("Gagal mengambil seluruh data 2A:", err);
       setError(err?.message || "Data 2A gagal dimuat.");
@@ -295,7 +330,47 @@ function DataSeluruh2A() {
 
   useEffect(() => {
     loadData();
+    window.addEventListener("raportmu-data-updated", loadData);
+    return () => window.removeEventListener("raportmu-data-updated", loadData);
   }, [loadData]);
+
+  async function bersihkanSemua() {
+    const dihapus = records.filter((record) => record.kode_unit === unitHapus);
+    if (!dihapus.length) return;
+    setMenghapus(true);
+    setError("");
+    try {
+      // status Laporan Upgrade milik data ini ikut terhapus di database
+      const { data, error: hapusError } = await supabase
+        .from("raportmu_hasil")
+        .delete()
+        .eq("jenis_data", "DUA_A")
+        .in("id", dihapus.map((record) => record.id))
+        .select("id");
+      if (hapusError) throw hapusError;
+      if (!data?.length) throw new Error("Tidak ada data yang terhapus. Muat ulang lalu coba lagi.");
+      pilihBaris(
+        groupedRows
+          .flatMap((group) => group.rows)
+          .filter((item) => item.unit === unitHapus)
+          .map((item) => item.ceklis),
+        false,
+      );
+      setKonfirmasi(false);
+      await loadData();
+    } catch (err) {
+      setKonfirmasi(false);
+      setError(err?.message || "Data 2A gagal dihapus.");
+    } finally {
+      setMenghapus(false);
+    }
+  }
+
+  const tanggalTersimpan = [...new Set(records.map((record) => record.tanggal_data))]
+    .filter(Boolean)
+    .sort()
+    .map((t) => t.split("-").reverse().join("/"))
+    .join(" dan ");
 
   const unitSummary = useMemo(() => {
     return UNITS.map((unit) => {
@@ -326,6 +401,8 @@ function DataSeluruh2A() {
         allRows.push({
           key: `${record.id}-${index}`,
           recordId: record.id,
+          ceklis: kunciCeklis(row?.[5], `${record.id}-${index}`),
+          unitId: record.unit_id,
           rowIndex: index,
           row,
           unit: record.kode_unit || "-",
@@ -370,6 +447,38 @@ function DataSeluruh2A() {
     0,
   );
 
+  const terpilih = groupedRows
+    .flatMap((group) => group.rows)
+    .filter((item) => dipilih.has(item.ceklis));
+
+  // yang terceklis dikumpulkan di kelompok paling atas, sisanya tetap per MKS
+  const kelompokTampil = [
+    { key: "terceklis", name: "Terceklis", rows: terpilih, terceklis: true },
+    ...groupedRows.map((group) => ({
+      ...group,
+      key: normalizeMksName(group.name),
+      rows: group.rows.filter((item) => !dipilih.has(item.ceklis)),
+    })),
+  ].filter((group) => group.rows.length);
+
+  const simpanStatusTerpilih = async (kategori, keys) => {
+    const pilihan = terpilih.filter((item) => keys.includes(item.key));
+    await simpanKategoriMassal(
+      pilihan.map((item) => ({
+        unit_id: item.unitId,
+        tanggal_data: item.tanggalData,
+        sumber_data: "DUA_A",
+        record_id: item.recordId,
+        row_index: item.rowIndex,
+      })),
+      kategori,
+    );
+    setStatusBaris((cur) => ({
+      ...cur,
+      ...Object.fromEntries(pilihan.map((item) => [item.key, CATEGORY_LABEL[kategori]])),
+    }));
+  };
+
   const displayedRows = groupedRows.reduce(
     (total, group) => total + group.rows.length,
     0,
@@ -390,11 +499,32 @@ function DataSeluruh2A() {
                 Seluruh Data 2A Tersimpan
               </h2>
               <p className="mt-1 text-xs text-zinc-500">
-                Gabungan JKK 1 dan JKK 2 · {getJakartaDate()}
+                Gabungan JKK 1 dan JKK 2
+                {tanggalTersimpan ? ` · disimpan ${tanggalTersimpan}` : ""}
               </p>
             </div>
           </div>
 
+          <div className="flex flex-wrap gap-2">
+          {records.length ? (
+            <button
+              type="button"
+              onClick={() => {
+                const ada = UNITS.filter((unit) =>
+                  records.some((record) => record.kode_unit === unit.id),
+                );
+                setUnitHapus(
+                  (ada.find((unit) => unit.id === activeUnit?.value) || ada[0])?.id || "",
+                );
+                setKonfirmasi(true);
+              }}
+              disabled={loading}
+              className="flex h-9 items-center gap-2 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              Bersihkan data
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={loadData}
@@ -408,6 +538,7 @@ function DataSeluruh2A() {
             )}
             Muat Ulang
           </button>
+          </div>
         </div>
 
         {/* RINGKASAN */}
@@ -514,12 +645,16 @@ function DataSeluruh2A() {
                     {(() => {
                       let rowNumber = 0;
 
-                      return groupedRows.map((group) => (
+                      return kelompokTampil.map((group) => (
                         <FragmentGroup
-                          key={normalizeMksName(group.name)}
+                          key={group.key}
                           group={group}
                           getRowNumber={() => ++rowNumber}
                           onSelect={setSelectedItem}
+                          dipilih={dipilih}
+                          statusBaris={statusBaris}
+                          onPilih={pilihBaris}
+                          onAdvis={(item) => setAdvis(dataAdvis2A(item))}
                         />
                       ));
                     })()}
@@ -548,15 +683,112 @@ function DataSeluruh2A() {
         )}
       </section>
 
+      <ProsesTerpilih
+        items={terpilih.map((item) => ({ ...dataAdvis2A(item), statusKini: statusBaris[item.key] || "" }))}
+        opsiStatus={CATEGORY_GROUPS}
+        cekStatus={cekKategoriMassal}
+        simpanStatus={simpanStatusTerpilih}
+        onKosongkan={() => pilihBaris(terpilih.map((item) => item.ceklis), false)}
+      />
+
+      {konfirmasi ? (
+        <div
+          className="fixed inset-0 z-[200] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+          onMouseDown={() => !menghapus && setKonfirmasi(false)}
+        >
+          <LapisKembali tutup={() => !menghapus && setKonfirmasi(false)} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Bersihkan data 2A"
+            onMouseDown={(event) => event.stopPropagation()}
+            className="w-full rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-md sm:rounded-2xl"
+          >
+            <h3 className="text-base font-bold text-zinc-900">Bersihkan data 2A</h3>
+            <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Pilih unit">
+              {unitSummary.map((unit) => (
+                <button
+                  key={unit.id}
+                  type="button"
+                  aria-pressed={unitHapus === unit.id}
+                  onClick={() => setUnitHapus(unit.id)}
+                  disabled={menghapus || !unit.records.length}
+                  className={`min-h-14 rounded-lg border px-3 py-2 text-left disabled:opacity-50 ${
+                    unitHapus === unit.id
+                      ? "border-red-600 bg-red-50 ring-1 ring-red-600"
+                      : "border-zinc-300 hover:bg-zinc-50"
+                  }`}
+                >
+                  <span className="block text-sm font-bold text-zinc-900">
+                    {unit.id.replace("JKK", "JKK ")}
+                  </span>
+                  <span className="block text-xs text-zinc-500">
+                    {unit.records.length ? `${formatNumber(unit.totalRows)} data` : "Belum ada data"}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-sm text-zinc-600">
+              Data unit yang dipilih, beserta ceklis dan status upgrade-nya, dihapus permanen dan
+              tidak bisa dikembalikan. Unit lain tidak ikut terhapus.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setKonfirmasi(false)}
+                disabled={menghapus}
+                className="h-11 rounded-lg border border-zinc-300 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={bersihkanSemua}
+                disabled={menghapus || !unitHapus}
+                className="flex h-11 items-center justify-center gap-2 rounded-lg bg-red-700 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+              >
+                {menghapus ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                Hapus {unitHapus.replace("JKK", "JKK ")}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <DataDetailModal
         item={selectedItem}
         onClose={() => setSelectedItem(null)}
+        onAdvis={(item) => setAdvis(dataAdvis2A(item))}
       />
+
+      <PilihAdvis data={advis} onClose={() => setAdvis(null)} />
     </>
   );
 }
 
-function FragmentGroup({ group, getRowNumber, onSelect }) {
+function KotakPilih({ label, ...props }) {
+  return (
+    <input
+      type="checkbox"
+      aria-label={label}
+      onClick={(event) => event.stopPropagation()}
+      className="size-5 shrink-0 cursor-pointer accent-emerald-700"
+      {...props}
+    />
+  );
+}
+
+function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPilih, statusBaris }) {
+  const keys = group.rows.map((item) => item.ceklis);
+  const semua = keys.every((key) => dipilih.has(key));
+  const kotakGrup = (
+    <KotakPilih
+      label={group.terceklis ? "Lepas semua ceklis" : `Pilih semua debitur ${group.name}`}
+      checked={semua}
+      onChange={() => onPilih(keys, !semua)}
+    />
+  );
+
   return (
     <>
       {/* HEADER KELOMPOK MKS */}
@@ -567,7 +799,7 @@ function FragmentGroup({ group, getRowNumber, onSelect }) {
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+              {kotakGrup}
               <span className="truncate text-xs font-bold text-blue-950">
                 {group.name}
               </span>
@@ -585,7 +817,7 @@ function FragmentGroup({ group, getRowNumber, onSelect }) {
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-blue-600" />
+              {kotakGrup}
               <span className="text-sm font-bold text-blue-950">
                 {group.name}
               </span>
@@ -601,6 +833,19 @@ function FragmentGroup({ group, getRowNumber, onSelect }) {
       {group.rows.map((item) => {
         const number = getRowNumber();
         const row = item.row;
+        const kotak = (
+          <KotakPilih
+            label={`Pilih ${row?.[6] || "debitur"}`}
+            checked={dipilih.has(item.ceklis)}
+            onChange={() => onPilih([item.ceklis], !dipilih.has(item.ceklis))}
+          />
+        );
+
+        const status = statusBaris[item.key] ? (
+          <span className="mt-1 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+            {statusBaris[item.key]}
+          </span>
+        ) : null;
 
         return (
           <tr
@@ -611,15 +856,28 @@ function FragmentGroup({ group, getRowNumber, onSelect }) {
           >
             {/* MOBILE: NAMA */}
             <td className="border-b border-zinc-100 px-4 py-4 align-middle md:hidden">
-              <div className="line-clamp-2 break-words text-xs font-bold leading-5 text-zinc-900">
-                {row?.[6] || "Nama tidak tersedia"}
+              <div className="flex items-start gap-2">
+                {kotak}
+                <span className="line-clamp-2 min-w-0 break-words text-xs font-bold leading-5 text-zinc-900">
+                  {row?.[6] || "Nama tidak tersedia"}
+                </span>
               </div>
+              {status}
+              {group.terceklis ? (
+                <p className="mt-1 break-words text-[10px] text-zinc-500">{item.mks}</p>
+              ) : null}
 
               <div className="mt-1.5 flex items-center gap-1 text-[10px] text-zinc-400">
                 <span>{item.unit}</span>
                 <span>·</span>
                 <span className="font-medium text-blue-600">Lihat detail</span>
               </div>
+
+              <TombolAdvis
+                nama={row?.[6]}
+                onClick={() => onAdvis(item)}
+                className="mt-2"
+              />
             </td>
 
             {/* MOBILE: BADE */}
@@ -645,7 +903,8 @@ function FragmentGroup({ group, getRowNumber, onSelect }) {
 
             {/* DESKTOP: NOMOR */}
             <td className="hidden border-b border-zinc-100 px-4 py-4 text-center text-xs text-zinc-400 md:table-cell">
-              {number}
+              {kotak}
+              <span className="mt-1 block">{number}</span>
             </td>
 
             {/* DESKTOP: DATA LENGKAP */}
@@ -665,6 +924,14 @@ function FragmentGroup({ group, getRowNumber, onSelect }) {
                 >
                   {formatCell(column, row?.[column.index])}
                 </span>
+                {column.index === 6 ? (
+                  <span className="block">
+                    {status}
+                    {group.terceklis ? (
+                      <span className="block text-[10px] text-zinc-500">{item.mks}</span>
+                    ) : null}
+                  </span>
+                ) : null}
               </td>
             ))}
 
@@ -674,6 +941,11 @@ function FragmentGroup({ group, getRowNumber, onSelect }) {
                 <Eye className="h-3.5 w-3.5" />
                 Detail
               </span>
+              <TombolAdvis
+                nama={row?.[6]}
+                onClick={() => onAdvis(item)}
+                className="mt-2 !px-2.5"
+              />
             </td>
           </tr>
         );

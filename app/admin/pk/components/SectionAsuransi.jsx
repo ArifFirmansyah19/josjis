@@ -8,16 +8,19 @@ import {
   PENJAMINAN,
   STATUS_BAYAR,
   asuradurUntuk,
+  bayarOlehSistem,
   deleteAsuransi,
-  hitungUmur,
   isBangunan,
   moneyStr,
   jiwaDefault,
+  mmsLewatUsia,
   numOrZero,
+  pesanMmsLewatUsia,
   rekomendasiAsuransi,
   saveAsuransi,
   tambahanDefault,
   tanggalAkhirPolis,
+  umurSaatPk,
 } from "./pkData";
 import { flattenAgunan } from "./SectionAgunan";
 import { JENIS_KREDIT as PLAN_AMFS } from "../../rumus/amfs/amfsHitung";
@@ -154,11 +157,14 @@ const fieldsTambahan = (umur) => [
     type: "select",
     options: [
       { value: "SIJITU", label: "SIJITU" },
-      { value: "MMS", label: "MMS" },
+      // lewat batas usia: MMS tidak ditawarkan
+      ...(mmsLewatUsia(umur) ? [] : [{ value: "MMS", label: "MMS" }]),
       { value: "NONE", label: "Tidak ada" },
     ],
     hint: () =>
-      `Usia debitur ${umur ?? "belum diketahui"} tahun (dari tanggal lahir). Di bawah 50 tahun SIJITU, 50 tahun ke atas MMS.`,
+      mmsLewatUsia(umur)
+        ? pesanMmsLewatUsia(umur)
+        : `Usia debitur ${umur ?? "belum diketahui"} tahun saat PK. Di bawah 50 tahun SIJITU, 50 sampai 51 tahun MMS. Di atas 51 tahun MMS tidak bisa didaftarkan.`,
   },
   {
     key: "order_status",
@@ -171,13 +177,14 @@ const fieldsTambahan = (umur) => [
 
 /* ---------- kartu asuransi generik ---------- */
 
-function AsuransiCard({ pk, title, subtitle, jenis, row, fields, defaults, source: sourceProp, ctx, canEdit, toast, reload, deletable, badge, startEditing, onCancelNew }) {
+function AsuransiCard({ pk, title, subtitle, jenis, row, fields, defaults, source: sourceProp, ctx, canEdit, toast, reload, deletable, badge, banner, startEditing, onCancelNew }) {
   const source = sourceProp || row || defaults || {};
   return (
     <FormSection
       title={title}
       subtitle={subtitle}
       badge={badge}
+      banner={banner}
       fields={fields}
       source={source}
       ctx={ctx}
@@ -188,6 +195,7 @@ function AsuransiCard({ pk, title, subtitle, jenis, row, fields, defaults, sourc
       onSave={async (patch) => {
         const { jenis_asuransi: pilihan, ...rest } = patch;
         const target = pilihan || jenis;
+        if (target === "MMS" && mmsLewatUsia(ctx.umur)) throw new Error(pesanMmsLewatUsia(ctx.umur));
         // ganti jenis (misalnya MAGI ke AFMS): hapus baris lama supaya hanya satu asuransi jiwa
         if (row && target !== row.jenis_asuransi) await deleteAsuransi(pk.id, row.jenis_asuransi);
         const asuradur = (ctx.asuradur || []).find((a) => a.value === rest.asuradur_id);
@@ -195,6 +203,8 @@ function AsuransiCard({ pk, title, subtitle, jenis, row, fields, defaults, sourc
           ...rest,
           provider: asuradur ? asuradur.label : rest.provider ?? row?.provider ?? null,
           order_status: rest.order_status || row?.order_status || "BELUM",
+          // KUM: jiwa dan kebakaran dibayar sistem saat pencairan
+          ...(bayarOlehSistem(pk, target) ? { payment_status: "SUDAH" } : {}),
         };
         await saveAsuransi(pk.id, target, record);
         await reload(["asuransi"]);
@@ -217,8 +227,8 @@ function AsuransiCard({ pk, title, subtitle, jenis, row, fields, defaults, sourc
 
 export default function SectionAsuransi({ pk, rows, agunan = [], refs, canEdit, toast, reload }) {
   const [showAxa, setShowAxa] = useState(false);
-  // usia debitur saat booking (tanggal PK); bila tanggal PK belum ada, usia hari ini
-  const umur = hitungUmur(pk.tanggal_lahir, pk.tanggal_pk ? new Date(`${pk.tanggal_pk}T12:00:00`) : new Date());
+  const umur = umurSaatPk(pk);
+  const lewatMms = mmsLewatUsia(umur);
   const rekomendasi = useMemo(() => rekomendasiAsuransi(umur, numOrZero(pk.limit_kredit)), [umur, pk.limit_kredit]);
   const asuradurList = refs?.asuradur || [];
   const fJiwa = useMemo(() => fieldsJiwa(asuradurList), [asuradurList]);
@@ -251,7 +261,9 @@ export default function SectionAsuransi({ pk, rows, agunan = [], refs, canEdit, 
     [agunan],
   );
 
-  const tambahanSource = tambahan
+  // MMS yang terlanjur tercatat padahal usia lewat batas: diarahkan ke "Tidak ada"
+  const mmsTidakBerlaku = lewatMms && tambahan?.jenis_asuransi === "MMS";
+  const tambahanSource = tambahan && !mmsTidakBerlaku
     ? { jenis_asuransi: tambahan.jenis_asuransi, order_status: tambahan.order_status === "SUDAH" ? "SUDAH" : "BELUM" }
     : { jenis_asuransi: tambahanDefault(umur), order_status: "BELUM" };
 
@@ -356,7 +368,16 @@ export default function SectionAsuransi({ pk, rows, agunan = [], refs, canEdit, 
       <AsuransiCard
         pk={pk}
         title="Asuransi tambahan"
-        subtitle="SIJITU atau MMS. Pilihan awal mengikuti usia debitur."
+        subtitle="SIJITU atau MMS (maksimal usia 51 tahun). Pilihan awal mengikuti usia debitur."
+        banner={
+          lewatMms ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+              <span className="font-semibold">Batas usia terlewati. </span>
+              Usia debitur {umur} tahun saat PK, sedangkan batas MMS 51 tahun. MMS tidak perlu didaftarkan.
+              {mmsTidakBerlaku ? " MMS masih tercatat di data lama: klik Ubah lalu Simpan untuk menghapusnya." : ""}
+            </p>
+          ) : null
+        }
         jenis={tambahan?.jenis_asuransi || tambahanDefault(umur)}
         row={tambahan}
         fields={fTambahan}
@@ -366,7 +387,9 @@ export default function SectionAsuransi({ pk, rows, agunan = [], refs, canEdit, 
         toast={toast}
         reload={reload}
         badge={
-          tambahan ? (
+          lewatMms && (!tambahan || mmsTidakBerlaku || tambahan.jenis_asuransi === "NONE") ? (
+            <Badge value="BATAS USIA TERLEWATI" tone="bg-amber-100 text-amber-800" />
+          ) : tambahan ? (
             tambahan.jenis_asuransi === "NONE" ? (
               <Badge value="TIDAK ADA" tone="bg-zinc-100 text-zinc-600" />
             ) : (

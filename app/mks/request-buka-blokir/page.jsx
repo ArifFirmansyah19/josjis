@@ -21,6 +21,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const MONTHS = [
   "Januari",
@@ -215,6 +216,7 @@ function ModalShell({ title, subtitle, onClose, children }) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      <LapisKembali tutup={onClose} />
       <section
         role="dialog"
         aria-modal="true"

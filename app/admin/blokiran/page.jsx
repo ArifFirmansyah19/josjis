@@ -25,6 +25,7 @@ import {
   Check,
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
+import { LapisKembali } from "@/lib/kembali";
 
 const MONTHS = [
   "Januari",
@@ -263,6 +264,7 @@ function ModalShell({ children, onClose, wide = false }) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
+      <LapisKembali tutup={onClose} />
       <section
         className={`flex max-h-[95dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-white/60 bg-slate-50 shadow-2xl sm:rounded-3xl ${wide ? "max-w-4xl" : "max-w-2xl"}`}
       >

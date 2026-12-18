@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Lock, LockOpen, Trash2, X } from "lucide-react";
-import { Badge, ConfirmDialog, Skeleton, btnGhost } from "./ui";
+import { Badge, HapusPkDialog, Skeleton, btnGhost } from "./ui";
 import {
   fetchAsuradur,
   fetchMasterDokumen,
@@ -13,6 +13,9 @@ import {
   kunciPk,
   rupiah,
   tanggal,
+  bayarOlehSistem,
+  setBayarSistem,
+  statusBayarSetelahGantiJenis,
 } from "./pkData";
 import SectionDebitur from "./SectionDebitur";
 import SectionPinjaman from "./SectionPinjaman";
@@ -26,6 +29,7 @@ import SectionMigrasi from "./SectionMigrasi";
 import SectionDokumen from "./SectionDokumen";
 import SectionBlokir from "./SectionBlokir";
 import { sinkronPremiKalkulator } from "./premiKalkulator";
+import { useKembali } from "@/lib/kembali";
 
 const DONE = new Set(["ADA", "DIVERIFIKASI"]);
 
@@ -39,6 +43,7 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("debitur");
+  useKembali(onClose);
   const tabNavRef = useRef(null);
 
   // tab aktif selalu terlihat di bar tab yang bisa digeser (penting di HP)
@@ -96,12 +101,25 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
     [pkId],
   );
 
+  const jenisKreditRef = useRef(null);
+  useEffect(() => {
+    if (data.full) jenisKreditRef.current = data.pk?.jenis_pengajuan_kredit ?? null;
+  }, [data.full, data.pk?.jenis_pengajuan_kredit]);
+
   const onPkChange = useCallback(
     (row) => {
+      const status = statusBayarSetelahGantiJenis(jenisKreditRef.current, row.jenis_pengajuan_kredit);
+      jenisKreditRef.current = row.jenis_pengajuan_kredit;
       setData((cur) => ({ ...cur, pk: row }));
       onListChange?.(row);
+      // jenis kredit berpindah KUM <-> KUR: status bayar asuransi jiwa dan kebakaran ikut
+      if (status) {
+        setBayarSistem(pkId, status)
+          .then((berubah) => berubah && reload(["asuransi"]))
+          .catch((err) => toast(friendlyError(err, "Status bayar asuransi gagal disesuaikan."), "error"));
+      }
     },
-    [onListChange],
+    [onListChange, pkId, reload, toast],
   );
 
   const pk = data.pk;
@@ -174,6 +192,16 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kunciPremi, editable]);
+
+  // KUM: asuransi jiwa dan kebakaran yang belum berstatus "Sudah" (mis. data lama) disamakan
+  const perluBayarSistem = asuransi.some((r) => bayarOlehSistem(pk, r.jenis_asuransi) && r.payment_status !== "SUDAH");
+  useEffect(() => {
+    if (!editable || !perluBayarSistem) return;
+    setBayarSistem(pkId, "SUDAH")
+      .then((berubah) => berubah && reload(["asuransi"]))
+      .catch(() => {});
+  }, [editable, perluBayarSistem, pkId, reload]);
+
   const common = { canEdit: editable, toast, reload };
   const refsAll = { ...refs, mks: mksOptions, isAdmin: Boolean(isAdmin) };
 
@@ -360,10 +388,8 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
       </aside>
 
       {hapus && pk ? (
-        <ConfirmDialog
-          title="Hapus PK"
-          text={`PK ${pk.nama_debitur}${pk.nomor_pk ? ` (${pk.nomor_pk})` : ""} akan dihapus permanen beserta data pinjaman, agunan, pengikatan, asuransi, dan dokumennya. Nomor suratnya di register surat keluar juga dilepas. Tindakan ini tidak bisa dibatalkan.`}
-          confirmLabel="Hapus PK"
+        <HapusPkDialog
+          pk={pk}
           busy={busy}
           onCancel={() => !busy && setHapus(false)}
           onConfirm={konfirmasiHapus}

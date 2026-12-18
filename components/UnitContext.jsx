@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useState } from "react";
 
 const UnitContext = createContext(null);
 
@@ -17,8 +17,25 @@ export const units = [
   },
 ];
 
+// Unit terakhir yang dipilih diingat di browser ini, supaya tidak kembali ke JKK 1 saat refresh
+const KUNCI_UNIT = "josjis_unit_aktif";
+
 export function UnitProvider({ children }) {
   const [selectedUnit, setSelectedUnitRaw] = useState("JKK1");
+  const [unitAwal, setUnitAwal] = useState("JKK1");
+
+  useEffect(() => {
+    let simpan = null;
+    try {
+      simpan = window.localStorage.getItem(KUNCI_UNIT);
+    } catch {
+      // tanpa penyimpanan browser: tetap JKK 1
+    }
+    if (simpan === "JKK1" || !units.some((unit) => unit.value === simpan)) return;
+    setSelectedUnitRaw(simpan);
+    setUnitAwal(simpan);
+  }, []);
+
   // unit terkunci (akun MKS): unit tidak bisa diganti dari tampilan mana pun
   const [unitTerkunci, setUnitTerkunci] = useState(null);
 
@@ -26,6 +43,11 @@ export function UnitProvider({ children }) {
     (value) => {
       if (unitTerkunci) return;
       setSelectedUnitRaw(value);
+      try {
+        window.localStorage.setItem(KUNCI_UNIT, value);
+      } catch {
+        // pilihan unit tetap berlaku selama aplikasi terbuka
+      }
     },
     [unitTerkunci],
   );
@@ -49,7 +71,9 @@ export function UnitProvider({ children }) {
         kunciUnit,
       }}
     >
-      {children}
+      {/* Halaman dimulai ulang saat unit tersimpan dipulihkan, agar data JKK 1 yang
+          sempat diminta tidak tampil di unit lain */}
+      <Fragment key={unitAwal}>{children}</Fragment>
     </UnitContext.Provider>
   );
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Database, Loader2, Search, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /* Pilih data dari Database PK per unit, lalu diubah ke bentuk booking harian. */
 
@@ -177,6 +178,7 @@ export default function PkPicker({ defaultUnit = "JKK1", title, actionLabel, exi
 
   return (
     <div className="fixed inset-0 z-[150] flex items-end justify-center bg-zinc-950/50 sm:items-center sm:p-4" onMouseDown={onClose}>
+      <LapisKembali tutup={onClose} />
       <div
         role="dialog"
         aria-modal="true"

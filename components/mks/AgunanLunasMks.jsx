@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, Check, Copy, Search, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /*
  * Data Agunan Lunas untuk MKS (hanya baca).
@@ -138,6 +139,7 @@ function Detail({ r, onTutup }) {
 
   return (
     <div className="fixed inset-0 z-[150] flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={`Detail ${r.nama_debitur || ""}`}>
+      <LapisKembali tutup={onTutup} />
       <button type="button" aria-label="Tutup" onClick={onTutup} className="absolute inset-0 bg-zinc-950/40" />
       <div className="relative flex max-h-[90dvh] w-full min-w-0 max-w-lg flex-col overflow-hidden rounded-t-3xl bg-slate-50 shadow-xl sm:rounded-3xl">
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-zinc-300 sm:hidden" />

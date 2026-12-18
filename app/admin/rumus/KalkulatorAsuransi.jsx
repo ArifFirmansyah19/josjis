@@ -19,6 +19,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /* =========================================================
    HELPERS
@@ -1020,6 +1021,7 @@ export default function KalkulatorAsuransi({ kode, label }) {
 
       {showPkPicker && (
         <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/40 p-0 sm:items-center sm:p-4">
+          <LapisKembali tutup={() => setShowPkPicker(false)} />
           <div className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-3xl sm:rounded-2xl">
             {/* Header */}
 

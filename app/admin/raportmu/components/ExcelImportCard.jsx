@@ -10,7 +10,8 @@ import {
   Upload,
 } from "lucide-react";
 
-const ALLOWED_EXTENSIONS = [".xls", ".xlsx", ".xlsm", ".xlsb"];
+// Tanpa atribut accept di pemilih file: HP sering tidak mengenali .xlsb, jadi diperiksa di sini
+const ALLOWED_EXTENSIONS = [".xlsb"];
 
 function formatFileSize(bytes) {
   if (!bytes) {
@@ -62,7 +63,7 @@ export default function ExcelImportCard({
 
     if (!ALLOWED_EXTENSIONS.includes(extension)) {
       setError(
-        "Format file tidak didukung. Gunakan .xls, .xlsx, .xlsm, atau .xlsb.",
+        "Gunakan file RaportMU asli berformat .xlsb.",
       );
 
       return;
@@ -74,9 +75,7 @@ export default function ExcelImportCard({
       /*
        * File asli dikirim ke parent.
        *
-       * Ini penting karena popup 2A nantinya
-       * membutuhkan File .xlsb asli untuk
-       * dikirim kembali ke Excel Engine.
+       * Dipakai langsung oleh 2A, Easy Call, dan Booking di perangkat ini.
        */
       if (onFileReady) {
         onFileReady(file);
@@ -191,7 +190,6 @@ export default function ExcelImportCard({
           <input
             ref={inputRef}
             type="file"
-            accept=".xls,.xlsx,.xlsm,.xlsb"
             className="hidden"
             onChange={handleInputChange}
           />
@@ -213,7 +211,7 @@ export default function ExcelImportCard({
           </p>
 
           <p className="mt-3 text-xs text-zinc-400">
-            Mendukung .xls, .xlsx, .xlsm, dan .xlsb
+            File RaportMU harian (.xlsb)
           </p>
         </button>
       ) : (
@@ -276,7 +274,6 @@ export default function ExcelImportCard({
           <input
             ref={inputRef}
             type="file"
-            accept=".xls,.xlsx,.xlsm,.xlsb"
             className="hidden"
             onChange={handleInputChange}
           />

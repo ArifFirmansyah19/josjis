@@ -23,6 +23,7 @@ import {
   Square,
   Package,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 /* =========================================================
    UTILITAS
@@ -1457,6 +1458,7 @@ export default function MonitoringMigrasiPage() {
             }
           }}
         >
+          <LapisKembali tutup={closePreview} />
           <div className="flex h-[100dvh] w-full min-h-0 flex-col overflow-hidden bg-white shadow-2xl sm:h-[95dvh] sm:max-w-6xl sm:rounded-xl">
             {/* HEADER MODAL */}
             <div className="z-10 flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white p-3 sm:p-4">
@@ -1533,6 +1535,7 @@ export default function MonitoringMigrasiPage() {
           aria-modal="true"
           aria-labelledby="edit-batch-title"
         >
+          <LapisKembali tutup={() => { setEditingBatch(null); setBatchNameInput(""); }} />
           <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
             <h2
               id="edit-batch-title"

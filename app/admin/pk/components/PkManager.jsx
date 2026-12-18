@@ -8,7 +8,7 @@ import PkFilterBar from "./PkFilterBar";
 import PkImportModal from "./PkImportModal";
 import PkList from "./PkList";
 import PkTambahModal from "./PkTambahModal";
-import { ConfirmDialog, btnGhost, btnPrimary, useToast } from "./ui";
+import { HapusPkDialog, btnGhost, btnPrimary, useToast } from "./ui";
 import { eksporPkExcel, unduhTemplatePk } from "./pkExcel";
 import {
   EMPTY_FILTER,
@@ -384,10 +384,8 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
       ) : null}
 
       {hapusTarget ? (
-        <ConfirmDialog
-          title="Hapus PK"
-          text={`PK ${hapusTarget.nama_debitur}${hapusTarget.nomor_pk ? ` (${hapusTarget.nomor_pk})` : ""} akan dihapus permanen beserta data pinjaman, agunan, pengikatan, asuransi, dan dokumennya. Nomor suratnya di register surat keluar juga dilepas. Tindakan ini tidak bisa dibatalkan.`}
-          confirmLabel="Hapus PK"
+        <HapusPkDialog
+          pk={hapusTarget}
           busy={deleting}
           onCancel={() => !deleting && setHapusTarget(null)}
           onConfirm={confirmDelete}

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /* ============================================================
  * SURAT KELUAR
@@ -474,6 +475,7 @@ function ModalShell({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
+      <LapisKembali tutup={() => !busy && onClose()} />
       <div
         role="dialog"
         aria-modal="true"

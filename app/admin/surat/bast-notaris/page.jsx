@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const today = () => {
   const d = new Date();
@@ -646,6 +647,7 @@ function PendingPicker({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:max-w-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b p-4">
           <div>

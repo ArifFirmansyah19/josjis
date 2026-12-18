@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 const TABLE = "account_vault";
 
@@ -994,6 +995,7 @@ export default function AccountPage() {
             }
           }}
         >
+          <LapisKembali tutup={() => setFormOpen(false)} />
           <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
               <div>

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import MigrasiCredentialEditor from "@/components/MigrasiCredentialEditor";
 import { useUnit } from "@/components/UnitContext";
+import { LapisKembali } from "@/lib/kembali";
 
 const FORMAT_RUPIAH = new Intl.NumberFormat("id-ID");
 
@@ -262,6 +263,7 @@ function DetailModal({ pk, onClose }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4">
+      <LapisKembali tutup={onClose} />
       <div className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-3xl bg-white shadow-2xl">
         <div className="sticky top-0 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
           <div>
@@ -857,8 +859,105 @@ export default function MigrasiPage() {
           </div>
         </div>
 
+        {/* HP: kartu, tanpa geser ke samping */}
+        <div className="space-y-3 lg:hidden">
+          <label className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700">
+            <input
+              type="checkbox"
+              checked={allSelectableSelected}
+              onChange={toggleSelectAll}
+              disabled={!selectableData.length || loadingPk}
+              className="h-5 w-5 rounded border-slate-300"
+            />
+            Pilih semua ({selectableData.length})
+          </label>
+
+          {filteredData.map((pk) => {
+            const checked = selectedIds.includes(pk.id);
+            return (
+              <article
+                key={pk.id}
+                className={`rounded-2xl border p-4 ${
+                  checked
+                    ? "border-blue-300 bg-blue-50/60"
+                    : "border-slate-200 bg-white"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={!canSelectForMigration(pk, mode)}
+                    onChange={() => toggleSelect(pk)}
+                    aria-label={`Pilih ${pk.nama}`}
+                    className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm font-bold text-slate-900">
+                      {pk.nama}
+                    </p>
+                    <p className="mt-0.5 break-all text-xs text-slate-500">
+                      {pk.noPk}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetailPk(pk)}
+                    aria-label={`Lihat detail ${pk.nama}`}
+                    className="-mr-1 -mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  {[
+                    ["Tanggal PK", formatTanggal(pk.tglPk)],
+                    ["Limit", formatRupiah(pk.limit)],
+                    ["CIF", pk.cif],
+                    ["NIK", pk.nik],
+                    ["Produk", pk.produk],
+                    ["MKS", pk.mks],
+                  ].map(([label, isi]) => (
+                    <div key={label} className="min-w-0">
+                      <dt className="text-slate-500">{label}</dt>
+                      <dd className="break-words font-semibold text-slate-800">
+                        {isi || "-"}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+
+                {pk.kondisi.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {pk.kondisi.map((item) => (
+                      <span
+                        key={item}
+                        className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                  <StatusBadge state={getMigrationState(pk)} />
+                  <MigrationHistory pk={pk} />
+                </div>
+              </article>
+            );
+          })}
+
+          {!loadingPk && !filteredData.length && (
+            <p className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-sm font-semibold text-slate-600">
+              Tidak ada PK
+            </p>
+          )}
+        </div>
+
         {/* TABLE */}
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:block">
           <div className="overflow-x-auto">
             <table className="min-w-[1250px] w-full">
               <thead>
@@ -1069,6 +1168,7 @@ export default function MigrasiPage() {
       {/* TEMPLATE MODAL */}
       {templateModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4">
+          <LapisKembali tutup={() => setTemplateModal(false)} />
           <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl">
             <div className="mb-5 flex items-start justify-between">
               <div>

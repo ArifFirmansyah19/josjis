@@ -26,7 +26,13 @@ import {
   CheckCircle2,
   FileDown,
 } from "lucide-react";
-import * as XLSX from "xlsx";
+import { LapisKembali } from "@/lib/kembali";
+
+// pustaka Excel baru dimuat saat ekspor/impor dipakai
+let XLSX;
+async function muatXlsx() {
+  XLSX ??= await import("xlsx");
+}
 
 const BLANK_MKS_VALUE = "__BLANK_MKS__";
 
@@ -766,6 +772,7 @@ function ConfirmModal({ state, onCancel }) {
   if (!state) return null;
   return (
     <div className="fixed inset-0 z-[150] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onCancel} />
       <div className="w-full max-w-sm rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
         <div className="flex items-start gap-3">
           <span
@@ -827,6 +834,7 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
 
   return (
     <div className="fixed inset-0 z-[140] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
           <div className="min-w-0">
@@ -1195,6 +1203,7 @@ function FormModal({
   }
   return (
     <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[96dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4 sm:px-5">
           <div>
@@ -1417,6 +1426,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
   ];
   return (
     <div className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="max-h-[94dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
         <div className="sticky top-0 flex items-start justify-between border-b border-slate-200 bg-white px-4 py-4 sm:px-5">
           <div>
@@ -1546,6 +1556,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
 function TablePreviewModal({ unit, rows, onClose, onSelectItem }) {
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[95dvh] w-full max-w-[96vw] flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
           <div>
@@ -1709,6 +1720,7 @@ function BundelExportModal({
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
@@ -1849,6 +1861,7 @@ function ShareModal({ unit, options, data, onClose, onShare }) {
   );
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="w-full max-w-lg rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between">
           <div>
@@ -1928,6 +1941,7 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="w-full max-w-xl rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -2425,8 +2439,9 @@ export default function AgunanAktifPage() {
   }
 
   /* ---------------- Impor Excel ---------------- */
-  function downloadTemplate() {
+  async function downloadTemplate() {
     try {
+      await muatXlsx();
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(
         workbook,
@@ -2461,6 +2476,7 @@ export default function AgunanAktifPage() {
     setParsing(true);
     try {
       const buffer = await file.arrayBuffer();
+      await muatXlsx();
       const workbook = XLSX.read(buffer, { type: "array" });
       const sheetName =
         workbook.SheetNames.find((n) => /^data$/i.test(n.trim())) ||
@@ -2619,6 +2635,7 @@ export default function AgunanAktifPage() {
         "Tanggal Dibuat",
         "Terakhir Diperbarui",
       ];
+      await muatXlsx();
       const workbook = XLSX.utils.book_new();
       let total = 0;
       lists.forEach(([code, rows]) => {
@@ -2670,7 +2687,7 @@ export default function AgunanAktifPage() {
     }
   }
 
-  function exportByBundel(bundelValue) {
+  async function exportByBundel(bundelValue) {
     const target = String(bundelValue ?? "").trim();
     if (!target) return notifyErr("Pilih bundel terlebih dahulu.");
 
@@ -2703,6 +2720,7 @@ export default function AgunanAktifPage() {
         Number(item.nomor_urut),
         item.bundel_agunan ?? "",
       ]);
+      await muatXlsx();
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(
         workbook,

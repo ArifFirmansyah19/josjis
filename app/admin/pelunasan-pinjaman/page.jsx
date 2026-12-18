@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
+import { LapisKembali } from "@/lib/kembali";
 
 const STATUS_OPTIONS = [
   { value: "AKTIF", label: "Aktif" },
@@ -607,6 +608,7 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
   }
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white shadow-xl">
         <div className="sticky top-0 z-10 flex items-start justify-between border-b border-zinc-100 bg-white px-5 py-4 sm:px-6">
           <div>
@@ -765,6 +767,7 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
       </div>
       {advisPdf && (
         <div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/70 p-2 sm:p-5">
+          <LapisKembali tutup={() => setAdvisPdf("")} />
           <div className="flex h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-2">
@@ -896,6 +899,7 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-3 sm:p-4">
+      <LapisKembali tutup={onClose} />
       <div className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-xl">
         <div className="flex items-start justify-between border-b border-zinc-100 px-5 py-4">
           <div>
@@ -1094,6 +1098,7 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
       </div>
       {advisPdf && (
         <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/70 p-2 sm:p-5">
+          <LapisKembali tutup={() => setAdvisPdf("")} />
           <div className="flex h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-2">

@@ -539,6 +539,8 @@ export const KOLOM_EXPORT = [
   ["Nomor HP", (r) => r.nomor_handphone, "t"],
   ["Nama Pasangan", (r) => r.nama_pasangan, "t"],
   ["NIK Pasangan", (r) => r.nik_pasangan, "t"],
+  ["CIF Pasangan", (r) => r.cif_pasangan, "t"],
+  ["Rekening Pasangan", (r) => r.rekening_tabungan_pasangan, "t"],
   ["Jumlah Agunan", (r, c) => c.jumlahAgunan[r.id] || 0, "n"],
 ];
 

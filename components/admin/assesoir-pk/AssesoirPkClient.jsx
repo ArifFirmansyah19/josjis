@@ -1,32 +1,48 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   FileText,
   Files,
   FileImage,
+  FileSignature,
   ShieldCheck,
   Building2,
   ChevronRight,
   Calculator,
 } from "lucide-react";
 
-import SkmAgunan from "./menus/SkmAgunan";
-import SuratAsnPolri from "./menus/SuratAsnPolri";
-import SuratPernyataanDebitur from "./menus/SuratPernyataanDebitur";
-import BastMoral from "./menus/BastMoral";
-import Gcg from "./menus/Gcg";
-import DelegasiOts from "./menus/DelegasiOts";
-import KolaseFotoOts from "./menus/KolaseFotoOts";
-import KolaseFotoPk from "./menus/KolaseFotoPk";
-import OrderMagi from "./menus/OrderMagi";
-import OrderAsuransiKebakaran from "./menus/OrderAsuransiKebakaran";
-import AngsuranManualFlatKum from "./menus/AngsuranManualFlatKum";
+import { useKembali } from "@/lib/kembali";
+
+// Tiap menu dimuat saat dibuka, supaya halaman Assesoir cepat tampil.
+// Opsi dynamic harus ditulis langsung di tiap baris (aturan Next.js), tidak boleh lewat variabel.
+function Memuat() {
+  return (
+    <p role="status" className="py-10 text-center text-sm text-zinc-500">
+      Membuka menu…
+    </p>
+  );
+}
+const SkmAgunan = dynamic(() => import("./menus/SkmAgunan"), { loading: Memuat });
+const SuratAsnPolri = dynamic(() => import("./menus/SuratAsnPolri"), { loading: Memuat });
+const SuratPernyataanDebitur = dynamic(() => import("./menus/SuratPernyataanDebitur"), { loading: Memuat });
+const BastMoral = dynamic(() => import("./menus/BastMoral"), { loading: Memuat });
+const Gcg = dynamic(() => import("./menus/Gcg"), { loading: Memuat });
+const DelegasiOts = dynamic(() => import("./menus/DelegasiOts"), { loading: Memuat });
+const KolaseFotoOts = dynamic(() => import("./menus/KolaseFotoOts"), { loading: Memuat });
+const KolaseFotoPk = dynamic(() => import("./menus/KolaseFotoPk"), { loading: Memuat });
+const OrderMagi = dynamic(() => import("./menus/OrderMagi"), { loading: Memuat });
+const AngsuranManualFlatKum = dynamic(() => import("./menus/AngsuranManualFlatKum"), { loading: Memuat });
+const SuratBedaTtd = dynamic(() => import("@/app/admin/surat/pernyataan-beda-ttd/BedaTtd"), { loading: Memuat });
+const SuratPemilikAgunan = dynamic(() => import("@/app/admin/surat/keterangan-pemilik-agunan/PemilikAgunan"), { loading: Memuat });
 
 const MENU_COMPONENTS = {
   "surat-asn-polri": SuratAsnPolri,
   "surat-pernyataan-debitur": SuratPernyataanDebitur,
+  "surat-beda-ttd": SuratBedaTtd,
+  "surat-pemilik-agunan": SuratPemilikAgunan,
   "skm-agunan": SkmAgunan,
   "bast-moral": BastMoral,
   gcg: Gcg,
@@ -34,7 +50,6 @@ const MENU_COMPONENTS = {
   "kolase-foto-ots": KolaseFotoOts,
   "kolase-foto-pk": KolaseFotoPk,
   "order-magi": OrderMagi,
-  "order-asuransi-kebakaran": OrderAsuransiKebakaran,
   "angsuran-manual-flat-kum": AngsuranManualFlatKum,
 };
 
@@ -50,6 +65,18 @@ const MENUS = [
     name: "Surat Pernyataan Debitur",
     category: "Surat Pernyataan",
     icon: FileText,
+  },
+  {
+    id: "surat-beda-ttd",
+    name: "Surat Pernyataan Beda TTD",
+    category: "Surat Pernyataan",
+    icon: FileSignature,
+  },
+  {
+    id: "surat-pemilik-agunan",
+    name: "Surat Keterangan Pemilik Agunan",
+    category: "Surat Pernyataan",
+    icon: FileSignature,
   },
   {
     id: "skm-agunan",
@@ -92,12 +119,7 @@ const MENUS = [
     name: "Order Magi",
     category: "Order",
     icon: Building2,
-  },
-  {
-    id: "order-asuransi-kebakaran",
-    name: "Order Asuransi Kebakaran",
-    category: "Order",
-    icon: Building2,
+    khususMks: true, // Admin: Order Asuransi Manual > Order AII MAGI
   },
   {
     id: "angsuran-manual-flat-kum",
@@ -110,8 +132,11 @@ const MENUS = [
 // mksId: diisi untuk akun MKS -> menu hanya menampilkan debitur milik MKS itu
 export default function AssesoirPkClient({ mksId = null }) {
   const [selected, setSelected] = useState(null);
+  // back HP di dalam menu kembali ke daftar Assesoir, bukan keluar halaman
+  useKembali(() => setSelected(null), Boolean(selected));
 
-  const item = MENUS.find((menu) => menu.id === selected);
+  const menus = mksId ? MENUS : MENUS.filter((menu) => !menu.khususMks);
+  const item = menus.find((menu) => menu.id === selected);
   const SelectedMenu = MENU_COMPONENTS[selected];
 
   if (item && SelectedMenu) {
@@ -150,7 +175,7 @@ export default function AssesoirPkClient({ mksId = null }) {
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">
-        {MENUS.map((menu) => {
+        {menus.map((menu) => {
           const Icon = menu.icon;
 
           const className =

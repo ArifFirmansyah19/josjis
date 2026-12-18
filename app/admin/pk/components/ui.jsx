@@ -19,6 +19,7 @@ import {
   titleCaseLive,
   toForm,
 } from "./pkData";
+import { LapisKembali } from "@/lib/kembali";
 
 // Huruf besar di awal tiap kata langsung saat mengetik, kursor tetap di tempatnya.
 function liveTitle(e, onChange) {
@@ -157,6 +158,7 @@ export function Dialog({ title, subtitle, onClose, busy, footer, children, width
       className="fixed inset-0 z-[150] flex items-end justify-center bg-zinc-950/50 sm:items-center sm:p-4"
       onMouseDown={() => !busy && onClose?.()}
     >
+      <LapisKembali tutup={() => !busy && onClose?.()} />
       <div
         role="dialog"
         aria-modal="true"
@@ -187,6 +189,78 @@ export function Dialog({ title, subtitle, onClose, busy, footer, children, width
         ) : null}
       </div>
     </div>
+  );
+}
+
+// "Siti  Aminah " -> "SITI AMINAH"
+const rapikanSpasi = (v) => String(v || "").trim().replace(/\s+/g, " ");
+
+/** Hapus PK: nama debitur harus diketik lengkap dengan huruf besar supaya tidak terhapus tanpa sengaja. */
+export function HapusPkDialog({ pk, busy, onCancel, onConfirm }) {
+  const [ketikan, setKetikan] = useState("");
+  const nama = rapikanSpasi(pk.nama_debitur).toUpperCase() || "HAPUS";
+  const isi = rapikanSpasi(ketikan);
+  const cocok = isi === nama;
+  const hurufKecil = !cocok && isi.toUpperCase() === nama;
+
+  return (
+    <Dialog
+      title="Apakah Anda yakin akan menghapus data ini?"
+      onClose={onCancel}
+      busy={busy}
+      footer={
+        <>
+          <button type="button" onClick={onCancel} disabled={busy} className={btnGhost}>
+            Batal
+          </button>
+          <button type="submit" form="form-hapus-pk" disabled={busy || !cocok} className={btnDanger}>
+            {busy ? "Menghapus..." : "Hapus PK"}
+          </button>
+        </>
+      }
+    >
+      <form
+        id="form-hapus-pk"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (cocok && !busy) onConfirm();
+        }}
+      >
+        <p className="text-sm leading-6 text-zinc-600">
+          PK {pk.nama_debitur}
+          {pk.nomor_pk ? ` (${pk.nomor_pk})` : ""} akan dihapus permanen beserta data pinjaman, agunan, pengikatan,
+          asuransi, dan dokumennya. Nomor suratnya di register surat keluar juga dilepas.{" "}
+          <span className="font-semibold text-red-700">Tindakan ini tidak bisa dibatalkan.</span>
+        </p>
+        <label htmlFor="hapus-pk-nama" className="mt-4 block text-sm text-zinc-700">
+          Untuk konfirmasi, ketik nama debitur lengkap dengan huruf besar:
+          <span className="mt-1 block select-none break-words font-bold text-zinc-900">{nama}</span>
+        </label>
+        <input
+          id="hapus-pk-nama"
+          type="text"
+          value={ketikan}
+          onChange={(e) => setKetikan(e.target.value)}
+          onPaste={(e) => e.preventDefault()}
+          onDrop={(e) => e.preventDefault()}
+          disabled={busy}
+          autoFocus
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          aria-describedby="hapus-pk-ket"
+          className={`${inputCls} mt-2`}
+        />
+        <p id="hapus-pk-ket" aria-live="polite" className={`mt-1.5 min-h-5 text-xs ${cocok ? "text-emerald-700" : "text-zinc-500"}`}>
+          {cocok
+            ? "Nama sudah cocok."
+            : hurufKecil
+              ? "Gunakan huruf besar semua."
+              : "Tombol Hapus PK aktif setelah nama cocok."}
+        </p>
+      </form>
+    </Dialog>
   );
 }
 

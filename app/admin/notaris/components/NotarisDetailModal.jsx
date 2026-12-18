@@ -9,6 +9,7 @@ import {
   CreditCard,
   ShieldCheck,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 export default function NotarisDetailModal({ record, onClose }) {
   if (!record) return null;
@@ -34,6 +35,7 @@ export default function NotarisDetailModal({ record, onClose }) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
+      <LapisKembali tutup={onClose} />
       <div className="w-full max-w-lg overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl">
         {/* HEADER */}
         <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-4 sm:px-6">

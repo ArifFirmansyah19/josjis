@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
+import { bacaTitipanAdvis, namaFileAdvis } from "@/lib/advis-titipan";
 
 /* =========================================================
    FORMAT NOMINAL
@@ -245,7 +246,19 @@ export default function AdvisPelunasanPage() {
   const [error, setError] = useState("");
   const [previewUrl, setPreviewUrl] = useState("");
 
+  // data debitur dari tombol Advis di Laporan AGF / RaportMU 2A
+  const [titipan, setTitipan] = useState(null);
+
   const iframeRef = useRef(null);
+
+  useEffect(() => {
+    const data = bacaTitipanAdvis()?.[0];
+    if (!data) return;
+    setTitipan(data);
+    setNama(toTitleCase(data.nama));
+    setNorekPinjaman(data.norekPinjaman);
+    setNorekTabungan(data.norekTabungan);
+  }, []);
 
   const terbilang = useMemo(() => terbilangNominal(nominal), [nominal]);
 
@@ -318,11 +331,9 @@ export default function AdvisPelunasanPage() {
   function handleDownload() {
     if (!previewUrl) return;
 
-    const safeName = norekPinjaman.trim().replace(/[^a-zA-Z0-9_-]/g, "");
-
     const link = document.createElement("a");
     link.href = previewUrl;
-    link.download = `Advis_Pelunasan_${safeName || "Debitur"}.pdf`;
+    link.download = namaFileAdvis("Pelunasan", nama);
 
     document.body.appendChild(link);
     link.click();
@@ -357,6 +368,7 @@ export default function AdvisPelunasanPage() {
     setNominal("");
     setTanggal(tanggalHariIni());
     setError("");
+    setTitipan(null);
 
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -466,6 +478,13 @@ export default function AdvisPelunasanPage() {
                   required
                 />
               </div>
+
+              {titipan ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                  Isi sesuai perhitungan pelunasan. Sebagai acuan: bade {titipan.bade}, tunggakan Rp{" "}
+                  {titipan.nominal ? titipan.nominal.toLocaleString("id-ID") : "-"}.
+                </p>
+              ) : null}
 
               <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-blue-600">

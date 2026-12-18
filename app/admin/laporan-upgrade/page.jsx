@@ -22,44 +22,17 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
-
-const CATEGORY_GROUPS = [
-  {
-    label: "UPDATE KUALITAS",
-    options: [
-      { value: "UP_TO_1", label: "Up to 01" },
-      { value: "RESTRU", label: "Restru" },
-      { value: "DEBET_AGF", label: "Pendebetan AGF" },
-      { value: "EASYCALL", label: "Easy Call 2A" },
-      { value: "LUNAS", label: "Lunas" },
-    ],
-  },
-  {
-    label: "UPGRADE NPL - KUM",
-    options: [
-      { value: "NPL_DOWN_TO_03", label: "Down to 03" },
-      { value: "NPL_UP_TO_2", label: "Up to 2" },
-      { value: "NPL_LUNAS_SUBRO", label: "Lunas/Subro" },
-      { value: "NPL_RESTRU", label: "Restru" },
-    ],
-  },
-  {
-    label: "UPGRADE NPL - KUR",
-    options: [
-      { value: "NPL_UP_TO_1", label: "Up to 01" },
-      { value: "NPL_RESTRU", label: "Restru" },
-      { value: "NPL_DEBET_AGF", label: "Pendebetan AGF" },
-      { value: "NPL_EASYCALL", label: "Easy Call 2A" },
-      { value: "NPL_LUNAS", label: "Lunas" },
-    ],
-  },
-];
-
-const CATEGORY_LABEL = Object.fromEntries(
-  CATEGORY_GROUPS.flatMap((group) =>
-    group.options.map((option) => [option.value, option.label]),
-  ),
-);
+import { LapisKembali } from "@/lib/kembali";
+import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
+import { kunciCeklis, useCeklis } from "@/lib/ceklis";
+import {
+  CATEGORY_GROUPS,
+  CATEGORY_LABEL,
+  EASYCALL_KEYS,
+  EASYCALL_MAX,
+  cekKategoriMassal,
+  simpanKategoriMassal,
+} from "@/lib/upgrade-kategori";
 
 const PRODUCT_INDEX = 14;
 const ACCOUNT_INDEX = 5;
@@ -91,10 +64,6 @@ const NPL_KUR_CATEGORIES = [
   ["NPL_EASYCALL", "Easy Call 2A"],
   ["NPL_LUNAS", "Lunas"],
 ];
-
-// Easy Call hanya untuk tunggakan sampai Rp200.000. Lebih dari itu tidak masuk Easy Call.
-const EASYCALL_MAX = 200000;
-const EASYCALL_KEYS = ["EASYCALL", "NPL_EASYCALL"];
 
 // Template 2 ("Semangat Pagi"): satu daftar untuk KUM dan KUR.
 // Tiap baris menggabungkan kategori yang sama artinya.
@@ -178,6 +147,7 @@ function getRowKey(recordId, index) {
 function getRowData(record, index, row) {
   return {
     key: getRowKey(record.id, index),
+    ceklis: kunciCeklis(row?.[ACCOUNT_INDEX], getRowKey(record.id, index)),
     record_id: record.id,
     row_index: index,
     unit_id: record.unit_id,
@@ -375,6 +345,7 @@ function DebtorDetailModal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-2xl">
         <div className="flex items-start justify-between border-b border-zinc-200 px-4 py-4 sm:px-6">
           <div className="min-w-0">
@@ -582,6 +553,9 @@ export default function LaporanUpgradePage() {
   const [error, setError] = useState("");
   const [detailRowKey, setDetailRowKey] = useState("");
   const [template, setTemplate] = useState("1");
+  // ceklis 2A sama dengan tabel 2A di RaportMU; ceklis Easycall terpisah
+  const [ceklis2A, pilih2A] = useCeklis("DUA_A");
+  const [ceklisEc, pilihEc] = useCeklis("EASYCALL", getJakartaDate());
 
   const today = getJakartaDate();
 
@@ -624,8 +598,8 @@ export default function LaporanUpgradePage() {
           "id,unit_id,mks_id,jenis_data,tanggal_data,data,total_rows,nama_file,updated_at",
         )
         .eq("unit_id", unit.id)
-        .eq("tanggal_data", today)
-        .in("jenis_data", ["DUA_A", "EASYCALL"])
+        // 2A tersimpan sampai ditimpa; Easycall hanya data hari ini
+        .or(`jenis_data.eq.DUA_A,and(jenis_data.eq.EASYCALL,tanggal_data.eq.${today})`)
         .order("updated_at", { ascending: false });
 
       if (recordsError) throw recordsError;
@@ -742,7 +716,15 @@ export default function LaporanUpgradePage() {
     [allRows, selections],
   );
 
-  const currentRows = tab === "DUA_A" ? filteredTwoA : filteredEasyCall;
+  // yang terceklis selalu di atas, urutan lainnya tetap
+  const currentRows = useMemo(() => {
+    const daftar = tab === "DUA_A" ? filteredTwoA : filteredEasyCall;
+    const ceklis = tab === "DUA_A" ? ceklis2A : ceklisEc;
+    return [
+      ...daftar.filter((row) => ceklis.has(row.ceklis)),
+      ...daftar.filter((row) => !ceklis.has(row.ceklis)),
+    ];
+  }, [tab, filteredTwoA, filteredEasyCall, ceklis2A, ceklisEc]);
 
   const detailRow = useMemo(
     () => allRows.find((row) => row.key === detailRowKey) || null,
@@ -794,6 +776,39 @@ export default function LaporanUpgradePage() {
     } finally {
       setSavingKey("");
     }
+  };
+
+  /* ceklis beberapa debitur */
+  const tercentang = (row) =>
+    (row.sumber_data === "EASYCALL" ? ceklisEc : ceklis2A).has(row.ceklis);
+
+  const pilihBaris = (daftar, aktif) => {
+    const kunci = (sumber) =>
+      daftar
+        .filter((row) => row.sumber_data === sumber)
+        .map((row) => row.ceklis);
+    pilih2A(kunci("DUA_A"), aktif);
+    pilihEc(kunci("EASYCALL"), aktif);
+  };
+
+  const terpilih = allRows.filter(tercentang);
+  const semuaTercentang =
+    currentRows.length > 0 && currentRows.every(tercentang);
+  const toggleSemua = () =>
+    pilihBaris(currentRows, !semuaTercentang);
+
+  const simpanStatusTerpilih = async (kategori, keys) => {
+    const pilihan = terpilih.filter((row) => keys.includes(row.key));
+    await simpanKategoriMassal(pilihan, kategori);
+    setSelections((previous) => ({
+      ...previous,
+      ...Object.fromEntries(
+        pilihan.map((row) => [
+          row.key,
+          { ...getSelection(row, previous), kategori, perlu_diperiksa: false },
+        ]),
+      ),
+    }));
   };
 
   const handleCategoryChange = (row, kategori) => {
@@ -951,6 +966,9 @@ export default function LaporanUpgradePage() {
 
           <p className="mt-3 text-xs text-zinc-500">
             {unitName || activeUnit?.name || "-"} · {getDisplayDate(today)}
+            {twoARecords[0] && twoARecords[0].tanggal_data !== today
+              ? ` · Data 2A disimpan ${getDisplayDate(twoARecords[0].tanggal_data)}`
+              : ""}
           </p>
         </div>
 
@@ -1115,7 +1133,7 @@ export default function LaporanUpgradePage() {
             </p>
             <p className="mt-1 text-xs text-zinc-500">
               {tab === "DUA_A"
-                ? "Pastikan data 2A unit aktif sudah tersimpan pada tanggal ini."
+                ? "Belum ada data 2A tersimpan untuk unit aktif. Simpan dulu lewat RaportMU."
                 : "Belum ada data Easycall tersimpan untuk unit aktif hari ini."}
             </p>
           </div>
@@ -1123,12 +1141,33 @@ export default function LaporanUpgradePage() {
           <>
             {/* Tampilan HP */}
             <div className="grid grid-cols-1 gap-3 md:hidden">
+              <label className="flex min-h-11 items-center gap-3 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-700">
+                <input
+                  type="checkbox"
+                  checked={semuaTercentang}
+                  onChange={toggleSemua}
+                  className="size-5 accent-emerald-700"
+                />
+                Pilih semua yang tampil
+              </label>
+
               {currentRows.map((row, index) => {
                 const selection = getSelection(row, selections);
 
                 return (
+                  <div key={row.key} className="relative">
+                  <label className="absolute left-0 top-0 z-10 flex size-12 cursor-pointer items-center justify-center">
+                    <input
+                      type="checkbox"
+                      checked={tercentang(row)}
+                      onChange={() =>
+                        pilihBaris([row], !tercentang(row))
+                      }
+                      aria-label={`Pilih ${row.nama}`}
+                      className="size-5 accent-emerald-700"
+                    />
+                  </label>
                   <button
-                    key={row.key}
                     type="button"
                     onClick={() => setDetailRowKey(row.key)}
                     className={[
@@ -1140,7 +1179,7 @@ export default function LaporanUpgradePage() {
                           : "border-zinc-200 bg-white",
                     ].join(" ")}
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start justify-between gap-3 pl-8">
                       <div className="min-w-0">
                         <p className="text-[10px] font-semibold text-zinc-400">
                           No. {index + 1} · {row.produk}
@@ -1184,6 +1223,7 @@ export default function LaporanUpgradePage() {
                       </span>
                     </div>
                   </button>
+                  </div>
                 );
               })}
             </div>
@@ -1207,7 +1247,13 @@ export default function LaporanUpgradePage() {
                   <thead className="sticky top-0 z-10 bg-zinc-100">
                     <tr className="text-left font-bold text-zinc-600">
                       <th className="border-b border-zinc-200 px-2 py-3">
-                        No.
+                        <input
+                          type="checkbox"
+                          checked={semuaTercentang}
+                          onChange={toggleSemua}
+                          aria-label="Pilih semua yang tampil"
+                          className="size-4 accent-emerald-700"
+                        />
                       </th>
                       <th className="border-b border-zinc-200 px-2 py-3">
                         Debitur / MKS
@@ -1255,6 +1301,16 @@ export default function LaporanUpgradePage() {
                           ].join(" ")}
                         >
                           <td className="border-b border-zinc-100 px-2 py-3 text-zinc-400">
+                            <input
+                              type="checkbox"
+                              checked={tercentang(row)}
+                              onClick={(event) => event.stopPropagation()}
+                              onChange={() =>
+                                pilihBaris([row], !tercentang(row))
+                              }
+                              aria-label={`Pilih ${row.nama}`}
+                              className="mb-1 block size-4 accent-emerald-700"
+                            />
                             {index + 1}
                           </td>
 
@@ -1339,6 +1395,26 @@ export default function LaporanUpgradePage() {
           </>
         )}
       </section>
+
+      <ProsesTerpilih
+        items={terpilih.map((row) => ({
+          key: row.key,
+          statusKini: getSelection(row, selections).perlu_diperiksa
+            ? "Perlu diperiksa"
+            : CATEGORY_LABEL[getSelection(row, selections).kategori] || "",
+          nama: row.nama,
+          norekPinjaman: row.rekening,
+          norekTabungan: row.rekening_agf,
+          tunggakan: row.total_tagihan,
+          bade: row.bade,
+          badeJuta: true,
+          mbu: unitName,
+        }))}
+        opsiStatus={CATEGORY_GROUPS}
+        cekStatus={cekKategoriMassal}
+        simpanStatus={simpanStatusTerpilih}
+        onKosongkan={() => pilihBaris(terpilih, false)}
+      />
 
       {/* Rekap WhatsApp */}
       <section className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">

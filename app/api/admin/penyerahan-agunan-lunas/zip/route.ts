@@ -50,9 +50,16 @@ function buildPdfName(
   namaDebitur: string,
   nomorUrut: number | null,
   tahun: number | null,
+  id: string,
 ): string {
   const nama = sanitizeName(namaDebitur);
-  const nomor = String(nomorUrut ?? 0).padStart(3, "0");
+
+  // Agunan yang dipindah ke pinjaman lain tidak punya nomor surat.
+  if (nomorUrut == null) {
+    return `Pindah Pinjaman - ${nama} - ${id.slice(0, 8)}.pdf`;
+  }
+
+  const nomor = String(nomorUrut).padStart(3, "0");
   const tahunSurat = tahun ?? "tanpa-tahun";
 
   return `Serah Terima Agunan - ${nama} - ${nomor}-${tahunSurat}.pdf`;
@@ -183,6 +190,7 @@ export async function POST(request: NextRequest) {
         record.nama_debitur || "Tanpa Nama",
         record.nomor_urut_surat,
         record.tahun_surat,
+        record.id,
       );
 
       debtorFolder.file(filename, await file.arrayBuffer());

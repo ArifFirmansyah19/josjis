@@ -3,7 +3,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { EXCEL_ENGINE_URL } from "@/lib/excel-engine";
+import { opsiBooking, prosesBooking } from "@/lib/raportmu-lokal";
 
 import {
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import * as XLSX from "xlsx";
+import { LapisKembali } from "@/lib/kembali";
 
 const BRANCHES = ["Jambi Kuamang Kuning 1", "Jambi Kuamang Kuning 2"];
 
@@ -112,26 +113,6 @@ function getNameOptions(options, branch) {
   return options.branches[selectedBranch] || [];
 }
 
-async function fileToBase64(file) {
-  const buffer = await file.arrayBuffer();
-
-  let binary = "";
-
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    const chunk = bytes.subarray(
-      index,
-      Math.min(index + chunkSize, bytes.length),
-    );
-
-    binary += String.fromCharCode(...chunk);
-  }
-
-  return btoa(binary);
-}
-
 export default function BookingModal({ open, onClose, file }) {
   const [loadingOptions, setLoadingOptions] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -154,7 +135,7 @@ export default function BookingModal({ open, onClose, file }) {
   /*
    * Data yang ditampilkan di tabel.
    *
-   * result.data tetap berisi data hasil dari Excel Engine.
+   * result.data tetap berisi data dari file RaportMU.
    * Filter produk hanya bekerja pada tampilan.
    */
   const filteredRows = useMemo(() => {
@@ -243,34 +224,12 @@ export default function BookingModal({ open, onClose, file }) {
     setOptions(null);
 
     try {
-      const encodedFile = await fileToBase64(file);
-
-      const response = await fetch(
-        `${EXCEL_ENGINE_URL}/raportmu/booking/options`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            fileName: file.name,
-            file: encodedFile,
-          }),
-        },
-      );
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data?.error || "Pilihan Booking gagal dimuat.");
-      }
-
-      setOptions(data);
+      setOptions(await opsiBooking(file));
     } catch (err) {
       console.error("Gagal mengambil pilihan Booking:", err);
 
       setError(
-        err?.message || "Gagal mengambil data Booking dari Excel Engine.",
+        err?.message || "Gagal membaca data Booking dari file.",
       );
     } finally {
       setLoadingOptions(false);
@@ -299,31 +258,7 @@ export default function BookingModal({ open, onClose, file }) {
     setProductFilter("ALL");
 
     try {
-      const encodedFile = await fileToBase64(file);
-
-      const response = await fetch(
-        `${EXCEL_ENGINE_URL}/raportmu/booking/process`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            fileName: file.name,
-            file: encodedFile,
-            branch,
-            name,
-          }),
-        },
-      );
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data?.error || "Proses Booking gagal.");
-      }
-
-      setResult(data);
+      setResult(await prosesBooking(file, branch, name));
     } catch (err) {
       console.error("Gagal memproses Booking:", err);
 
@@ -450,6 +385,7 @@ export default function BookingModal({ open, onClose, file }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <LapisKembali tutup={onClose} />
       <div className="flex max-h-[90vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         {/* HEADER */}
         <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">

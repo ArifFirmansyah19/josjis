@@ -491,7 +491,8 @@ function Panel({ title, children, note }) {
   );
 }
 
-export default function OrderMagi() {
+// Admin: menu Order Asuransi Manual > Order AII MAGI. MKS: lewat Assesoir PK (onBack terisi).
+export default function OrderMagi({ onBack }) {
   const { activeUnit, terkunci } = useUnit();
   const [mode, setMode] = useState("manual");
   const [form, setForm] = useState({
@@ -742,9 +743,9 @@ export default function OrderMagi() {
         <div>
           <div className="flex items-center gap-2 text-sm text-zinc-500">
             <Building2 size={15} />
-            <span>Assesoir PK</span>
+            <span>{onBack ? "Assesoir PK" : "Order Asuransi Manual"}</span>
             <span>/</span>
-            <span className="text-zinc-800">Order Magi</span>
+            <span className="text-zinc-800">{onBack ? "Order Magi" : "Order AII MAGI"}</span>
           </div>
           <h1 className="mt-1 text-2xl font-bold text-zinc-900">Order MAGI</h1>
           <p className="mt-1 text-sm text-zinc-500">

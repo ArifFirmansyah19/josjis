@@ -10,6 +10,7 @@ import React, {
 import {
   AlertCircle,
   ArrowLeft,
+  Building2,
   CheckCircle2,
   ChevronRight,
   Download,
@@ -30,6 +31,9 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
+import ProsesCabang, { TUJUAN, tujuanOrder } from "./ProsesCabang";
+import DetailOrder from "./DetailOrder";
 
 const BUCKET = "history-order-agunan";
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB (sama dengan batas bucket)
@@ -197,6 +201,7 @@ function PreviewModal({ preview, onClose, onDownload }) {
       role="dialog"
       aria-modal="true"
     >
+      <LapisKembali tutup={onClose} />
       <div
         className="bg-white w-full md:max-w-4xl h-[92vh] md:h-[88vh] rounded-t-2xl md:rounded-2xl flex flex-col shadow-2xl overflow-hidden"
         onClick={(event) => event.stopPropagation()}
@@ -277,6 +282,8 @@ export default function HistoryOrderAgunanPage() {
   const [folderName, setFolderName] = useState("");
   const [toast, setToast] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [detailId, setDetailId] = useState(null);
+  const [diproses, setDiproses] = useState(null); // data yang akan diproses di cabang
 
   const showToast = useCallback((message, type = "success") => {
     setToast({ message, type });
@@ -442,7 +449,7 @@ export default function HistoryOrderAgunanPage() {
         supabase
           .from("history_order_agunan_item")
           .select(
-            "id, folder_id, unit_id, debitur, rekening_pinjaman, label, agunan_utama, agunan_surat, tanggal_order, moved_by_name",
+            "id, folder_id, unit_id, debitur, rekening_pinjaman, label, agunan_utama, agunan_surat, moral_obligation, keterangan, status_dokumen, mbu, sumber, locked_by_name, locked_at, tanggal_order, moved_by_name",
           )
           .eq("folder_id", folderId)
           .order("tanggal_order", { ascending: false })
@@ -620,6 +627,9 @@ export default function HistoryOrderAgunanPage() {
       ].some((value) => normalizeText(value).includes(query)),
     );
   }, [items, query]);
+
+  // detail tertutup sendiri bila datanya sudah dirollback, dihapus, atau dipindahkan
+  const detail = items.find((item) => item.id === detailId) || null;
 
   const rootStats = useMemo(() => {
     const roots = childrenByParent.get("root") || [];
@@ -799,6 +809,22 @@ export default function HistoryOrderAgunanPage() {
       showToast(error.message || "Gagal menghapus data.", "error");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const selesaiProses = async ({ berhasil, gagal, ringkas }) => {
+    setDiproses(null);
+    setItems((prev) => prev.filter((row) => !berhasil.includes(row.id)));
+    showToast(
+      [ringkas && `Dipindahkan: ${ringkas}.`, gagal.length && `Gagal: ${gagal.join("; ")}`]
+        .filter(Boolean)
+        .join(" "),
+      gagal.length ? "error" : "success",
+    );
+    try {
+      await loadData(unitList);
+    } catch {
+      /* dimuat ulang saat refresh */
     }
   };
 
@@ -1111,6 +1137,9 @@ export default function HistoryOrderAgunanPage() {
           </button>
           {breadcrumb.map((folder, index) => (
             <React.Fragment key={folder.id}>
+              <LapisKembali
+                tutup={() => setCurrentFolderId(folder.parent_id || null)}
+              />
               <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <button
                 type="button"
@@ -1366,11 +1395,23 @@ export default function HistoryOrderAgunanPage() {
                   <h2 className="text-sm font-bold text-slate-900">
                     Data agunan ({items.length})
                   </h2>
-                  {query && (
-                    <span className="text-[11px] text-slate-500">
-                      {visibleItems.length} hasil
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2.5">
+                    {query && (
+                      <span className="text-[11px] text-slate-500">
+                        {visibleItems.length} hasil
+                      </span>
+                    )}
+                    {isAdmin && visibleItems.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setDiproses(visibleItems)}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#003d79] px-3.5 text-xs font-bold text-white hover:bg-[#002b57] disabled:opacity-60"
+                      >
+                        <Building2 className="w-4 h-4" /> Proses data di cabang
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {loadingItems ? (
@@ -1414,12 +1455,23 @@ export default function HistoryOrderAgunanPage() {
                                 {index + 1}
                               </td>
                               <td className="py-3 px-2 align-top break-words">
-                                <div className="font-bold text-slate-900">
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailId(item.id)}
+                                  className="text-left font-bold text-[#003d79] underline-offset-2 hover:underline"
+                                >
                                   {item.debitur}
-                                </div>
+                                </button>
                                 <div className="text-[11px] font-mono text-slate-600 mt-0.5 break-all">
                                   {item.rekening_pinjaman}
                                 </div>
+                                <span className={`mt-1.5 inline-block rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                                  tujuanOrder(item.keterangan) === "PAID_OFF"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-slate-100 text-slate-700"
+                                }`}>
+                                  {item.keterangan || "Tanpa keterangan"}
+                                </span>
                               </td>
                               <td className="py-3 px-2 align-top text-slate-800 break-words whitespace-pre-line">
                                 {item.agunan_surat || item.agunan_utama || "-"}
@@ -1434,6 +1486,24 @@ export default function HistoryOrderAgunanPage() {
                               </td>
                               <td className="py-3 px-2 align-top">
                                 <div className="flex flex-wrap justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setDetailId(item.id)}
+                                    className="inline-flex items-center gap-1 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold px-2.5 py-1.5 rounded-lg text-[11px]"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" /> Detail
+                                  </button>
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => setDiproses([item])}
+                                      title={`Pindahkan ke ${TUJUAN[tujuanOrder(item.keterangan)] || "data agunan unit"}`}
+                                      className="inline-flex items-center gap-1 bg-[#003d79] hover:bg-[#002b57] text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] disabled:opacity-60"
+                                    >
+                                      <Building2 className="w-3.5 h-3.5" /> Proses
+                                    </button>
+                                  )}
                                   {canWrite && (
                                     <button
                                       type="button"
@@ -1482,6 +1552,13 @@ export default function HistoryOrderAgunanPage() {
                               <div className="text-[11px] font-mono text-slate-600 mt-0.5 break-all">
                                 {item.rekening_pinjaman}
                               </div>
+                              <span className={`mt-1.5 inline-block rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                                  tujuanOrder(item.keterangan) === "PAID_OFF"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-slate-100 text-slate-700"
+                                }`}>
+                                  {item.keterangan || "Tanpa keterangan"}
+                                </span>
                             </div>
                             <span className="shrink-0 font-bold text-[11px] text-[#003d79] bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded">
                               {item.label || "-"}
@@ -1496,8 +1573,26 @@ export default function HistoryOrderAgunanPage() {
                             Tanggal order: {formatDateTime(item.tanggal_order)}
                           </div>
 
+                          <button
+                            type="button"
+                            onClick={() => setDetailId(item.id)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 border border-slate-300 bg-white active:bg-slate-50 text-slate-800 font-bold py-2.5 rounded-xl text-xs"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> Lihat detail
+                          </button>
+
                           {(canWrite || isAdmin) && (
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap gap-2">
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => setDiproses([item])}
+                                  className="w-full inline-flex items-center justify-center gap-1.5 bg-[#003d79] active:bg-[#002b57] text-white font-bold py-2.5 rounded-xl text-xs disabled:opacity-60"
+                                >
+                                  <Building2 className="w-3.5 h-3.5" /> Proses data di cabang
+                                </button>
+                              )}
                               {canWrite && (
                                 <button
                                   type="button"
@@ -1551,9 +1646,40 @@ export default function HistoryOrderAgunanPage() {
         onDownload={() => preview?.file && handleDownloadFile(preview.file)}
       />
 
+      {detail ? (
+        <DetailOrder
+          item={detail}
+          lokasi={[effectiveJkk, ...breadcrumb.map((f) => f.nama)].join(" / ")}
+          files={folderFiles}
+          formatWaktu={formatDateTime}
+          bisaProses={isAdmin}
+          bisaRollback={canWrite}
+          bisaHapus={isAdmin}
+          busy={busy}
+          onClose={() => setDetailId(null)}
+          onProses={() => {
+            setDetailId(null);
+            setDiproses([detail]);
+          }}
+          onRollback={() => handleRollback(detail)}
+          onHapus={() => handleDeleteItem(detail)}
+          onLihatFile={handleViewFile}
+        />
+      ) : null}
+
+      {diproses?.length && currentUnit ? (
+        <ProsesCabang
+          items={diproses}
+          kodeUnit={currentUnit.nama.replace(" ", "")}
+          onClose={() => setDiproses(null)}
+          onSelesai={selesaiProses}
+        />
+      ) : null}
+
       {/* MODAL BUAT FOLDER */}
       {isFolderModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 p-0 md:p-4">
+          <LapisKembali tutup={() => setIsFolderModalOpen(false)} />
           <form
             onSubmit={handleCreateFolder}
             className="bg-white w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl"

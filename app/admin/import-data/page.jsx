@@ -23,6 +23,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 /* =========================================================
    TEMPLATE DATA
@@ -1246,6 +1247,7 @@ export default function ImportDataPage() {
 
       {showErrorModal && (
         <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
+          <LapisKembali tutup={() => setShowErrorModal(false)} />
           <div className="w-full max-w-lg overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
               <div className="flex items-center gap-2">
@@ -1340,6 +1342,7 @@ export default function ImportDataPage() {
 
       {showHistoryDetail && (
         <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
+          <LapisKembali tutup={() => setShowHistoryDetail(null)} />
           <div className="w-full max-w-lg overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
               <div>

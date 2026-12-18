@@ -18,6 +18,7 @@ import {
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import {
+  NAMA_UNIT,
   bacaBaris,
   buatLaporan,
   juta,
@@ -26,15 +27,23 @@ import {
   tanggalPanjang,
   tanggalPendek,
 } from "./agfParser";
+import { LapisKembali } from "@/lib/kembali";
+import PilihAdvis, { TombolAdvis } from "@/components/admin/PilihAdvis";
+import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
+import { useCeklis } from "@/lib/ceklis";
 
 const PAGE_SIZE = 15;
 const KOLOM_DB =
   "id, unit_id, rekening_pinjaman, cif, nama_debitur, bade, total_tunggakan, tunggakan_bulat, tanggal_jatuh_tempo, kol, produk, jenis_kredit, rek_agf, mks, status, status_diubah_at";
 
+const UNIT_PENDEK = { JKK1: "JKK 1", JKK2: "JKK 2" };
+
 const STATUS = {
   BELUM_UPGRADE: "Belum upgrade",
   PENDEBETAN_AGF: "Pendebetan AGF",
 };
+
+const hariIni = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 
 const btnBase =
   "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
@@ -90,6 +99,7 @@ function Modal({ title, subtitle, onClose, busy, footer, children, wide }) {
       className="fixed inset-0 z-[200] flex items-end justify-center bg-zinc-950/50 sm:items-center sm:p-4"
       onMouseDown={() => !busy && onClose?.()}
     >
+      <LapisKembali tutup={() => !busy && onClose?.()} />
       <div
         role="dialog"
         aria-modal="true"
@@ -138,7 +148,7 @@ function StatusBadge({ status }) {
   const agf = status === "PENDEBETAN_AGF";
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+      className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
         agf ? "bg-emerald-100 text-emerald-800" : "bg-zinc-100 text-zinc-600"
       }`}
     >
@@ -202,6 +212,12 @@ export default function LaporanAgfPage() {
   const [showHapus, setShowHapus] = useState(false);
   const [menghapus, setMenghapus] = useState(false);
   const [showLaporan, setShowLaporan] = useState(false);
+  const [advis, setAdvis] = useState(null);
+  // Ceklis = status Pendebetan AGF di database. Ceklis lama yang sempat hanya tersimpan
+  // di browser dipindahkan sekali ke status itu.
+  const [ceklisLama, ubahCeklisLama] = useCeklis("agf");
+  // debitur yang advisnya sudah dibuat hari ini tidak ikut otomatis di advis berikutnya
+  const [sudahAdvis, tandaiAdvis] = useCeklis("agf_advis", hariIni());
 
   /* ----- unit aktif ----- */
   useEffect(() => {
@@ -279,6 +295,9 @@ export default function LaporanAgfPage() {
       );
     });
     hasil = [...hasil].sort((a, b) => {
+      // yang terceklis selalu di atas, mulai halaman 1
+      const ceklis = (b.status === "PENDEBETAN_AGF") - (a.status === "PENDEBETAN_AGF");
+      if (ceklis) return ceklis;
       if (urut === "nama") return String(a.nama_debitur || "").localeCompare(String(b.nama_debitur || ""), "id");
       if (urut === "jt") return String(a.tanggal_jatuh_tempo || "9999").localeCompare(String(b.tanggal_jatuh_tempo || "9999"));
       return Number(b.bade) - Number(a.bade);
@@ -310,18 +329,35 @@ export default function LaporanAgfPage() {
 
   /* ----- ubah status ----- */
   async function setStatus(ids, status) {
-    if (!ids.length) return;
+    if (!ids.length) return true;
     const lama = new Map(rows.filter((r) => ids.includes(r.id)).map((r) => [r.id, r.status]));
     setRows((cur) => cur.map((r) => (lama.has(r.id) ? { ...r, status } : r)));
     const { error: e } = await supabase.from("laporan_agf").update({ status }).in("id", ids);
     if (e) {
       setRows((cur) => cur.map((r) => (lama.has(r.id) ? { ...r, status: lama.get(r.id) } : r)));
       toast(pesanError(e, "Status gagal diubah."), "error");
+      return false;
     }
+    return true;
   }
 
+  useEffect(() => {
+    if (!ceklisLama.size || !rows.length) return;
+    const ikut = rows.filter((r) => ceklisLama.has(r.rekening_pinjaman));
+    if (!ikut.length) return;
+    const belum = ikut.filter((r) => r.status !== "PENDEBETAN_AGF").map((r) => r.id);
+    ubahCeklisLama(ikut.map((r) => r.rekening_pinjaman), false);
+    setStatus(belum, "PENDEBETAN_AGF").then((berhasil) => {
+      if (!berhasil) ubahCeklisLama(ikut.map((r) => r.rekening_pinjaman), true);
+      else if (belum.length) toast(`${belum.length} ceklis disimpan sebagai Pendebetan AGF.`);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows.length, ceklisLama.size]);
+
   const toggleBaris = (r) => setStatus([r.id], r.status === "PENDEBETAN_AGF" ? "BELUM_UPGRADE" : "PENDEBETAN_AGF");
+
   const toggleHalaman = () => setStatus(potong.map((r) => r.id), semuaTercentang ? "BELUM_UPGRADE" : "PENDEBETAN_AGF");
+  const terpilih = rows.filter((r) => r.status === "PENDEBETAN_AGF");
 
   /* ----- unggah dan simpan ----- */
   async function pilihFile(e) {
@@ -382,11 +418,12 @@ export default function LaporanAgfPage() {
   async function hapusSemua() {
     setMenghapus(true);
     try {
-      const { data, error: e } = await supabase.rpc("hapus_semua_laporan_agf");
+      // hanya unit yang sedang aktif
+      const { data, error: e } = await supabase.from("laporan_agf").delete().eq("unit_id", unit.id).select("id");
       if (e) throw e;
       setShowHapus(false);
       setRows([]);
-      toast(`${Number(data || 0).toLocaleString("id-ID")} data dihapus.`);
+      toast(`${(data?.length || 0).toLocaleString("id-ID")} data ${unit.nama_unit} dihapus.`);
     } catch (err) {
       toast(pesanError(err, "Data gagal dihapus."), "error");
     } finally {
@@ -395,6 +432,18 @@ export default function LaporanAgfPage() {
   }
 
   const kodeUnit = unit?.kode_unit || "";
+
+  const untukAdvis = (r) => ({
+    key: r.id,
+    statusKini: sudahAdvis.has(r.rekening_pinjaman) ? "advis dibuat hari ini" : "",
+    nama: r.nama_debitur,
+    norekPinjaman: r.rekening_pinjaman,
+    norekTabungan: r.rek_agf,
+    tunggakan: r.total_tunggakan,
+    bade: r.bade,
+    mbu: NAMA_UNIT[kodeUnit],
+  });
+  const bukaAdvis = (r) => setAdvis(untukAdvis(r));
 
   return (
     <div className="w-full space-y-4">
@@ -423,10 +472,11 @@ export default function LaporanAgfPage() {
           <button
             type="button"
             onClick={() => setShowHapus(true)}
+            disabled={!unit || !rows.length}
             className={`${btnGhost} col-span-2 !text-red-700 hover:!bg-red-50 sm:col-span-1`}
           >
             <Trash2 size={15} />
-            Hapus semua data
+            Hapus data {UNIT_PENDEK[unit?.kode_unit] || ""}
           </button>
         </div>
       </div>
@@ -535,7 +585,7 @@ export default function LaporanAgfPage() {
                       type="checkbox"
                       checked={semuaTercentang}
                       onChange={toggleHalaman}
-                      aria-label="Tandai semua di halaman ini sebagai pendebetan AGF"
+                      aria-label="Tandai semua di halaman ini sebagai Pendebetan AGF"
                       className="size-4 accent-emerald-700"
                     />
                   </th>
@@ -580,6 +630,7 @@ export default function LaporanAgfPage() {
                       </td>
                       <td className="px-2 py-3 align-top">
                         <StatusBadge status={r.status} />
+                        <TombolAdvis nama={r.nama_debitur} onClick={() => bukaAdvis(r)} className="mt-2" />
                       </td>
                     </tr>
                   );
@@ -588,6 +639,10 @@ export default function LaporanAgfPage() {
             </table>
 
             {/* kartu mobile */}
+            <label className="flex min-h-11 items-center gap-3 border-b border-zinc-100 px-4 text-sm font-semibold text-zinc-700 lg:hidden">
+              <input type="checkbox" checked={semuaTercentang} onChange={toggleHalaman} className="size-5 accent-emerald-700" />
+              Tandai semua di halaman ini
+            </label>
             <ul className="divide-y divide-zinc-100 lg:hidden">
               {potong.map((r) => {
                 const agf = r.status === "PENDEBETAN_AGF";
@@ -623,6 +678,9 @@ export default function LaporanAgfPage() {
                         </span>
                       </span>
                     </label>
+                    <div className="px-4 pb-3.5 pl-12">
+                      <TombolAdvis nama={r.nama_debitur} onClick={() => bukaAdvis(r)} className="!h-11 w-full" />
+                    </div>
                   </li>
                 );
               })}
@@ -649,6 +707,14 @@ export default function LaporanAgfPage() {
       </div>
 
       {/* dialog unggah */}
+      <ProsesTerpilih
+        items={terpilih.map(untukAdvis)}
+        labelTombol="Buat advis"
+        teksHapus="Statusnya kembali menjadi Belum upgrade."
+        onAdvisDibuat={(ids) => tandaiAdvis(rows.filter((r) => ids.includes(r.id)).map((r) => r.rekening_pinjaman), true)}
+        onKosongkan={() => setStatus(terpilih.map((r) => r.id), "BELUM_UPGRADE")}
+      />
+
       {imp ? (
         <Modal
           title="Unggah laporan"
@@ -732,7 +798,7 @@ export default function LaporanAgfPage() {
       {/* dialog hapus semua */}
       {showHapus ? (
         <Modal
-          title="Hapus semua data?"
+          title={`Hapus data ${UNIT_PENDEK[kodeUnit] || kodeUnit}?`}
           onClose={() => !menghapus && setShowHapus(false)}
           busy={menghapus}
           footer={
@@ -748,10 +814,10 @@ export default function LaporanAgfPage() {
           }
         >
           <p className="text-sm text-zinc-700">
-            Seluruh data laporan AGF untuk <b>kedua unit</b> (Kuamang Kuning 1 dan 2), termasuk status pendebetan AGF, akan dihapus
+            {rows.length.toLocaleString("id-ID")} data laporan AGF <b>{unit?.nama_unit}</b>, termasuk status Pendebetan AGF, akan dihapus
             permanen dan tidak bisa dikembalikan.
           </p>
-          <p className="mt-2 text-xs text-zinc-500">Unit {kodeUnit || "aktif"} saat ini memiliki {rows.length.toLocaleString("id-ID")} data.</p>
+          <p className="mt-2 text-xs text-zinc-500">Data unit lain tidak ikut terhapus.</p>
         </Modal>
       ) : null}
 
@@ -759,6 +825,8 @@ export default function LaporanAgfPage() {
       {showLaporan && unit ? (
         <LaporanDialog unit={unit} ringkas={ringkas} onClose={() => setShowLaporan(false)} toast={toast} />
       ) : null}
+
+      <PilihAdvis data={advis} onClose={() => setAdvis(null)} />
 
       {toastNode}
     </div>

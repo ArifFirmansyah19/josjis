@@ -27,6 +27,7 @@ import {
 
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /* =========================================================
    MENU
@@ -119,6 +120,7 @@ function Modal({ title, children, onClose, width = "max-w-lg" }) {
       className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
       onMouseDown={onClose}
     >
+      <LapisKembali tutup={onClose} />
       <div
         className={`w-full ${width} max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl`}
         onMouseDown={(event) => event.stopPropagation()}
@@ -166,11 +168,11 @@ function StatCard({
   };
 
   const content = (
-    <div className="flex h-full items-start justify-between gap-3">
+    <div className="flex h-full items-start justify-between gap-2 sm:gap-3">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-slate-500">{label}</p>
+        <p className="text-[13px] font-medium leading-5 text-slate-500 sm:text-sm">{label}</p>
 
-        <p className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900">
+        <p className="mt-2 text-2xl sm:mt-3 sm:text-3xl font-extrabold tracking-tight text-slate-900">
           {loading ? (
             <span className="inline-block h-8 w-12 animate-pulse rounded bg-slate-100" />
           ) : (
@@ -178,15 +180,15 @@ function StatCard({
           )}
         </p>
 
-        <p className="mt-2 text-xs leading-5 text-slate-400">{description}</p>
+        <p className="mt-1.5 text-[11px] leading-4 text-slate-500 sm:mt-2 sm:text-xs sm:leading-5">{description}</p>
       </div>
 
       <div
-        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-11 sm:w-11 sm:rounded-xl ${
           colors[color] || colors.emerald
         }`}
       >
-        <Icon size={21} />
+        <Icon className="h-4 w-4 sm:h-[21px] sm:w-[21px]" />
       </div>
     </div>
   );
@@ -195,7 +197,7 @@ function StatCard({
     return (
       <Link
         href={href}
-        className="block rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+        className="block rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
       >
         {content}
       </Link>
@@ -203,7 +205,7 @@ function StatCard({
   }
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
       {content}
     </div>
   );
@@ -688,7 +690,7 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
           <StatCard
             label="Total PK"
             value={formatAngka(stats.total_pk)}

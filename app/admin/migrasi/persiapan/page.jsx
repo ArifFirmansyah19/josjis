@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { LapisKembali } from "@/lib/kembali";
 
 const MAX_PDF_BYTES = 2 * 1024 * 1024;
 
@@ -1255,6 +1256,7 @@ export default function PersiapanMigrasiPage() {
             touchAction: "pan-y",
           }}
         >
+          <LapisKembali tutup={closePreview} />
           <section
             role="dialog"
             aria-modal="true"

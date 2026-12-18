@@ -2297,8 +2297,9 @@ export default function BastMoral({ onBack, mksId = null }) {
           flex-direction: column;
           min-height: calc(2 * 1.15em);
         }
+        /* 28 mm: cukup untuk materai tempel dan tanda tangan */
         .bm-ttd-ruang {
-          height: 62px;
+          height: 106px;
         }
         .bm-ttd-nama {
           overflow-wrap: anywhere;

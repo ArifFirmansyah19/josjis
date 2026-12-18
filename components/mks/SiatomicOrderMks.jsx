@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Camera, Check, ImagePlus, Loader2, Lock, Search, Send, Trash2, Unlock, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
 
 /*
  * Siatomic & request order agunan untuk MKS.
  * - Melihat seluruh data Siatomic unitnya, termasuk yang dikunci MKS lain (tanpa detail order mereka).
- * - Memilih agunan, memberi keterangan, melampirkan foto SS rekening pinjaman di BDS, lalu mengunci.
+ * - Memilih agunan, memberi alasan (wajib), melampirkan foto SS rekening pinjaman di BDS (opsional), lalu mengunci.
  * - Data langsung masuk ke halaman Siatomic & Order Agunan admin. Surat hanya dibuat Admin.
  */
 
@@ -125,6 +126,7 @@ function Lembar({ judul, sub, onTutup, children, kaki }) {
   }, [onTutup]);
   return (
     <div className="fixed inset-0 z-[150] flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={judul}>
+      <LapisKembali tutup={onTutup} />
       <button type="button" aria-label="Tutup" onClick={onTutup} className="absolute inset-0 bg-zinc-950/40" />
       <div className="relative flex max-h-[92dvh] w-full min-w-0 max-w-lg flex-col overflow-hidden rounded-t-3xl bg-slate-50 shadow-xl sm:rounded-3xl">
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-zinc-300 sm:hidden" />
@@ -187,7 +189,7 @@ function PilihKeterangan({ nilai, onPilih }) {
   );
 }
 
-function PemilihFoto({ foto, setFoto, label = "Foto SS rekening pinjaman di BDS" }) {
+function PemilihFoto({ foto, setFoto, label = "Foto SS rekening pinjaman di BDS (opsional)" }) {
   const kamera = useRef(null);
   const galeri = useRef(null);
   async function tambah(e) {
@@ -254,13 +256,12 @@ function SheetOrder({ r, nama, onTutup, onSelesai, toast }) {
   async function kirim() {
     setErr("");
     if (!ket) return setErr("Pilih alasan order.");
-    if (!foto.length) return setErr("Lampirkan minimal satu foto SS rekening pinjaman di BDS.");
     setBusy(true);
     try {
       const { error } = await supabase.rpc("mks_order_siatomic", { p_id: r.id, p_keterangan: ket, p_catatan: catatan || null });
       if (error) throw new Error(error.message);
       try {
-        await unggahBukti(r, foto.map((f) => f.blob), nama);
+        if (foto.length) await unggahBukti(r, foto.map((f) => f.blob), nama);
       } catch (e) {
         toast(`Agunan sudah dikunci, tapi ${e.message} Tambahkan foto lagi dari Order saya.`, "error");
         onSelesai();
@@ -418,10 +419,10 @@ function SheetOrderSaya({ r, nama, onTutup, onSelesai, toast }) {
             ))}
           </div>
         ) : (
-          <p className="rounded-xl bg-amber-50 px-3 py-2 text-[13px] text-amber-800 ring-1 ring-amber-200">Belum ada foto. Tambahkan di bawah.</p>
+          <p className="rounded-xl bg-white px-3 py-2 text-[13px] text-[#6b7370] ring-1 ring-zinc-200">Tidak ada foto. Boleh ditambahkan di bawah.</p>
         )}
       </div>
-      <PemilihFoto foto={foto} setFoto={setFoto} label="Tambah foto" />
+      <PemilihFoto foto={foto} setFoto={setFoto} label="Tambah foto (opsional)" />
     </Lembar>
   );
 }
@@ -539,7 +540,7 @@ export default function SiatomicOrderMks({ unitId, namaMks }) {
         Kembali ke dashboard
       </Link>
       <h1 className="mt-2 text-xl font-bold tracking-tight text-[#1c2321]">Siatomic &amp; order agunan</h1>
-      <p className="mt-0.5 text-[13px] text-[#6b7370]">Pilih agunan, beri alasan, lampirkan foto BDS. Surat dibuat oleh Admin.</p>
+      <p className="mt-0.5 text-[13px] text-[#6b7370]">Pilih agunan dan alasan order. Foto BDS opsional. Surat dibuat oleh Admin.</p>
 
       <div className="mt-3 grid grid-cols-3 gap-2">
         {[

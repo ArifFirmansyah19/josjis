@@ -52,7 +52,17 @@ const FIELDS = [
   { heading: "Jenis pinjaman" },
   { key: "jenis_pengajuan_kredit", label: "Jenis kredit", type: "select", options: JENIS_KREDIT, required: true },
   { key: "jenis_pinjaman", label: "Jenis pinjaman", type: "combo", presets: JENIS_PINJAMAN, placeholder: "Ketik jenis pinjaman" },
-  { key: "addendum_ke", label: "Addendum", type: "select", options: ADDENDUM, emptyLabel: "Tidak ada", emptyDisplay: "Tidak ada" },
+  {
+    key: "addendum_ke",
+    label: "Addendum",
+    type: "select",
+    options: ADDENDUM,
+    emptyLabel: "Tidak ada",
+    emptyDisplay: "Tidak ada",
+    // adendum: nomor PK diketik manual. Nomor otomatis dikosongkan supaya tidak ikut tersimpan.
+    onChange: (val, merged) =>
+      String(val || "").trim() !== "" && !merged.nomor_pk_manual ? { nomor_pk_manual: true, nomor_pk: "" } : null,
+  },
   {
     key: "tanggal_pk_add_pk_sebelumnya",
     label: "Tanggal PK sebelumnya",
@@ -95,7 +105,9 @@ const FIELDS = [
     },
     hint: (v) =>
       v.nomor_pk_manual
-        ? "Isi sendiri, misalnya untuk adendum yang nomor PK-nya berbeda."
+        ? String(v.addendum_ke || "").trim() !== ""
+          ? "PK adendum: ketik nomor PK sendiri."
+          : "Isi sendiri, misalnya untuk adendum yang nomor PK-nya berbeda."
         : "Format R02.Um.JKN/nomor surat keluar/jenis kredit/tahun. Nomor dicatat di register surat keluar saat disimpan.",
   },
   { key: "status_pk", label: "Status PK", type: "select", options: STATUS_PK_FORM, required: true },

@@ -6,6 +6,7 @@ import { Check, Copy, FilePlus2, Loader2, MessageCircle, Pencil, RefreshCw, Sear
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { OPSI_AWAL, dataDariPk, limitJuta, susunMemo } from "./memoText";
+import { LapisKembali, useKembali } from "@/lib/kembali";
 
 const STORAGE_KEY = "josjis_memo_aktivasi";
 
@@ -91,6 +92,7 @@ function Toggle({ checked, onChange, label, hint }) {
 function MemoModal({ unitKode, awal, onClose, onSave }) {
   const unitMemo = awal?.unit || unitKode;
   const [langkah, setLangkah] = useState(awal ? "isi" : "pilih");
+  useKembali(() => setLangkah("pilih"), langkah === "isi" && !awal);
   const [q, setQ] = useState("");
   const [hasil, setHasil] = useState([]);
   const [mencari, setMencari] = useState(false);
@@ -201,6 +203,7 @@ function MemoModal({ unitKode, awal, onClose, onSave }) {
 
   return (
     <div className="fixed inset-0 z-[150] flex items-end justify-center bg-zinc-950/50 sm:items-center sm:p-4" onMouseDown={onClose}>
+      <LapisKembali tutup={onClose} />
       <div
         role="dialog"
         aria-modal="true"

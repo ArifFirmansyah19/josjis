@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PencatatHalaman, useKembali } from "@/lib/kembali";
 import {
   Archive,
   Calculator,
@@ -146,6 +147,7 @@ export default function MksLayoutClient({ nama, unitNama, children }) {
   const [buka, setBuka] = useState(false);
   const { keluar, logout } = useLogout();
   const pathname = usePathname();
+  useKembali(() => setBuka(false), buka);
 
   // tutup laci menu saat pindah halaman
   useEffect(() => {
@@ -154,6 +156,7 @@ export default function MksLayoutClient({ nama, unitNama, children }) {
 
   return (
     <div className="mks-ui flex min-h-screen w-full bg-slate-50 text-zinc-900">
+      <PencatatHalaman />
       {/* overlay HP */}
       <button
         type="button"

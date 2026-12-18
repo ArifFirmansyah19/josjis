@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
+import { namaFileAdvis } from "@/lib/advis-titipan";
 
 /* =========================================================
    FORMAT NOMINAL
@@ -318,11 +319,9 @@ export default function AdvisPelunasanPage() {
   function handleDownload() {
     if (!previewUrl) return;
 
-    const safeName = norekPinjaman.trim().replace(/[^a-zA-Z0-9_-]/g, "");
-
     const link = document.createElement("a");
     link.href = previewUrl;
-    link.download = `Advis_Pelunasan_${safeName || "Debitur"}.pdf`;
+    link.download = namaFileAdvis("Pelunasan", nama);
 
     document.body.appendChild(link);
     link.click();

@@ -72,11 +72,31 @@ export function grayscaleCanvas(canvas) {
   context.putImageData(imageData, 0, 0);
 }
 
-export function getCompressionConfig(level) {
-  const configs = {
-    light: { scale: 1.6, quality: 0.82, min: 0.75, max: 0.9, description: "Kualitas tinggi · kompresi ringan" },
-    medium: { scale: 1.35, quality: 0.68, min: 0.5, max: 0.75, description: "Seimbang antara ukuran dan kualitas" },
-    strong: { scale: 1.05, quality: 0.5, min: 0.25, max: 0.55, description: "Ukuran lebih kecil · kompresi kuat" },
-  };
-  return configs[level] || configs.medium;
-}
+// Batas ukuran yang dipakai proses kantor. Dihitung 1 MB = 1.000.000 byte supaya
+// hasilnya lolos baik di sistem yang memakai hitungan ini maupun 1.048.576 byte.
+export const TARGET_MB = [1, 2];
+export const BYTES_PER_MB = 1_000_000;
+
+/**
+ * Tingkat kualitas dari yang paling jelas ke yang paling kecil.
+ * - "gambar": halaman utuh menjadi satu JPEG.
+ * - "lapis": tulisan disimpan tajam terpisah dari latar (lihat pdf-lapis.js); selLatar
+ *   adalah berapa piksel yang diringkas menjadi satu piksel latar.
+ * Tingkat terakhir adalah batas bawah supaya tulisan tetap terbaca.
+ */
+export const QUALITY_LEVELS = [
+  { jenis: "gambar", dpi: 220, quality: 0.85 },
+  { jenis: "gambar", dpi: 220, quality: 0.75 },
+  { jenis: "gambar", dpi: 200, quality: 0.72 },
+  { jenis: "gambar", dpi: 200, quality: 0.64 },
+  { jenis: "gambar", dpi: 180, quality: 0.62 },
+  { jenis: "gambar", dpi: 180, quality: 0.54 },
+  { jenis: "gambar", dpi: 165, quality: 0.54 },
+  { jenis: "lapis", dpi: 220, selLatar: 2, quality: 0.65 },
+  { jenis: "lapis", dpi: 200, selLatar: 2, quality: 0.6 },
+  { jenis: "lapis", dpi: 200, selLatar: 2, quality: 0.45 },
+  { jenis: "lapis", dpi: 200, selLatar: 3, quality: 0.5 },
+  { jenis: "lapis", dpi: 180, selLatar: 3, quality: 0.42 },
+  { jenis: "lapis", dpi: 165, selLatar: 3, quality: 0.38 },
+  { jenis: "lapis", dpi: 150, selLatar: 3, quality: 0.35 },
+];

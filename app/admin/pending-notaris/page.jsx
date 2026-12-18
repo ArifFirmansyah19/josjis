@@ -24,8 +24,14 @@ import {
   FileSpreadsheet,
   Check,
 } from "lucide-react";
-import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
+import { LapisKembali } from "@/lib/kembali";
+
+// pustaka Excel baru dimuat saat ekspor/impor dipakai
+let XLSX;
+async function muatXlsx() {
+  XLSX ??= await import("xlsx");
+}
 
 const UNITS = [
   {
@@ -941,6 +947,7 @@ export default function PendingNotarisPage() {
 
     try {
       const buffer = await file.arrayBuffer();
+      await muatXlsx();
       const workbook = XLSX.read(buffer, {
         type: "array",
         cellDates: true,
@@ -1290,7 +1297,7 @@ export default function PendingNotarisPage() {
   // EXPORT EXCEL
   // ---------------------------------------------------------
 
-  const exportExcel = () => {
+  const exportExcel = async () => {
     try {
       const headers = getExcelHeaders();
 
@@ -1400,6 +1407,7 @@ export default function PendingNotarisPage() {
         ];
       });
 
+      await muatXlsx();
       const worksheet = XLSX.utils.aoa_to_sheet([
         instructionRow,
         headers,
@@ -1900,6 +1908,7 @@ export default function PendingNotarisPage() {
       {/* FORM TAMBAH / EDIT */}
       {modal && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-3 sm:p-6">
+          <LapisKembali tutup={() => setModal(false)} />
           <form
             onSubmit={saveRecord}
             className="my-4 w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl"
@@ -2417,6 +2426,7 @@ export default function PendingNotarisPage() {
       {/* PILIH PK */}
       {pkModal && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-3">
+          <LapisKembali tutup={() => setPkModal(false)} />
           <div className="w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b p-4">
               <div>
@@ -2474,6 +2484,7 @@ export default function PendingNotarisPage() {
           className="fixed inset-0 z-[55] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-3"
           onClick={() => setDetail(null)}
         >
+          <LapisKembali tutup={() => setDetail(null)} />
           <div
             className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
@@ -2650,6 +2661,7 @@ export default function PendingNotarisPage() {
       {/* PREVIEW IMPORT */}
       {importPreview && (
         <div className="fixed inset-0 z-[75] flex items-center justify-center overflow-y-auto bg-slate-950/60 p-3 sm:p-6">
+          <LapisKembali tutup={() => setImportPreview(null)} />
           <div className="my-5 w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b p-4 sm:p-5">
               <div className="flex min-w-0 items-center gap-3">
@@ -2789,6 +2801,7 @@ export default function PendingNotarisPage() {
       {/* KONFIRMASI HAPUS */}
       {deleteTarget && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4">
+          <LapisKembali tutup={() => setDeleteTarget(null)} />
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
             <h3 className="font-bold text-slate-900">
               Hapus data Pending Notaris?

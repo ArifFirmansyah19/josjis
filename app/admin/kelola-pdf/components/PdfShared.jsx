@@ -42,7 +42,7 @@ export function SmallActionButton({ children, onClick, disabled, danger, title }
 }
 
 export function PdfNotes() {
-  return <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4"><div className="flex gap-3"><Info className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" /><div className="text-[11px] leading-5 text-zinc-500"><div className="font-semibold text-zinc-700">Catatan</div><ul className="mt-1 list-disc space-y-0.5 pl-4"><li>File asli tidak ditimpa; hasil dibuat sebagai file baru.</li><li>Kompresi merasterisasi halaman sehingga teks tidak bisa dipilih atau dicari lagi.</li><li>PDF yang sangat panjang membutuhkan memori dan waktu lebih banyak untuk membuat preview.</li><li>Pada HP, lokasi penyimpanan mengikuti dukungan browser.</li></ul></div></div></div>;
+  return <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4"><div className="flex gap-3"><Info className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" /><div className="text-[11px] leading-5 text-zinc-500"><div className="font-semibold text-zinc-700">Catatan</div><ul className="mt-1 list-disc space-y-0.5 pl-4"><li>File asli tidak ditimpa; hasil dibuat sebagai file baru.</li><li>Kompres PDF mencari kualitas paling jelas yang muat di ukuran pilihan. Bila halaman perlu dijadikan gambar, teksnya tidak bisa dipilih atau dicari lagi.</li><li>PDF yang sangat panjang membutuhkan memori dan waktu lebih banyak untuk membuat preview.</li><li>Pada HP, lokasi penyimpanan mengikuti dukungan browser.</li></ul></div></div></div>;
 }
 
 export { formatBytes };

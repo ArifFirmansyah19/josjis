@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { PDFDocument } from "pdf-lib";
 import {
   ArrowLeft,
   Download,
@@ -22,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
+import { angkaRupiah, bacaTitipanAdvis, namaFileAdvis } from "@/lib/advis-titipan";
 import { supabase } from "@/lib/supabase";
 
 /* =========================================================
@@ -309,14 +309,15 @@ function ambilDataBaris2A(row, recordId, index) {
   const nama = textValue(row?.[INDEX_2A.nama]);
   const norekPinjaman = textValue(row?.[INDEX_2A.norekPinjaman]);
   const norekTabungan = textValue(row?.[INDEX_2A.norekTabungan]);
-  const totalTunggakan = textValue(row?.[INDEX_2A.totalTunggakan]);
+  // angka desimal (5910034.14) tidak boleh terbaca sebagai 591.003.414
+  const totalTunggakan = angkaRupiah(row?.[INDEX_2A.totalTunggakan]);
 
   return {
     key: `${recordId}-${norekPinjaman || index}`,
     nama,
     norekPinjaman,
     norekTabungan,
-    nominal: formatNominal(totalTunggakan),
+    nominal: totalTunggakan ? formatNominal(Math.trunc(totalTunggakan)) : "",
     namaMks: textValue(row?.[INDEX_2A.namaMks]),
   };
 }
@@ -370,6 +371,21 @@ export default function AdvisAngsuranPage() {
 
   const nextId = useRef(2);
   const iframeRef = useRef(null);
+
+  // data debitur dari tombol Advis di Laporan AGF / RaportMU 2A
+  useEffect(() => {
+    const daftar = bacaTitipanAdvis();
+    if (!daftar) return;
+    setDataList(
+      daftar.map((data) => ({
+        ...buatDataKosong(nextId.current++),
+        nama: toTitleCase(data.nama),
+        norekPinjaman: data.norekPinjaman,
+        norekTabungan: data.norekTabungan,
+        nominal: formatNominal(data.nominal),
+      })),
+    );
+  }, []);
 
   /* =======================================================
      AMBIL DATA 2A DARI SUPABASE
@@ -705,6 +721,7 @@ export default function AdvisAngsuranPage() {
     try {
       setLoading(true);
 
+      const { PDFDocument } = await import("pdf-lib");
       const pdfGabungan = await PDFDocument.create();
 
       for (let index = 0; index < dataDenganNominal.length; index++) {
@@ -767,7 +784,10 @@ export default function AdvisAngsuranPage() {
     const link = document.createElement("a");
 
     link.href = previewUrl;
-    link.download = `Advis_Angsuran_${dataList.length}_Data.pdf`;
+    link.download = namaFileAdvis(
+      "Angsuran",
+      dataList.map((item) => item.nama),
+    );
 
     document.body.appendChild(link);
     link.click();
