@@ -34,7 +34,7 @@ export default function FileRaport() {
       {raport ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3">
           <FileSpreadsheet className="h-5 w-5 shrink-0 text-emerald-700" />
-          <div className="min-w-0 flex-1 basis-56">
+          <div className="min-w-0 flex-1 basis-40">
             <p className="text-sm font-bold text-zinc-900">Posisi data {tanggalPanjang(posisiData(raport))}</p>
             <p className="truncate text-xs text-zinc-500" title={raport.name}>
               {raport.name} · {raport.baris.length.toLocaleString("id-ID")} pinjaman JKK 1 dan JKK 2 · diunggah {jamProses(raport.waktu)}

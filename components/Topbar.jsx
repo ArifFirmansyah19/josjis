@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Bell, ChevronDown, Menu, Search, X } from "lucide-react";
+import { ChevronDown, Menu, Search, X } from "lucide-react";
 import MenuAkun from "./akun/MenuAkun";
+import LoncengKerjaan from "./LoncengKerjaan";
 import PencarianGlobal from "./PencarianGlobal";
 import { useUnit } from "./UnitContext";
 
@@ -72,15 +73,7 @@ export default function Topbar({ onMenuClick }) {
           {/* Pemilih unit desktop */}
           <div className="hidden w-[205px] sm:block">{unitSelector}</div>
 
-          {/* Notifikasi selalu terlihat */}
-          <button
-            type="button"
-            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
-            aria-label="Notifikasi"
-          >
-            <Bell className="h-5 w-5" />
-            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" />
-          </button>
+          <LoncengKerjaan />
 
           <MenuAkun />
         </div>

@@ -101,6 +101,7 @@ const menuSections = [
     items: [
       { label: "Preview", href: "/admin/preview-migrasi", icon: FileCheck },
       { label: "Proses Migrasi", href: "/admin/migrasi", icon: FolderKanban },
+      { label: "Daftar Migrasi Legal", href: "/admin/daftar-migrasi-legal", icon: FileText },
     ],
   },
   {
@@ -109,12 +110,12 @@ const menuSections = [
     icon: Landmark,
     items: [
       {
-        label: "Siatomic & Order Agunan",
+        label: "Siatomic & Order Agunan Manual",
         href: "/admin/order-agunan",
         icon: Package,
       },
       {
-        label: "Siatomic Order Migrasi DMS",
+        label: "Siatomic & Order DMS",
         href: "/admin/order-migrasi-dms",
         icon: Package,
       },
@@ -122,11 +123,6 @@ const menuSections = [
         label: "History Order Agunan",
         href: "/admin/history-order-agunan",
         icon: History,
-      },
-      {
-        label: "Daftar Migrasi Legal",
-        href: "/admin/daftar-migrasi-legal",
-        icon: FileText,
       },
       {
         label: "Pending Notaris",

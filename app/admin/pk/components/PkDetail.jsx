@@ -17,6 +17,7 @@ import {
   setBayarSistem,
   statusBayarSetelahGantiJenis,
 } from "./pkData";
+import KirimPreview from "./KirimPreview";
 import SectionDebitur from "./SectionDebitur";
 import SectionPinjaman from "./SectionPinjaman";
 import SectionPasangan from "./SectionPasangan";
@@ -37,7 +38,7 @@ const DONE = new Set(["ADA", "DIVERIFIKASI"]);
  * Panel detail PK. Setiap tab adalah satu komponen section dan hanya
  * tab yang aktif yang dirender, jadi panel tetap ringan.
  */
-export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, onListChange, onDeleted, toast }) {
+export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, onListChange, onDeleted, onKirim, kirimId, preview, toast }) {
   const [data, setData] = useState({ pk: initial || null });
   const [refs, setRefs] = useState({ notaris: [], master: [], asuradur: [] });
   const [loading, setLoading] = useState(true);
@@ -310,6 +311,9 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
 
           {isAdmin && pk ? (
             <div className="mt-3 grid grid-cols-2 gap-2 px-4 sm:flex sm:flex-wrap sm:items-center sm:px-6">
+              {onKirim ? (
+                <KirimPreview pk={pk} status={preview} proses={kirimId === pk.id} onKirim={onKirim} className="col-span-2 h-11 sm:h-9" />
+              ) : null}
               <button type="button" onClick={toggleKunci} disabled={busy} className={`${btnGhost} !h-10 !px-3 !text-xs sm:!h-9`}>
                 {dikunci ? <LockOpen size={14} /> : <Lock size={14} />}
                 {dikunci ? "Buka kunci data" : "Kunci data"}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  ChevronDown,
   Loader2,
   RefreshCw,
   Database,
@@ -470,10 +471,10 @@ export default function DataKol() {
 
   const kata = cari.trim().toLowerCase();
   const saring = Boolean(unitF || mksF || kolF || kata);
-  const cocok = (item) =>
+  const cocok = (item, kol = kolF) =>
     (!unitF || item.unit === unitF) &&
     (!mksF || item.mks === mksF) &&
-    (!kolF || String(item.row?.[11] ?? "").trim().toUpperCase() === kolF) &&
+    (!kol || String(item.row?.[11] ?? "").trim().toUpperCase() === kol) &&
     (!kata || [item.row?.[6], item.row?.[5], item.row?.[25]].some((v) => String(v ?? "").toLowerCase().includes(kata)));
   const daftarMks = groupedRows
     .filter((group) => group.rows.some((item) => !unitF || item.unit === unitF))
@@ -481,7 +482,7 @@ export default function DataKol() {
 
   // yang terceklis dikumpulkan di kelompok paling atas, sisanya tetap per MKS
   const kelompokTampil = [
-    { key: "terceklis", name: "Terceklis", rows: terpilih.filter(cocok), terceklis: true },
+    { key: "terceklis", name: "Terceklis", rows: terpilih.filter((item) => cocok(item)), terceklis: true },
     ...groupedRows.map((group) => ({
       ...group,
       key: normalizeMksName(group.name),
@@ -514,11 +515,11 @@ export default function DataKol() {
 
   return (
     <>
-      <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+      <section className="rounded-2xl border border-zinc-200 bg-white xl:overflow-hidden xl:shadow-sm">
         {/* HEADER */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-4 sm:px-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-green-50 text-green-700">
+        <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 sm:px-5 xl:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="hidden h-10 w-10 items-center justify-center rounded-xl bg-green-50 text-green-700 xl:flex">
               <Database className="h-5 w-5" />
             </div>
 
@@ -526,14 +527,14 @@ export default function DataKol() {
               <h2 className="text-base font-bold text-zinc-900">
                 Data Kol &gt; 1 Tersimpan
               </h2>
-              <p className="mt-1 text-xs text-zinc-500">
-                Gabungan JKK 1 dan JKK 2
-                {tanggalTersimpan ? ` · disimpan ${tanggalTersimpan}` : ""}
+              <p className="mt-0.5 text-xs text-zinc-500">
+                {unitSummary.map((unit) => `${unit.id.replace("JKK", "JKK ")}: ${formatNumber(unit.totalRows)}`).join(", ")}
+                {tanggalTersimpan ? `, disimpan ${tanggalTersimpan}` : ""}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex shrink-0 gap-2">
           {records.length ? (
             <button
               type="button"
@@ -547,30 +548,32 @@ export default function DataKol() {
                 setKonfirmasi(true);
               }}
               disabled={loading}
-              className="flex h-9 items-center gap-2 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+              aria-label="Bersihkan data"
+              className="flex h-11 w-11 items-center justify-center gap-2 rounded-lg border border-red-200 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50 xl:h-9 xl:w-auto xl:px-3"
             >
               <Trash2 className="h-4 w-4" />
-              Bersihkan data
+              <span className="hidden xl:inline">Bersihkan data</span>
             </button>
           ) : null}
           <button
             type="button"
             onClick={loadData}
             disabled={loading}
-            className="flex h-9 items-center gap-2 rounded-lg border border-zinc-200 px-3 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
+            aria-label="Muat ulang"
+            className="flex h-11 w-11 items-center justify-center gap-2 rounded-lg border border-zinc-200 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 xl:h-9 xl:w-auto xl:px-3"
           >
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <RefreshCw className="h-4 w-4" />
             )}
-            Muat Ulang
+            <span className="hidden xl:inline">Muat Ulang</span>
           </button>
           </div>
         </div>
 
         {/* RINGKASAN */}
-        <div className="grid grid-cols-1 gap-3 border-b border-zinc-200 bg-zinc-50 p-3 sm:grid-cols-3 sm:p-4">
+        <div className="hidden grid-cols-3 gap-3 border-b border-zinc-200 bg-zinc-50 p-4 xl:grid">
           <div className="rounded-xl border border-zinc-200 bg-white p-3">
             <p className="text-xs text-zinc-500">Total Seluruh Data</p>
             <p className="mt-1 text-xl font-bold text-zinc-900">
@@ -611,7 +614,7 @@ export default function DataKol() {
           </div>
         ) : displayedRows > 0 ? (
           <>
-            <div className="grid grid-cols-2 gap-2 border-b border-zinc-200 p-3 sm:px-5 lg:grid-cols-[10rem_14rem_9rem_1fr]">
+            <div className="grid grid-cols-2 gap-2 border-b border-zinc-200 p-3 sm:px-5 xl:grid-cols-[10rem_14rem_9rem_1fr]">
               {[
                 ["Unit", unitF, setUnitF, "JKK 1 dan JKK 2", UNITS.map((u) => [u.id, u.id.replace("JKK", "JKK ")])],
                 ["SGP/MKS", mksF, setMksF, "Semua SGP/MKS", daftarMks.map((n) => [n, n])],
@@ -622,7 +625,7 @@ export default function DataKol() {
                   aria-label={label}
                   value={nilai}
                   onChange={(event) => ubah(event.target.value)}
-                  className="h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-2.5 text-base text-zinc-800 outline-none focus:border-emerald-600 sm:text-sm"
+                  className={`h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-2.5 text-base text-zinc-800 outline-none focus:border-emerald-600 sm:text-sm ${label === "Kol" ? "hidden xl:block" : ""}`}
                 >
                   <option value="">{semuanya}</option>
                   {opsi.map(([v, teks]) => (
@@ -638,11 +641,30 @@ export default function DataKol() {
                 onChange={(event) => setCari(event.target.value)}
                 placeholder="Cari nama atau rekening"
                 aria-label="Cari debitur"
-                className="h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base outline-none focus:border-emerald-600 sm:text-sm"
+                className="order-first col-span-2 h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base outline-none focus:border-emerald-600 sm:text-sm xl:order-none xl:col-span-1"
               />
+              <div className="col-span-2 flex flex-wrap gap-1.5 xl:hidden" role="group" aria-label="Pilih kol">
+                {["", ...KOL_LEBIH_1].map((k) => {
+                  const jumlah = groupedRows.flatMap((group) => group.rows).filter((item) => cocok(item, k)).length;
+                  if (k && !jumlah && kolF !== k) return null;
+                  return (
+                    <button
+                      key={k || "semua"}
+                      type="button"
+                      aria-pressed={kolF === k}
+                      onClick={() => setKolF(k)}
+                      className={`h-11 rounded-lg border px-2 text-sm font-semibold sm:px-3 ${
+                        kolF === k ? "border-[#174C40] bg-[#174C40] text-white" : "border-zinc-300 bg-white text-zinc-700"
+                      }`}
+                    >
+                      {k ? `Kol ${k}` : "Semua"} <span className={kolF === k ? "text-emerald-100" : "text-zinc-500"}>{jumlah}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 sm:px-5">
+            <div className="hidden flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-5 py-3 xl:flex">
               <div>
                 <p className="text-sm font-bold text-zinc-800">
                   {saring ? "Hasil saringan" : "Semua debitur"}
@@ -655,29 +677,33 @@ export default function DataKol() {
 
             </div>
 
-            {/* TABEL RESPONSIF */}
-            <div className="bg-zinc-50 px-2 py-3 sm:px-4 sm:py-4">
+            {/* HP, TABLET, DAN LAYAR SEMPIT: KARTU */}
+            <div className="xl:hidden">
+              {kelompokTampil.length ? (
+                kelompokTampil.map((group) => (
+                  <KelompokKartu
+                    key={group.key}
+                    group={group}
+                    unitGabungan={!unitF}
+                    onSelect={setSelectedItem}
+                    dipilih={dipilih}
+                    statusBaris={statusBaris}
+                    onPilih={pilihBaris}
+                    onAdvis={(item) => setAdvis(dataAdvisKol(item))}
+                  />
+                ))
+              ) : (
+                <p className="px-4 py-12 text-center text-sm text-zinc-500">Tidak ada debitur yang cocok dengan saringan ini.</p>
+              )}
+            </div>
+
+            {/* LAPTOP: TABEL */}
+            <div className="hidden bg-zinc-50 p-4 xl:block">
               <div className="max-h-[650px] overflow-auto rounded-xl border border-zinc-200 bg-white shadow-sm">
                 <table className="w-full table-fixed border-separate border-spacing-0 text-xs">
                   <thead className="sticky top-0 z-20 bg-zinc-100">
-                    {/* HEADER MOBILE */}
-                    <tr className="md:hidden">
-                      <th className="w-[39%] border-b border-zinc-200 bg-zinc-100 px-3 py-3.5 text-left font-bold text-zinc-700">
-                        Nama Debitur
-                      </th>
-                      <th className="w-[18%] border-b border-zinc-200 bg-zinc-100 px-2 py-3.5 text-right font-bold text-zinc-700">
-                        BADE
-                      </th>
-                      <th className="w-[21%] border-b border-zinc-200 bg-zinc-100 px-2 py-3.5 text-left font-bold text-zinc-700">
-                        Produk
-                      </th>
-                      <th className="w-[22%] border-b border-zinc-200 bg-zinc-100 px-3 py-3.5 text-right font-bold text-zinc-700">
-                        Tunggakan
-                      </th>
-                    </tr>
-
                     {/* HEADER DESKTOP */}
-                    <tr className="hidden md:table-row">
+                    <tr>
                       <th className="w-12 border-b border-zinc-200 bg-zinc-100 px-4 py-4 text-center font-bold text-zinc-700">
                         No.
                       </th>
@@ -726,7 +752,7 @@ export default function DataKol() {
               </div>
             </div>
 
-            <div className="border-t border-zinc-200 bg-zinc-50 px-4 py-3">
+            <div className="hidden border-t border-zinc-200 bg-zinc-50 px-4 py-3 xl:block">
               <p className="text-center text-[11px] text-zinc-500">
                 <Eye className="mr-1 inline h-3.5 w-3.5" />
                 Klik baris debitur untuk melihat seluruh detail data.
@@ -857,26 +883,8 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
       {/* HEADER KELOMPOK MKS */}
       <tr className="bg-blue-50">
         <td
-          colSpan={5}
-          className="border-b border-t border-blue-100 px-4 py-3.5 md:hidden"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              {kotakGrup}
-              <span className="truncate text-xs font-bold text-blue-950">
-                {group.name}
-              </span>
-            </div>
-
-            <span className="shrink-0 rounded-full border border-blue-100 bg-white px-3 py-1 text-[10px] font-semibold text-blue-700">
-              {formatNumber(group.rows.length)} debitur
-            </span>
-          </div>
-        </td>
-
-        <td
           colSpan={DESKTOP_COLUMNS.length + 2}
-          className="hidden border-b border-t border-blue-100 px-5 py-3.5 md:table-cell"
+          className="border-b border-t border-blue-100 px-5 py-3.5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -917,57 +925,8 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
             className="group cursor-pointer bg-white transition-colors hover:bg-blue-50/70 active:bg-blue-100"
             title="Klik untuk melihat detail lengkap"
           >
-            {/* MOBILE: NAMA */}
-            <td className="border-b border-zinc-100 px-4 py-4 align-middle md:hidden">
-              <div className="flex items-start gap-2">
-                {kotak}
-                <span className="line-clamp-2 min-w-0 break-words text-xs font-bold leading-5 text-zinc-900">
-                  {row?.[6] || "Nama tidak tersedia"}
-                </span>
-              </div>
-              {status}
-              {group.terceklis ? (
-                <p className="mt-1 break-words text-[10px] text-zinc-500">{item.mks}</p>
-              ) : null}
-
-              <div className="mt-1.5 flex items-center gap-1 text-[10px] text-zinc-400">
-                <span>{item.unit}</span>
-                <span>·</span>
-                <span className="font-medium text-blue-600">Lihat detail</span>
-              </div>
-
-              <TombolAdvis
-                nama={row?.[6]}
-                onClick={() => onAdvis(item)}
-                className="mt-2 !px-2"
-              />
-              <TombolBukaBlokir data={dataBlokirKol(item)} className="mt-1.5 !px-2" />
-            </td>
-
-            {/* MOBILE: BADE */}
-            <td className="border-b border-zinc-100 px-2 py-4 text-right align-middle md:hidden">
-              <span className="whitespace-nowrap text-xs font-semibold tabular-nums text-zinc-800">
-                {formatNumber(row?.[8])}
-              </span>
-            </td>
-
-            {/* MOBILE: PRODUK */}
-            <td className="border-b border-zinc-100 px-2 py-4 align-middle md:hidden">
-              <span className="line-clamp-2 break-words text-[11px] leading-5 text-zinc-600">
-                {row?.[14] || "-"}
-                <b className="block text-zinc-900">Kol {row?.[11] || "-"}</b>
-              </span>
-            </td>
-
-            {/* MOBILE: TUNGGAKAN */}
-            <td className="border-b border-zinc-100 px-3 py-4 text-right align-middle md:hidden">
-              <span className="whitespace-nowrap text-xs font-bold tabular-nums text-zinc-900">
-                {formatNumber(Math.round(Number(row?.[24]) || 0))}
-              </span>
-            </td>
-
             {/* DESKTOP: NOMOR */}
-            <td className="hidden border-b border-zinc-100 px-4 py-4 text-center text-xs text-zinc-400 md:table-cell">
+            <td className="border-b border-zinc-100 px-4 py-4 text-center text-xs text-zinc-400">
               {kotak}
               <span className="mt-1 block">{number}</span>
             </td>
@@ -976,7 +935,7 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
             {DESKTOP_COLUMNS.map((column) => (
               <td
                 key={column.index}
-                className="hidden break-words border-b border-zinc-100 px-3 py-4 text-xs leading-5 text-zinc-700 md:table-cell"
+                className="break-words border-b border-zinc-100 px-3 py-4 text-xs leading-5 text-zinc-700"
               >
                 <span
                   className={
@@ -1005,7 +964,7 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
             ))}
 
             {/* DESKTOP: DETAIL */}
-            <td className="hidden border-b border-zinc-100 px-4 py-4 text-center md:table-cell">
+            <td className="border-b border-zinc-100 px-4 py-4 text-center">
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] font-semibold text-zinc-600 transition group-hover:border-blue-200 group-hover:bg-white group-hover:text-blue-700">
                 <Eye className="h-3.5 w-3.5" />
                 Detail
@@ -1021,5 +980,122 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
         );
       })}
     </>
+  );
+}
+
+const AWAL_TAMPIL = 10;
+const WARNA_KOL = { "2A": "bg-amber-100 text-amber-900", "2B": "bg-orange-100 text-orange-900", "2C": "bg-orange-200 text-orange-950" };
+
+/** Satu MKS di HP: kepala yang ikut menempel saat digulir, lalu kartu debiturnya. */
+function KelompokKartu({ group, unitGabungan, onSelect, onAdvis, dipilih, onPilih, statusBaris }) {
+  const [buka, setBuka] = useState(true);
+  const [tampil, setTampil] = useState(AWAL_TAMPIL);
+  const semuaDipilih = group.rows.every((item) => dipilih.has(item.ceklis));
+  const sisa = group.rows.length - tampil;
+
+  return (
+    <section className="border-b border-zinc-200 last:border-0">
+      <header className="sticky top-16 z-10 flex items-center border-b border-zinc-200 bg-zinc-100 sm:top-20">
+        <label className="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center">
+          <input
+            type="checkbox"
+            checked={semuaDipilih}
+            onChange={() => onPilih(group.rows.map((item) => item.ceklis), !semuaDipilih)}
+            aria-label={`Pilih semua ${group.name}`}
+            className="size-5 accent-emerald-700"
+          />
+        </label>
+        <button
+          type="button"
+          aria-expanded={buka}
+          onClick={() => setBuka((v) => !v)}
+          className="flex h-12 min-w-0 flex-1 items-center justify-between gap-3 pr-4 text-left"
+        >
+          <span className="truncate text-sm font-bold text-zinc-900">{group.name}</span>
+          <span className="flex shrink-0 items-center gap-1.5 text-xs text-zinc-600">
+            {group.rows.length} debitur
+            <ChevronDown className={`h-4 w-4 transition-transform ${buka ? "rotate-180" : ""}`} />
+          </span>
+        </button>
+      </header>
+
+      {buka ? (
+        <ul className="divide-y divide-zinc-200">
+          {group.rows.slice(0, tampil).map((item) => {
+            const row = item.row;
+            const kol = String(row?.[11] ?? "-").trim().toUpperCase();
+            const pilih = dipilih.has(item.ceklis);
+            const cukup = /cukup/i.test(String(row?.[27] ?? ""));
+            return (
+              <li key={item.key} className={pilih ? "bg-emerald-50/70" : "bg-white"}>
+                <div className="flex">
+                  <label className="flex w-12 shrink-0 cursor-pointer justify-center pt-4">
+                    <input
+                      type="checkbox"
+                      checked={pilih}
+                      onChange={() => onPilih([item.ceklis], !pilih)}
+                      aria-label={`Pilih ${row?.[6] || "debitur"}`}
+                      className="size-5 accent-emerald-700"
+                    />
+                  </label>
+                  <button type="button" onClick={() => onSelect(item)} className="min-w-0 flex-1 pb-3 pr-4 pt-3.5 text-left active:bg-zinc-50">
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="min-w-0">
+                        <span className="block break-words text-base font-bold leading-snug text-zinc-900">{row?.[6] || "Nama tidak tersedia"}</span>
+                        <span className="mt-0.5 block text-sm text-zinc-500">
+                          {row?.[14] || "-"}, {row?.[5]}
+                        </span>
+                        {unitGabungan || group.terceklis ? (
+                          <span className="block text-sm text-zinc-500">
+                            {[unitGabungan && item.unit.replace("JKK", "JKK "), group.terceklis && item.mks].filter(Boolean).join(", ")}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className={`shrink-0 rounded-md px-2 py-1 text-xs font-bold ${WARNA_KOL[kol] || "bg-red-100 text-red-800"}`}>Kol {kol}</span>
+                    </span>
+                    <span className="mt-2.5 grid grid-cols-2 gap-3">
+                      <span>
+                        <span className="block text-xs text-zinc-500">Tunggakan</span>
+                        <span className="block text-base font-bold tabular-nums text-red-700">
+                          Rp {formatNumber(Math.round(Number(row?.[24]) || 0))}
+                        </span>
+                      </span>
+                      <span>
+                        <span className="block text-xs text-zinc-500">Bade</span>
+                        <span className="block text-base font-semibold tabular-nums text-zinc-900">{formatNumber(row?.[8])} jt</span>
+                      </span>
+                    </span>
+                    <span className={`mt-1.5 block text-sm ${cukup ? "font-medium text-emerald-800" : "text-zinc-600"}`}>
+                      Saldo AGF Rp {formatNumber(Math.round(Number(row?.[26]) || 0))}
+                      {row?.[27] ? `, ${String(row[27]).replace(/^saldo\s*/i, "").toLowerCase()}` : ""}
+                    </span>
+                    {statusBaris[item.key] ? (
+                      <span className="mt-2 inline-block rounded-md bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">
+                        {statusBaris[item.key]}
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 px-4 pb-4 pl-12">
+                  <TombolAdvis nama={row?.[6]} onClick={() => onAdvis(item)} className="!h-11 w-full !text-sm" />
+                  <TombolBukaBlokir data={dataBlokirKol(item)} className="!h-11 w-full !px-2 !text-sm" />
+                </div>
+              </li>
+            );
+          })}
+          {sisa > 0 ? (
+            <li>
+              <button
+                type="button"
+                onClick={() => setTampil((n) => n + 20)}
+                className="h-12 w-full text-sm font-semibold text-[#174C40] active:bg-zinc-50"
+              >
+                Tampilkan lagi ({sisa} debitur)
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+    </section>
   );
 }

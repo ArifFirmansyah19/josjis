@@ -615,6 +615,14 @@ export async function kirimPreviewMigrasi(pkId) {
   if (error) throw error;
 }
 
+// PK mana saja yang sudah ada di Preview Data Migrasi: { pkId: { dimigrasi_at, jenis_migrasi } }
+export async function fetchStatusPreview(pkIds) {
+  if (!pkIds.length) return {};
+  const { data, error } = await supabase.from("preview_migrasi").select("pk_id, dimigrasi_at, jenis_migrasi").in("pk_id", pkIds);
+  if (error) throw error;
+  return Object.fromEntries(data.map((r) => [r.pk_id, r]));
+}
+
 /* ---------- referensi ---------- */
 
 export async function fetchMksOptions(unitId) {

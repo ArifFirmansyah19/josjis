@@ -19,12 +19,15 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
+import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
+import KartuTertunda from "./AgunanTertunda";
 
 const STATUS_OPTIONS = [
   ["BELUM_LENGKAP", "Belum lengkap"],
   ["PENDING_NOTARIS", "Pending notaris"],
   ["PENGORDERAN_MIGRASI_ULANG", "Pengorderan migrasi ulang"],
+  ["SIAP_MIGRASI", "Siap migrasi"],
   ["SELESAI", "Selesai"],
 ];
 
@@ -476,7 +479,7 @@ function FormModal({
                 onChange={(v) => change("jenis_migrasi", v)}
                 options={[
                   ["DMS", "DMS"],
-                  ["NON_DMS", "Non-DMS"],
+                  ["NON_DMS", "Manual"],
                 ]}
                 required
               />
@@ -808,7 +811,7 @@ function DetailModal({ item, notaris, mksList, onClose, onEdit, onDelete }) {
     ["Tanggal Migrasi", fmtDate(item.tanggal_migrasi)],
     [
       "Jenis Migrasi",
-      item.jenis_migrasi === "NON_DMS" ? "Non-DMS" : item.jenis_migrasi,
+      item.jenis_migrasi === "NON_DMS" ? "Manual" : item.jenis_migrasi,
     ],
     ["Nomor Folder", item.nomor_folder],
 
@@ -994,8 +997,13 @@ export default function DaftarMigrasiLegalPage() {
   const [saving, setSaving] = useState(false);
 
   const [error, setError] = useState("");
+  const [kabar, setKabar] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("SEMUA");
+  useCariUrl((cari) => {
+    setSearch(cari);
+    setStatusFilter("SEMUA");
+  });
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -1033,7 +1041,9 @@ export default function DaftarMigrasiLegalPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
 
-    return records.filter((r) => {
+    const urut = (r) => (r.status_migrasi === "SIAP_MIGRASI" ? 0 : 1);
+
+    return [...records].sort((a, b) => urut(a) - urut(b)).filter((r) => {
       const mksName =
         mksList.find((m) => m.id === r.mks_penanggung_jawab_id)?.nama || "";
 
@@ -1047,6 +1057,9 @@ export default function DaftarMigrasiLegalPage() {
           r.nama_pemilik,
           r.desa,
           r.nomor_folder,
+          r.teks_agunan,
+          r.data_pinjaman?.nomor_pk,
+          r.data_pinjaman?.cif,
           mksName,
         ].some((v) =>
           String(v || "")
@@ -1203,9 +1216,12 @@ export default function DaftarMigrasiLegalPage() {
     }
   }
 
-  const countDone = records.filter(
-    (r) => r.status_migrasi === "SELESAI",
-  ).length;
+  async function sesudahUbah(pesan) {
+    setKabar(pesan);
+    await loadData();
+  }
+
+  const jumlahSiap = records.filter((r) => r.status_migrasi === "SIAP_MIGRASI").length;
 
   return (
     <main className="w-full min-w-0 space-y-5 pb-8 sm:space-y-6">
@@ -1215,7 +1231,7 @@ export default function DaftarMigrasiLegalPage() {
             <Building2 size={16} />
 
             <span className="text-[11px] font-semibold uppercase tracking-wider">
-              Agunan · Legal
+              Migrasi
             </span>
           </div>
 
@@ -1224,8 +1240,7 @@ export default function DaftarMigrasiLegalPage() {
           </h1>
 
           <p className="mt-1 text-sm leading-relaxed text-zinc-500">
-            Monitoring kelengkapan dan proses migrasi dokumen legal setiap
-            agunan.
+            Agunan yang belum ikut dimigrasi, beserta kekurangannya.
           </p>
         </div>
 
@@ -1250,6 +1265,15 @@ export default function DaftarMigrasiLegalPage() {
           {error}
         </div>
       )}
+
+      {kabar ? (
+        <div role="status" className="flex items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <span className="min-w-0 break-words">{kabar}</span>
+          <button type="button" onClick={() => setKabar("")} aria-label="Tutup kabar" className="-my-2 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center">
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
 
       <section className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white">
         <div className="flex flex-col gap-3 border-b border-zinc-100 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-5">
@@ -1295,37 +1319,10 @@ export default function DaftarMigrasiLegalPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 border-b border-zinc-100 p-3 sm:grid-cols-3 sm:p-5">
-          <div className="rounded-xl bg-zinc-50 p-3">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-              Total Agunan
-            </p>
-
-            <p className="mt-1 text-xl font-semibold text-zinc-900">
-              {records.length}
-            </p>
-          </div>
-
-          <div className="rounded-xl bg-zinc-50 p-3">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-              Selesai
-            </p>
-
-            <p className="mt-1 text-xl font-semibold text-zinc-900">
-              {countDone}
-            </p>
-          </div>
-
-          <div className="col-span-2 rounded-xl bg-zinc-50 p-3 sm:col-span-1">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-              Dalam Proses
-            </p>
-
-            <p className="mt-1 text-xl font-semibold text-zinc-900">
-              {records.length - countDone}
-            </p>
-          </div>
-        </div>
+        <p className="border-b border-zinc-100 px-4 py-3 text-sm text-zinc-600 sm:px-5">
+          <strong className="text-zinc-900">{records.length}</strong> agunan,{" "}
+          <strong className="text-emerald-800">{jumlahSiap}</strong> siap dimigrasi
+        </p>
 
         {loading ? (
           <div className="px-4 py-16 text-center">
@@ -1344,11 +1341,12 @@ export default function DaftarMigrasiLegalPage() {
             <p className="mt-4 text-sm font-semibold text-zinc-800">
               {search || statusFilter !== "SEMUA"
                 ? "Data tidak ditemukan"
-                : "Belum ada data migrasi legal"}
+                : `Belum ada data migrasi legal di ${unit === "JKK2" ? "JKK 2" : "JKK 1"}`}
             </p>
 
             <p className="mt-1 text-xs text-zinc-400">
-              Tambahkan data migrasi untuk mulai memantau proses setiap agunan.
+              Agunan yang belum siap masuk ke sini setelah datanya diproses di Preview
+              Migrasi. Untuk unit lain, ganti unit di bar atas.
             </p>
           </div>
         ) : (
@@ -1359,6 +1357,20 @@ export default function DaftarMigrasiLegalPage() {
               const mksName =
                 mksList.find((m) => m.id === r.mks_penanggung_jawab_id)?.nama ||
                 "-";
+
+              if (r.status_agunan) {
+                return (
+                  <KartuTertunda
+                    key={r.id}
+                    item={r}
+                    namaMks={mksName === "-" ? "" : mksName}
+                    namaNotaris={notaris.find((n) => n.id === r.notaris_id)?.nama_notaris}
+                    onUbah={sesudahUbah}
+                    onEdit={() => openEdit(r)}
+                    onHapus={() => deleteData(r)}
+                  />
+                );
+              }
 
               return (
                 <article

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FileStack, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { ArrowRight, FileStack, Pencil, Plus, RefreshCw, Search, Trash2, Undo2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { ConfirmDialog, EmptyState, Skeleton, btnGhost, btnPrimary, useToast } from "../pk/components/ui";
@@ -9,6 +9,7 @@ import { friendlyError, resolveUnit, rupiah, tanggal, unitCandidates } from "../
 import { POSISI_LABEL, STATUS_AGUNAN, ddmmyyyy, titleName } from "./migrasiDocs";
 import DokumenModal from "./DokumenModal";
 import ManualForm from "./ManualForm";
+import ProsesMigrasiModal, { JENIS_MIGRASI } from "./ProsesMigrasiModal";
 
 const PAGE_SIZE = 20;
 const PENGGUNAAN = ["KI", "KMK"];
@@ -87,7 +88,15 @@ function Baris({ label, children }) {
   );
 }
 
-function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, onHapus }) {
+function TandaMigrasi({ row }) {
+  return (
+    <span className="inline-block rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+      {JENIS_MIGRASI[row.jenis_migrasi]} {tanggal(String(row.dimigrasi_at).slice(0, 10))}
+    </span>
+  );
+}
+
+function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, onHapus, onBatal }) {
   const kur = row.jenis_kredit === "KUR";
   const ikat = Boolean(row.jenis_pengikatan);
   return (
@@ -112,9 +121,10 @@ function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, 
               </p>
             </div>
             {row.sumber === "MANUAL" ? (
-              <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">Manual</span>
+              <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">Input sendiri</span>
             ) : null}
           </div>
+          {row.dimigrasi_at ? <TandaMigrasi row={row} /> : null}
 
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-700">
             <span className="font-semibold">{rupiah(row.limit_kredit)}</span>
@@ -173,7 +183,7 @@ function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, 
                 </option>
               ))}
             </select>
-            {row.sumber === "MANUAL" ? (
+            {row.sumber === "MANUAL" && !row.dimigrasi_at ? (
               <button
                 type="button"
                 onClick={onEdit}
@@ -183,14 +193,21 @@ function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, 
                 <Pencil size={16} />
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={onHapus}
-              aria-label={`Hapus ${row.nama_debitur}`}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 active:bg-red-50 active:text-red-600"
-            >
-              <Trash2 size={16} />
-            </button>
+            {row.dimigrasi_at ? (
+              <button type="button" onClick={onBatal} className={`${btnGhost} shrink-0 !px-3`}>
+                <Undo2 size={15} />
+                Batalkan
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onHapus}
+                aria-label={`Hapus ${row.nama_debitur}`}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 active:bg-red-50 active:text-red-600"
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -221,6 +238,9 @@ export default function PreviewMigrasiPage() {
   const [pilih, setPilih] = useState(() => new Set());
   const [manual, setManual] = useState(null); // { row } atau { row: null }
   const [dokumen, setDokumen] = useState(false);
+  const [tab, setTab] = useState("BELUM"); // BELUM | SUDAH dimigrasi
+  const [prosesMigrasi, setProsesMigrasi] = useState(null); // baris yang diproses
+  const [batal, setBatal] = useState(null);
   const [pengawas, setPengawas] = useState(null);
   const [mbcm, setMbcm] = useState(null);
 
@@ -295,13 +315,15 @@ export default function PreviewMigrasiPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
+    const isi = rows.filter((r) => Boolean(r.dimigrasi_at) === (tab === "SUDAH"));
+    if (!q) return isi;
+    return isi.filter((r) =>
       [r.nama_debitur, r.nama_mks, r.rekening_kredit, r.cif, r.nomor_pk, r.nomor_aplikasi, r.agunan_utama, r.agunan_moral, r.notaris]
         .some((v) => String(v || "").toLowerCase().includes(q)),
     );
-  }, [rows, search]);
+  }, [rows, search, tab]);
 
+  const jumlahSudah = rows.filter((r) => r.dimigrasi_at).length;
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const curPage = Math.min(page, totalPages);
   const visible = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
@@ -372,13 +394,31 @@ export default function PreviewMigrasiPage() {
     setHapus(null);
   }
 
+  function gantiTab(nilai) {
+    setTab(nilai);
+    setPage(1);
+    setPilih(new Set());
+  }
+
+  async function konfirmasiBatal() {
+    setDeleting(true);
+    const { error: err } = await supabase.rpc("batalkan_migrasi", { p_preview: batal.id });
+    setDeleting(false);
+    if (err) toast(err.message || "Migrasi gagal dibatalkan.", "error");
+    else {
+      toast(`Migrasi ${batal.nama_debitur} dibatalkan.`);
+      await load(unit);
+    }
+    setBatal(null);
+  }
+
   return (
     <div className="w-full space-y-4 pb-20">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Preview Data Migrasi</h1>
           <p className="mt-0.5 text-xs text-zinc-500">
-            {unit ? `${unit.kode_unit} · ` : ""}PK baru masuk otomatis. Ceklis data untuk membuat BAST, Database Migrasi, dan Cover.
+            {unit ? `${unit.kode_unit} · ` : ""}Data masuk setelah dikirim dari Data PK. Centang data untuk membuat dokumen, lalu proses migrasinya.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">
@@ -391,6 +431,23 @@ export default function PreviewMigrasiPage() {
             Tambah manual
           </button>
         </div>
+      </div>
+
+      <div role="group" aria-label="Status migrasi" className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-200/70 p-1 sm:inline-grid">
+        {[
+          ["BELUM", "Belum dimigrasi", rows.length - jumlahSudah],
+          ["SUDAH", "Sudah dimigrasi", jumlahSudah],
+        ].map(([id, label, jumlah]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={tab === id}
+            onClick={() => gantiTab(id)}
+            className={`h-11 rounded-lg px-4 text-sm font-semibold sm:h-9 ${tab === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
+          >
+            {label} ({jumlah})
+          </button>
+        ))}
       </div>
 
       <div className="relative">
@@ -421,8 +478,8 @@ export default function PreviewMigrasiPage() {
         ) : filtered.length === 0 ? (
           <div className="p-4">
             <EmptyState
-              title={search ? "Tidak ada data yang cocok" : "Belum ada data"}
-              text={search ? "Coba kata kunci lain." : "PK baru akan otomatis muncul di sini, atau tambahkan data manual."}
+              title={search ? "Tidak ada data yang cocok" : tab === "SUDAH" ? "Belum ada yang dimigrasi" : "Belum ada data"}
+              text={search ? "Coba kata kunci lain." : tab === "SUDAH" ? "Data yang sudah diproses akan pindah ke sini." : "Kirim data dari halaman Data PK, atau tambahkan data manual."}
             />
           </div>
         ) : (
@@ -446,10 +503,11 @@ export default function PreviewMigrasiPage() {
                 saving={savingId === row.id}
                 onEdit={() => setManual({ row })}
                 onHapus={() => setHapus(row)}
+                onBatal={() => setBatal(row)}
               />
             ))}
           </ul>
-          <div className="hidden overflow-x-auto md:block">
+          <div className="relative hidden overflow-x-auto md:block">
             <table className="min-w-max text-left text-xs">
               <thead className="bg-zinc-50 font-semibold text-zinc-500">
                 <tr className="border-b border-zinc-200">
@@ -488,8 +546,9 @@ export default function PreviewMigrasiPage() {
                     <td className="px-3 py-2.5 text-zinc-400">
                       {(curPage - 1) * PAGE_SIZE + i + 1}
                       {row.sumber === "MANUAL" ? (
-                        <span className="mt-1 block rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-800">Manual</span>
+                        <span className="mt-1 block rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-800">Input sendiri</span>
                       ) : null}
+                      {row.dimigrasi_at ? <div className="mt-1"><TandaMigrasi row={row} /></div> : null}
                     </td>
                     {COLUMNS.map((c) => (
                       <td
@@ -522,7 +581,7 @@ export default function PreviewMigrasiPage() {
                     ))}
                     <td className="px-3 py-2.5">
                       <div className="flex justify-end gap-1.5">
-                        {row.sumber === "MANUAL" ? (
+                        {row.sumber === "MANUAL" && !row.dimigrasi_at ? (
                           <button
                             type="button"
                             onClick={() => setManual({ row })}
@@ -533,15 +592,22 @@ export default function PreviewMigrasiPage() {
                             <Pencil size={15} />
                           </button>
                         ) : null}
-                        <button
-                          type="button"
-                          onClick={() => setHapus(row)}
-                          aria-label={`Hapus ${row.nama_debitur}`}
-                          title="Hapus dari Preview Migrasi"
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {row.dimigrasi_at ? (
+                          <button type="button" onClick={() => setBatal(row)} className={`${btnGhost} !h-8 !px-2.5 !text-xs`}>
+                            <Undo2 size={14} />
+                            Batalkan migrasi
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setHapus(row)}
+                            aria-label={`Hapus ${row.nama_debitur}`}
+                            title="Hapus dari Preview Migrasi"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -577,22 +643,45 @@ export default function PreviewMigrasiPage() {
 
       {pilih.size > 0 ? (
         <div className="fixed inset-x-0 bottom-0 z-[120] border-t border-zinc-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur sm:bottom-4 sm:left-auto sm:right-4 sm:rounded-xl sm:border">
-          <div className="flex items-center gap-3">
-            <p className="min-w-0 text-sm font-semibold text-zinc-800">{pilih.size} diceklis</p>
-            <button type="button" onClick={() => setPilih(new Set())} className={`${btnGhost} !h-9 !px-3`}>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <p className="min-w-0 flex-1 text-sm font-semibold text-zinc-800 sm:flex-none">{pilih.size} dicentang</p>
+            <button type="button" onClick={() => setPilih(new Set())} className={`${btnGhost} !px-3`}>
               <X size={15} />
-              <span className="hidden sm:inline">Batal</span>
+              Batal
             </button>
-            <button type="button" onClick={() => setDokumen(true)} className={`${btnPrimary} !h-9 flex-1 sm:flex-none`}>
-              <FileStack size={15} />
-              Buat dokumen
-            </button>
+            <div className={`grid w-full gap-2 sm:flex sm:w-auto ${tab === "BELUM" ? "grid-cols-2" : ""}`}>
+              <button type="button" onClick={() => setDokumen(true)} className={`${tab === "BELUM" ? btnGhost : btnPrimary} !px-3`}>
+                <FileStack size={15} />
+                Buat dokumen
+              </button>
+              {tab === "BELUM" ? (
+                <button type="button" onClick={() => setProsesMigrasi(terpilih)} className={`${btnPrimary} !px-3`}>
+                  Proses migrasi
+                  <ArrowRight size={15} />
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : null}
 
       {dokumen && unit ? (
         <DokumenModal rows={terpilih} unit={unit} pengawas={pengawas} mbcm={mbcm} onClose={() => setDokumen(false)} toast={toast} />
+      ) : null}
+
+      {prosesMigrasi ? (
+        <ProsesMigrasiModal rows={prosesMigrasi} unit={unit} onClose={() => setProsesMigrasi(null)} onSelesai={() => load(unit)} />
+      ) : null}
+
+      {batal ? (
+        <ConfirmDialog
+          title="Batalkan migrasi"
+          text={`Data ${batal.nama_debitur} dikeluarkan dari Siatomic ${JENIS_MIGRASI[batal.jenis_migrasi]} dan Migrasi Legal, lalu kembali ke Belum dimigrasi. Nomor notasi, folder, dan raknya ikut hilang.`}
+          confirmLabel="Batalkan migrasi"
+          busy={deleting}
+          onCancel={() => !deleting && setBatal(null)}
+          onConfirm={konfirmasiBatal}
+        />
       ) : null}
 
       {manual && unit ? <ManualForm row={manual.row} unit={unit} onClose={() => setManual(null)} onSave={simpanManual} /> : null}

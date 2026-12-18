@@ -16,6 +16,7 @@ import {
   clearListCache,
   fetchPkExport,
   fetchPkList,
+  fetchStatusPreview,
   friendlyError,
   hapusPk,
   kirimPreviewMigrasi,
@@ -51,6 +52,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [kirimId, setKirimId] = useState(null);
+  const [preview, setPreview] = useState({}); // PK yang sudah ada di Preview Migrasi
   const reqRef = useRef(0);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
@@ -131,6 +133,21 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
     load();
   }, [load]);
 
+  const idTampil = data.rows.map((r) => r.id).join(",");
+  const muatPreview = useCallback(async () => {
+    if (!isAdmin || !idTampil) return;
+    try {
+      const status = await fetchStatusPreview(idTampil.split(","));
+      setPreview((lama) => ({ ...lama, ...Object.fromEntries(idTampil.split(",").map((id) => [id, status[id]])) }));
+    } catch (err) {
+      console.error("Status Preview Migrasi:", err);
+    }
+  }, [isAdmin, idTampil]);
+
+  useEffect(() => {
+    muatPreview();
+  }, [muatPreview]);
+
   /* ----- aksi ----- */
   const setFilter = useCallback((key, value) => {
     setPage(null);
@@ -169,6 +186,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
     setKirimId(pk.id);
     try {
       await kirimPreviewMigrasi(pk.id);
+      setPreview((lama) => ({ ...lama, [pk.id]: { pk_id: pk.id, dimigrasi_at: null } }));
       toast(`Data ${pk.nama_debitur} dikirim ke Preview Data Migrasi.`);
     } catch (err) {
       toast(friendlyError(err, "Data gagal dikirim ke Preview Data Migrasi."), "error");
@@ -270,6 +288,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
             onClick={() => {
               clearListCache();
               load(true);
+              muatPreview();
             }}
             disabled={refreshing}
             className={`${btnGhost} whitespace-nowrap !px-2 !text-xs sm:!px-4 sm:!text-sm`}
@@ -328,6 +347,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
           onDelete={setHapusTarget}
           onKirim={isAdmin ? kirimMigrasi : null}
           kirimId={kirimId}
+          preview={preview}
         />
 
         {data.total > 0 ? (
@@ -370,6 +390,9 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
           onClose={closeDetail}
           onListChange={onListChange}
           onDeleted={afterDelete}
+          onKirim={isAdmin ? kirimMigrasi : null}
+          kirimId={kirimId}
+          preview={preview[openRow.id]}
           toast={toast}
         />
       ) : null}

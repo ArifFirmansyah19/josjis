@@ -1,629 +1,339 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import {
-  ArrowRight,
-  Building2,
-  CalendarClock,
-  CheckCircle2,
-  ChevronRight,
-  ClipboardCheck,
-  Clock3,
-  FileWarning,
-  FolderCheck,
-  PackageCheck,
-  Search,
-  ShieldCheck,
-  Truck,
-} from "lucide-react";
-
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, Loader2, RefreshCw, Search } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
+import { kirimBlokir } from "@/components/admin/BukaBlokir";
+import { useKembali } from "@/lib/kembali";
+import { useKerjaan } from "@/lib/kerjaan";
+import CeklisDebitur from "../pemeriksaan/components/CeklisDebitur";
+import Progres from "../pemeriksaan/components/Progres";
 
-const workItems = [
-  // =========================================================
-  // JKK 1
-  // =========================================================
-  {
-    id: "WORK-001",
-    unit: "JKK1",
-    category: "pk",
-    categoryLabel: "PK Belum Lengkap",
-    code: "PK-002",
-    name: "Dwi Maryati",
-    description: "Data pihak terkait belum lengkap",
-    detail: "Data pasangan dan pemilik agunan belum dilengkapi.",
-    status: "Perlu Tindakan",
-    action: "Lengkapi PK",
-    priority: "normal",
-    date: "23 Sep 2026",
-  },
-  {
-    id: "WORK-002",
-    unit: "JKK1",
-    category: "document",
-    categoryLabel: "Dokumen PK Belum Lengkap",
-    code: "PK-002",
-    name: "Dwi Maryati",
-    description: "3 dokumen belum lengkap",
-    detail: "KTP Pasangan, Advis Asuransi, Dokumen Pengikatan",
-    status: "Perlu Tindakan",
-    action: "Lengkapi Dokumen",
-    priority: "high",
-    date: "23 Sep 2026",
-  },
-  {
-    id: "WORK-003",
-    unit: "JKK1",
-    category: "order",
-    categoryLabel: "Monitoring Order Agunan",
-    code: "ORD-004",
-    name: "Gunawan",
-    description: "Order menunggu pengiriman",
-    detail: "8 agunan siap dikirim ke Cluster.",
-    status: "Perlu Tindakan",
-    action: "Proses Order",
-    priority: "normal",
-    date: "22 Sep 2026",
-  },
-  {
-    id: "WORK-004",
-    unit: "JKK1",
-    category: "migration",
-    categoryLabel: "Monitoring Migrasi",
-    code: "MIG-003",
-    name: "Siti Rahma",
-    description: "Menunggu penerimaan migrasi",
-    detail: "Dokumen sudah dikirim dan belum dikonfirmasi penerimaannya.",
-    status: "Menunggu",
-    action: "Konfirmasi Penerimaan",
-    priority: "high",
-    date: "21 Sep 2026",
-  },
-  {
-    id: "WORK-005",
-    unit: "JKK1",
-    category: "legal",
-    categoryLabel: "Legal & Sertifikat Belum Lengkap",
-    code: "SHM-01345",
-    name: "Yudi Pratama",
-    description: "Legal belum lengkap",
-    detail: "File legal belum lengkap dan sertifikat sudah berada di cabang.",
-    status: "Perlu Tindakan",
-    action: "Lengkapi Legal",
-    priority: "normal",
-    date: "20 Sep 2026",
-  },
-  {
-    id: "WORK-006",
-    unit: "JKK1",
-    category: "notary-ready",
-    categoryLabel: "Siap Diserahkan ke Notaris",
-    code: "SHM-01160",
-    name: "Dwi Maryati",
-    description: "Agunan siap diserahkan",
-    detail: "Dokumen lengkap. Menunggu penyerahan fisik ke Notaris A.",
-    status: "Perlu Tindakan",
-    action: "Serahkan ke Notaris",
-    priority: "high",
-    date: "23 Sep 2026",
-  },
-  {
-    id: "WORK-007",
-    unit: "JKK1",
-    category: "notary",
-    categoryLabel: "Masih di Notaris",
-    code: "SHM-01172",
-    name: "Budi Santoso",
-    description: "Agunan masih berada di Notaris",
-    detail: "Diserahkan ke Notaris A pada 18 Sep 2026.",
-    status: "Menunggu",
-    action: "Follow Up Notaris",
-    priority: "high",
-    date: "18 Sep 2026",
-  },
-  {
-    id: "WORK-008",
-    unit: "JKK1",
-    category: "branch",
-    categoryLabel: "Sudah di Cabang",
-    code: "SHM-01201",
-    name: "Yuni Lestari",
-    description: "Agunan sudah diberikan Notaris",
-    detail: "Diterima di JKK1 dan menunggu konfirmasi lokasi penyimpanan.",
-    status: "Perlu Tindakan",
-    action: "Konfirmasi Lokasi",
-    priority: "normal",
-    date: "22 Sep 2026",
-  },
+const RINGKAS = 5;
+const PER_HALAMAN = 25;
 
-  // =========================================================
-  // JKK 2
-  // =========================================================
-  {
-    id: "WORK-009",
-    unit: "JKK2",
-    category: "pk",
-    categoryLabel: "PK Belum Lengkap",
-    code: "PK-101",
-    name: "Andi Saputra",
-    description: "Data agunan belum lengkap",
-    detail: "Data pemilik agunan dan hubungan dengan debitur belum diisi.",
-    status: "Perlu Tindakan",
-    action: "Lengkapi PK",
-    priority: "normal",
-    date: "23 Sep 2026",
-  },
-  {
-    id: "WORK-010",
-    unit: "JKK2",
-    category: "document",
-    categoryLabel: "Dokumen PK Belum Lengkap",
-    code: "PK-104",
-    name: "Rina Marlina",
-    description: "2 dokumen belum lengkap",
-    detail: "KTP Pasangan dan Dokumen Legal Agunan",
-    status: "Perlu Tindakan",
-    action: "Lengkapi Dokumen",
-    priority: "high",
-    date: "23 Sep 2026",
-  },
-  {
-    id: "WORK-011",
-    unit: "JKK2",
-    category: "order",
-    categoryLabel: "Monitoring Order Agunan",
-    code: "ORD-021",
-    name: "Hendra Wijaya",
-    description: "Menunggu penerimaan agunan",
-    detail: "Order sudah dikirim ke Cluster.",
-    status: "Menunggu",
-    action: "Konfirmasi Penerimaan",
-    priority: "normal",
-    date: "20 Sep 2026",
-  },
-  {
-    id: "WORK-012",
-    unit: "JKK2",
-    category: "migration",
-    categoryLabel: "Monitoring Migrasi",
-    code: "MIG-011",
-    name: "Fajar Hidayat",
-    description: "Dokumen migrasi belum lengkap",
-    detail: "2 dokumen pendukung belum diterima.",
-    status: "Perlu Tindakan",
-    action: "Lengkapi Migrasi",
-    priority: "normal",
-    date: "22 Sep 2026",
-  },
-  {
-    id: "WORK-013",
-    unit: "JKK2",
-    category: "legal",
-    categoryLabel: "Legal & Sertifikat Belum Lengkap",
-    code: "SHM-02218",
-    name: "Dedi Kurniawan",
-    description: "Sertifikat belum diterima",
-    detail: "File legal sudah tersedia tetapi sertifikat fisik belum diterima.",
-    status: "Perlu Tindakan",
-    action: "Tindak Lanjuti Sertifikat",
-    priority: "high",
-    date: "21 Sep 2026",
-  },
-  {
-    id: "WORK-014",
-    unit: "JKK2",
-    category: "notary-ready",
-    categoryLabel: "Siap Diserahkan ke Notaris",
-    code: "SHM-02231",
-    name: "Sari Wulandari",
-    description: "Agunan siap diserahkan",
-    detail:
-      "Dokumen pengikatan sudah lengkap. Menunggu penyerahan ke Notaris B.",
-    status: "Perlu Tindakan",
-    action: "Serahkan ke Notaris",
-    priority: "normal",
-    date: "23 Sep 2026",
-  },
-  {
-    id: "WORK-015",
-    unit: "JKK2",
-    category: "notary",
-    categoryLabel: "Masih di Notaris",
-    code: "SHM-02244",
-    name: "Rina Marlina",
-    description: "Agunan masih berada di Notaris",
-    detail: "Diserahkan ke Notaris B pada 19 Sep 2026.",
-    status: "Menunggu",
-    action: "Follow Up Notaris",
-    priority: "high",
-    date: "19 Sep 2026",
-  },
-  {
-    id: "WORK-016",
-    unit: "JKK2",
-    category: "branch",
-    categoryLabel: "Sudah di Cabang",
-    code: "SHM-02252",
-    name: "Hendra Wijaya",
-    description: "Agunan sudah di cabang",
-    detail: "Diterima dari Notaris B dan menunggu konfirmasi Loker.",
-    status: "Perlu Tindakan",
-    action: "Konfirmasi Lokasi",
-    priority: "normal",
-    date: "22 Sep 2026",
-  },
-];
-
-const categoryConfig = {
-  pk: {
-    label: "PK Belum Lengkap",
-    icon: ClipboardCheck,
-  },
-  document: {
-    label: "Dokumen PK Belum Lengkap",
-    icon: FileWarning,
-  },
-  order: {
-    label: "Order Agunan",
-    icon: Truck,
-  },
-  migration: {
-    label: "Migrasi",
-    icon: PackageCheck,
-  },
-  legal: {
-    label: "Legal & Sertifikat",
-    icon: FolderCheck,
-  },
-  "notary-ready": {
-    label: "Siap ke Notaris",
-    icon: ShieldCheck,
-  },
-  notary: {
-    label: "Masih di Notaris",
-    icon: Building2,
-  },
-  branch: {
-    label: "Sudah di Cabang",
-    icon: CheckCircle2,
-  },
-};
-
-const filters = [
-  { value: "all", label: "Semua" },
-  { value: "action", label: "Perlu Tindakan" },
-  { value: "waiting", label: "Menunggu" },
-  { value: "pk", label: "PK" },
-  { value: "document", label: "Dokumen" },
-  { value: "order", label: "Order Agunan" },
-  { value: "migration", label: "Migrasi" },
-  { value: "legal", label: "Legal & Sertifikat" },
-  { value: "notary-ready", label: "Siap ke Notaris" },
-  { value: "notary", label: "Masih di Notaris" },
-  { value: "branch", label: "Sudah di Cabang" },
-];
-
-function SummaryCard({ icon: Icon, label, value, description }) {
-  return (
-    <div className="rounded-2xl border border-zinc-200 bg-white p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-zinc-500">{label}</p>
-          <p className="mt-2 text-3xl font-semibold tracking-tight text-zinc-950">
-            {value}
-          </p>
-        </div>
-
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700">
-          <Icon className="h-5 w-5" />
-        </div>
-      </div>
-
-      <p className="mt-3 text-xs text-zinc-500">{description}</p>
-    </div>
-  );
-}
-
-function StatusBadge({ status }) {
-  const isAction = status === "Perlu Tindakan";
-
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
-        isAction ? "bg-zinc-900 text-white" : "bg-zinc-100 text-zinc-600"
-      }`}
-    >
-      {status}
-    </span>
-  );
-}
-
-function PriorityBadge({ priority }) {
-  if (priority !== "high") return null;
-
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-700">
-      <CalendarClock className="h-3 w-3" />
-      Prioritas
-    </span>
-  );
-}
+const teksUmur = (hari) => (hari === null || hari === undefined ? "" : hari === 0 ? "hari ini" : `${hari.toLocaleString("id-ID")} hari`);
+const TITIK = { merah: "bg-red-600", kuning: "bg-amber-500", biasa: "bg-zinc-300" };
+const WARNA_UMUR = { merah: "text-red-700 font-semibold", kuning: "text-amber-800 font-medium", biasa: "text-zinc-500" };
+const ARTI = { merah: "Mendesak", kuning: "Perlu perhatian", biasa: "Dipantau" };
 
 export default function MyWorkPage() {
   const { activeUnit } = useUnit();
+  // ganti unit = mulai lagi dari ringkasan
+  return <Kerjaan key={activeUnit.value} activeUnit={activeUnit} />;
+}
 
-  const [activeFilter, setActiveFilter] = useState("all");
-  const [search, setSearch] = useState("");
+function Kerjaan({ activeUnit }) {
+  const { data, memuat, galat, ulang } = useKerjaan(activeUnit.value, 30_000);
+  const [pilih, setPilih] = useState("");
+  const [ceklis, setCeklis] = useState(null);
+  const [beres, setBeres] = useState(() => new Set()); // dibereskan dari sini, sebelum daftar dimuat ulang
+  const [progresKini, setProgresKini] = useState({}); // ceklis yang diisi dari sini: { pkId: jumlah }
+  const [pesan, setPesan] = useState("");
+  const atas = useRef(null);
+  useKembali(() => setPilih(""), Boolean(pilih));
 
-  const unitItems = useMemo(() => {
-    return workItems.filter((item) => item.unit === activeUnit.value);
-  }, [activeUnit.value]);
+  useEffect(() => {
+    if (pilih) atas.current?.scrollIntoView({ block: "start" });
+  }, [pilih]);
 
-  const summary = useMemo(() => {
-    const action = unitItems.filter(
-      (item) => item.status === "Perlu Tindakan",
-    ).length;
+  const kategori = (data?.kategori || []).map((k) => {
+    const item = k.item
+      .filter((i) => !beres.has(i.id))
+      .map((i) => (i.progres && i.id in progresKini ? { ...i, progres: { ...i.progres, jumlah: progresKini[i.id] } } : i))
+      .filter((i) => !i.progres || i.progres.jumlah < i.progres.total);
+    return { ...k, item, merah: item.filter((i) => i.tingkat === "merah").length };
+  });
+  const ada = kategori.filter((k) => k.item.length || k.galat);
+  const mendesak = [...kategori].filter((k) => k.merah).sort((a, b) => b.merah - a.merah);
+  const jumlahMerah = mendesak.reduce((n, k) => n + k.merah, 0);
+  const dibuka = kategori.find((k) => k.id === pilih);
 
-    const waiting = unitItems.filter(
-      (item) => item.status === "Menunggu",
-    ).length;
+  async function tutupBlokir(item) {
+    if (!window.confirm(`Blokiran ${item.nama} sudah ditutup dan kembali ke nilai awal?`)) return;
+    setPesan("");
+    try {
+      await kirimBlokir("PATCH", { id: item.id, unit_kode: activeUnit.code, action: "tutup", ditutup: true });
+      setBeres((s) => new Set(s).add(item.id));
+      ulang();
+    } catch (err) {
+      setPesan(err.message);
+    }
+  }
 
-    const priority = unitItems.filter(
-      (item) => item.priority === "high",
-    ).length;
-
-    return {
-      action,
-      waiting,
-      priority,
-    };
-  }, [unitItems]);
-
-  const filteredItems = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-
-    return unitItems.filter((item) => {
-      const matchFilter =
-        activeFilter === "all" ||
-        (activeFilter === "action" && item.status === "Perlu Tindakan") ||
-        (activeFilter === "waiting" && item.status === "Menunggu") ||
-        item.category === activeFilter;
-
-      const matchSearch =
-        !keyword ||
-        [
-          item.code,
-          item.name,
-          item.description,
-          item.detail,
-          item.categoryLabel,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(keyword);
-
-      return matchFilter && matchSearch;
-    });
-  }, [unitItems, activeFilter, search]);
+  const aksi = { onCeklis: setCeklis, onTutup: tutupBlokir };
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6">
-      {/* HEADER */}
-      <div>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
-                My Work
-              </h1>
+    <div ref={atas} className="mx-auto w-full max-w-6xl scroll-mt-24 space-y-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">My Work</h1>
+          <p className="mt-0.5 text-sm text-zinc-500">{activeUnit.name}</p>
+        </div>
+        <button
+          type="button"
+          onClick={ulang}
+          disabled={memuat}
+          aria-label="Muat ulang"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 sm:h-10 sm:w-10"
+        >
+          <RefreshCw size={16} className={memuat ? "animate-spin" : ""} />
+        </button>
+      </div>
 
-              <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-600">
-                {activeUnit.code}
-              </span>
+      {galat || pesan ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {pesan || galat}
+        </p>
+      ) : null}
+
+      {!data ? (
+        galat ? null : (
+          <div className="space-y-3" aria-busy="true">
+            <div className="h-20 animate-pulse rounded-xl bg-zinc-200/70" />
+            <div className="h-44 animate-pulse rounded-xl bg-zinc-200/70" />
+            <div className="h-64 animate-pulse rounded-xl bg-zinc-200/70" />
+          </div>
+        )
+      ) : dibuka ? (
+        <Rinci key={dibuka.id} k={dibuka} onKembali={() => setPilih("")} {...aksi} />
+      ) : (
+        <>
+          {jumlahMerah ? (
+            <div role="status" className="flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3.5 text-red-900">
+              <AlertTriangle size={20} className="mt-0.5 shrink-0 text-red-700" />
+              <div className="min-w-0">
+                <p className="text-base font-bold">{jumlahMerah.toLocaleString("id-ID")} pekerjaan mendesak</p>
+                <p className="mt-0.5 text-sm">
+                  {mendesak
+                    .slice(0, 3)
+                    .map((k) => `${k.judul} ${k.merah}`)
+                    .join(", ")}
+                  {mendesak.length > 3 ? `, dan ${mendesak.length - 3} jenis lainnya` : ""}.
+                </p>
+              </div>
             </div>
+          ) : ada.length ? (
+            <div role="status" className="flex items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3.5 text-sm font-semibold text-emerald-900">
+              <CheckCircle2 size={20} className="shrink-0 text-emerald-700" /> Tidak ada pekerjaan yang mendesak.
+            </div>
+          ) : null}
 
-            <p className="mt-1 text-sm text-zinc-500">
-              Daftar pekerjaan yang membutuhkan tindakan atau follow-up Anda.
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
-            <p className="text-xs text-zinc-500">Unit aktif</p>
-            <p className="mt-0.5 text-sm font-semibold text-zinc-900">
-              {activeUnit.code} ·{" "}
-              {activeUnit.value === "JKK1"
-                ? "Jambi Kuamang Kuning 1"
-                : "Jambi Kuamang Kuning 2"}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* SUMMARY */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <SummaryCard
-          icon={ClipboardCheck}
-          label="Perlu Tindakan"
-          value={summary.action}
-          description="Pekerjaan yang dapat langsung dikerjakan."
-        />
-
-        <SummaryCard
-          icon={Clock3}
-          label="Menunggu"
-          value={summary.waiting}
-          description="Pekerjaan yang menunggu pihak atau proses lain."
-        />
-
-        <SummaryCard
-          icon={CalendarClock}
-          label="Prioritas"
-          value={summary.priority}
-          description="Pekerjaan yang perlu segera ditindaklanjuti."
-        />
-      </div>
-
-      {/* SEARCH */}
-      <div className="rounded-2xl border border-zinc-200 bg-white p-4">
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            type="text"
-            placeholder="Cari PK / SHM / nama / order / migrasi / kategori..."
-            className="h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-10 pr-4 text-sm outline-none transition placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white"
-          />
-        </div>
-
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
-          {filters.map((filter) => {
-            const active = activeFilter === filter.value;
-
-            return (
+          <section aria-label="Ringkasan pekerjaan" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {kategori.map((k) => (
               <button
-                key={filter.value}
+                key={k.id}
                 type="button"
-                onClick={() => setActiveFilter(filter.value)}
-                className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-medium transition ${
-                  active
-                    ? "bg-zinc-900 text-white"
-                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                onClick={() => setPilih(k.id)}
+                disabled={!k.item.length}
+                className={`flex min-h-24 flex-col justify-between rounded-xl border bg-white px-3.5 py-3 text-left disabled:bg-zinc-50 ${
+                  k.merah ? "border-red-300 hover:bg-red-50/50" : "border-zinc-200 enabled:hover:bg-zinc-50"
                 }`}
               >
-                {filter.label}
+                <span className="text-sm font-medium leading-snug text-zinc-700">{k.judul}</span>
+                <span className="mt-2 flex items-baseline justify-between gap-2">
+                  <span className={`text-2xl font-bold tabular-nums ${k.item.length ? "text-zinc-900" : "text-zinc-400"}`}>
+                    {k.galat ? "-" : k.item.length.toLocaleString("id-ID")}
+                  </span>
+                  {k.merah ? <span className="text-xs font-semibold text-red-700">{k.merah} mendesak</span> : null}
+                  {k.galat ? <span className="text-xs text-red-700">Gagal dimuat</span> : null}
+                </span>
               </button>
-            );
-          })}
-        </div>
-      </div>
+            ))}
+          </section>
 
-      {/* WORK LIST */}
-      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-        <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
-          <div>
-            <h2 className="text-sm font-semibold text-zinc-950">
-              Pekerjaan Aktif
-            </h2>
-
-            <p className="mt-0.5 text-xs text-zinc-500">
-              {filteredItems.length} pekerjaan ditemukan
-            </p>
-          </div>
-        </div>
-
-        {filteredItems.length === 0 ? (
-          <div className="flex min-h-72 flex-col items-center justify-center px-6 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-zinc-100">
-              <CheckCircle2 className="h-5 w-5 text-zinc-500" />
+          {ada.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center">
+              <CheckCircle2 size={28} className="mx-auto text-emerald-700" />
+              <p className="mt-3 text-sm font-semibold text-zinc-900">Semua pekerjaan di unit ini sudah beres</p>
             </div>
-
-            <p className="mt-4 text-sm font-semibold text-zinc-900">
-              Tidak ada pekerjaan
-            </p>
-
-            <p className="mt-1 max-w-sm text-xs leading-5 text-zinc-500">
-              Tidak ada pekerjaan yang sesuai dengan filter atau pencarian saat
-              ini.
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-zinc-100">
-            {filteredItems.map((item) => {
-              const config = categoryConfig[item.category];
-              const Icon = config.icon;
-
-              return (
-                <div
-                  key={item.id}
-                  className="group p-5 transition hover:bg-zinc-50"
-                >
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-                    {/* ICON */}
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700">
-                      <Icon className="h-5 w-5" />
-                    </div>
-
-                    {/* CONTENT */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-zinc-500">
-                          {item.categoryLabel}
-                        </span>
-
-                        <StatusBadge status={item.status} />
-
-                        <PriorityBadge priority={item.priority} />
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <h3 className="text-sm font-semibold text-zinc-950">
-                          {item.code}
-                        </h3>
-
-                        <span className="text-zinc-300">•</span>
-
-                        <span className="text-sm text-zinc-700">
-                          {item.name}
-                        </span>
-                      </div>
-
-                      <p className="mt-1 text-sm text-zinc-700">
-                        {item.description}
-                      </p>
-
-                      <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-500">
-                        {item.detail}
-                      </p>
-
-                      <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
-                        <span>{item.id}</span>
-                        <span>•</span>
-                        <span>{item.date}</span>
-                      </div>
-                    </div>
-
-                    {/* ACTION */}
-                    <div className="shrink-0 lg:w-52">
+          ) : (
+            <div className="space-y-4">
+              {ada
+                .filter((k) => k.item.length)
+                .sort((a, b) => Boolean(b.merah) - Boolean(a.merah))
+                .map((k) => (
+                  <section key={k.id} className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+                    <Judul k={k} />
+                    <Daftar item={k.item.slice(0, RINGKAS)} {...aksi} />
+                    {k.item.length > RINGKAS ? (
                       <button
                         type="button"
-                        className="flex h-10 w-full items-center justify-between rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-100"
+                        onClick={() => setPilih(k.id)}
+                        className="h-12 w-full border-t border-zinc-200 text-sm font-semibold text-[#174C40] hover:bg-zinc-50"
                       >
-                        <span>{item.action}</span>
-                        <ChevronRight className="h-4 w-4 text-zinc-400" />
+                        Lihat semua ({k.item.length.toLocaleString("id-ID")})
                       </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                    ) : null}
+                  </section>
+                ))}
+            </div>
+          )}
+        </>
+      )}
 
-      {/* INFO */}
-      <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-5">
-        <div className="flex gap-3">
-          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-zinc-600">
-            <ArrowRight className="h-4 w-4" />
-          </div>
-
-          <div>
-            <p className="text-sm font-semibold text-zinc-900">
-              My Work mengikuti kondisi workflow
-            </p>
-
-            <p className="mt-1 max-w-4xl text-xs leading-5 text-zinc-500">
-              Daftar ini bukan database pekerjaan terpisah. Nantinya setiap item
-              akan muncul otomatis berdasarkan kondisi PK, dokumen, agunan,
-              order, migrasi, legal, sertifikat, Notaris, dan lokasi
-              penyimpanan. Setelah pekerjaan selesai, item otomatis hilang dari
-              My Work.
-            </p>
-          </div>
-        </div>
-      </div>
+      {ceklis ? (
+        <CeklisDebitur
+          key={ceklis.pk.id}
+          pk={ceklis.pk}
+          namaMks={ceklis.namaMks}
+          grup={ceklis.grup}
+          unit={data.unit}
+          onProgres={(pkId, ids) => setProgresKini((p) => ({ ...p, [pkId]: ids.size }))}
+          onClose={() => {
+            setCeklis(null);
+            ulang();
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function Judul({ k }) {
+  return (
+    <header className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3">
+      <div className="min-w-0">
+        <h2 className="text-sm font-bold text-zinc-900">{k.judul}</h2>
+        <p className="mt-0.5 text-xs text-zinc-500">{k.aturan}</p>
+      </div>
+      {k.merah ? (
+        <span className="shrink-0 rounded-md bg-red-100 px-2 py-1 text-xs font-semibold text-red-800">{k.merah} mendesak</span>
+      ) : null}
+    </header>
+  );
+}
+
+function Rinci({ k, onKembali, ...aksi }) {
+  const [cari, setCari] = useState("");
+  const [tingkat, setTingkat] = useState("");
+  const [tampil, setTampil] = useState(PER_HALAMAN);
+  const kata = cari.trim().toLowerCase();
+  const item = k.item.filter((i) => (!tingkat || i.tingkat === tingkat) && (!kata || `${i.nama} ${i.info}`.toLowerCase().includes(kata)));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" onClick={onKembali} className="inline-flex h-11 items-center gap-2 text-sm font-semibold text-zinc-700 hover:text-zinc-950">
+          <ArrowLeft size={17} /> Semua pekerjaan
+        </button>
+        <Link href={k.halaman} className="inline-flex h-11 items-center gap-1 text-sm font-semibold text-[#174C40] hover:underline">
+          Buka halamannya <ChevronRight size={16} />
+        </Link>
+      </div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_13rem]">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <input
+            type="search"
+            value={cari}
+            onChange={(e) => {
+              setCari(e.target.value);
+              setTampil(PER_HALAMAN);
+            }}
+            placeholder="Cari nama atau keterangan"
+            aria-label="Cari pekerjaan"
+            className="h-11 w-full rounded-lg border border-zinc-300 bg-white pl-9 pr-3 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm"
+          />
+        </div>
+        <select
+          value={tingkat}
+          onChange={(e) => {
+            setTingkat(e.target.value);
+            setTampil(PER_HALAMAN);
+          }}
+          aria-label="Tingkat"
+          className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm"
+        >
+          <option value="">Semua tingkat</option>
+          {Object.entries(ARTI).map(([v, teks]) => (
+            <option key={v} value={v}>
+              {teks} ({k.item.filter((i) => i.tingkat === v).length})
+            </option>
+          ))}
+        </select>
+      </div>
+      <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+        <Judul k={k} />
+        {item.length ? (
+          <Daftar item={item.slice(0, tampil)} {...aksi} />
+        ) : (
+          <p className="px-4 py-10 text-center text-sm text-zinc-500">
+            {k.item.length ? "Tidak ada yang cocok." : "Semua sudah beres."}
+          </p>
+        )}
+        {item.length > tampil ? (
+          <button
+            type="button"
+            onClick={() => setTampil((n) => n + PER_HALAMAN)}
+            className="h-12 w-full border-t border-zinc-200 text-sm font-semibold text-[#174C40] hover:bg-zinc-50"
+          >
+            Tampilkan lagi ({(item.length - tampil).toLocaleString("id-ID")})
+          </button>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+function Daftar({ item, onCeklis, onTutup }) {
+  const [sibuk, setSibuk] = useState("");
+
+  return (
+    <ul className="divide-y divide-zinc-100">
+      {item.map((i) => {
+        const isi = (
+          <>
+            <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${TITIK[i.tingkat]}`} aria-label={ARTI[i.tingkat]} role="img" />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 break-words text-sm font-semibold text-zinc-900">{i.nama || "Tanpa nama"}</span>
+                <span className={`shrink-0 text-xs tabular-nums ${WARNA_UMUR[i.tingkat]}`}>{teksUmur(i.umur)}</span>
+              </span>
+              {i.info ? <span className="mt-0.5 block break-words text-xs leading-5 text-zinc-600">{i.info}</span> : null}
+              {i.progres ? (
+                <span className="mt-1.5 block sm:max-w-xs">
+                  <Progres {...i.progres} />
+                </span>
+              ) : null}
+            </span>
+          </>
+        );
+        const kelas = "flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left hover:bg-zinc-50 focus-visible:bg-zinc-50 focus-visible:outline-none";
+        return (
+          <li key={i.id} className="flex items-stretch">
+            {i.ceklis ? (
+              <button type="button" onClick={() => onCeklis(i.ceklis)} className={kelas}>
+                {isi}
+                <ChevronRight size={17} className="mt-0.5 shrink-0 text-zinc-400" />
+              </button>
+            ) : (
+              <Link href={i.href} className={kelas}>
+                {isi}
+                <ChevronRight size={17} className="mt-0.5 shrink-0 text-zinc-400" />
+              </Link>
+            )}
+            {i.bisaDitutup ? (
+              <span className="flex shrink-0 items-center pr-3">
+                <button
+                  type="button"
+                  disabled={Boolean(sibuk)}
+                  onClick={async () => {
+                    setSibuk(i.id);
+                    await onTutup(i);
+                    setSibuk("");
+                  }}
+                  aria-label={`Tutup blokiran ${i.nama}`}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#174C40] px-3 text-xs font-semibold text-[#174C40] hover:bg-emerald-50 disabled:opacity-60"
+                >
+                  {sibuk === i.id ? <Loader2 size={14} className="animate-spin" /> : null} Sudah ditutup
+                </button>
+              </span>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

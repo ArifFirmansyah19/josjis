@@ -31,7 +31,7 @@ const tgl = (iso) =>
   iso
     ? new Date(iso).toLocaleString("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })
     : "";
-const nomorTampil = (r) => (ada(r.label) ? r.label : r.no_urut ?? "–");
+const nomorTampil = (r) => (ada(r.label) ? r.label : "belum diisi");
 
 // foto -> JPEG ringan (maks. sisi 1800px)
 async function kompres(file) {
@@ -282,9 +282,9 @@ function SheetOrder({ r, nama, onTutup, onSelesai, toast }) {
       sub={`No ${nomorTampil(r)} · ${r.rekening_pinjaman || "-"}`}
       onTutup={onTutup}
       kaki={
-        <button type="button" onClick={kirim} disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#174C40] text-[15px] font-semibold text-white disabled:opacity-60">
+        <button type="button" onClick={kirim} disabled={busy || !ada(r.label)} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#174C40] text-[15px] font-semibold text-white disabled:opacity-60">
           {busy ? <Loader2 size={17} className="animate-spin" /> : <Lock size={17} />}
-          Kunci &amp; kirim ke Admin
+          {ada(r.label) ? "Kunci & kirim ke Admin" : "Belum bisa diorder, nomornya belum diisi Admin"}
         </button>
       }
     >

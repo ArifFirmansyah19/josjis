@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { requireActiveAdmin } from "@/lib/migrasi-admin-auth";
+import { lengkapiLegal, migrasikanLegal, ubahStatusLegal } from "@/lib/migrasi-legal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,6 +10,7 @@ const STATUSES = [
   "BELUM_LENGKAP",
   "PENDING_NOTARIS",
   "PENGORDERAN_MIGRASI_ULANG",
+  "SIAP_MIGRASI",
   "SELESAI",
 ];
 
@@ -151,8 +153,8 @@ function makePayload(body: AnyRecord) {
     throw new Error("Nomor rekening pinjaman wajib diisi.");
   }
 
-  if (!["KUR", "KUM"].includes(jenisPinjaman)) {
-    throw new Error("Jenis pinjaman harus KUR atau KUM.");
+  if (!["KUR", "KUM", "KPP", "KSM"].includes(jenisPinjaman)) {
+    throw new Error("Jenis pinjaman harus KUR, KUM, KPP, atau KSM.");
   }
 
   if (!["DMS", "NON_DMS"].includes(jenisMigrasi)) {
@@ -520,9 +522,15 @@ export async function GET(request: NextRequest) {
         .sort((a, b) => a.nama.localeCompare(b.nama, "id"));
     }
 
+    const namaNotaris = new Map(
+      (notarisResult.data || []).map((n: AnyRecord) => [n.id, n.nama_notaris]),
+    );
+
     return NextResponse.json({
       success: true,
-      data: rowsResult.data || [],
+      data: (rowsResult.data || []).map((row: AnyRecord) =>
+        lengkapiLegal(row, namaNotaris.get(row.notaris_id)),
+      ),
       notaris: notarisResult.data || [],
       mks: mksList,
     });
@@ -605,12 +613,26 @@ export async function PATCH(request: NextRequest) {
 
     const { data: existing, error: findError } = await supabaseAdmin
       .from("daftar_migrasi_legal")
-      .select("id,unit_id,kode_unit")
+      .select("*")
       .eq("id", id)
       .maybeSingle();
 
     if (findError || !existing) {
       return fail("Data tidak ditemukan.", 404);
+    }
+
+    if (existing.preview_id) {
+      return fail("Data ini mengikuti Data PK. Pakai tombol Ubah status agunan.");
+    }
+
+    if (body?.aksi === "status") {
+      const status = await ubahStatusLegal(supabaseAdmin, existing, body, auth.userId);
+      return NextResponse.json({ success: true, status });
+    }
+
+    if (body?.aksi === "migrasikan") {
+      const hasil = await migrasikanLegal(supabaseAdmin, existing);
+      return NextResponse.json({ success: true, hasil });
     }
 
     const payload = makePayload(body);
@@ -626,6 +648,10 @@ export async function PATCH(request: NextRequest) {
       .from("daftar_migrasi_legal")
       .update({
         ...payload,
+        // alasannya diganti: posisi dan status dibaca ulang dari alasan yang baru
+        ...(payload.alasan_belum_migrasi !== existing.alasan_belum_migrasi
+          ? { posisi_agunan: null, status_agunan: null }
+          : {}),
         updated_by: auth.userId,
       })
       .eq("id", id)
@@ -659,12 +685,16 @@ export async function DELETE(request: NextRequest) {
 
   const { data: existing, error: findError } = await supabaseAdmin
     .from("daftar_migrasi_legal")
-    .select("id,unit_id")
+    .select("id,unit_id,preview_id")
     .eq("id", id)
     .maybeSingle();
 
   if (findError || !existing) {
     return fail("Data tidak ditemukan.", 404);
+  }
+
+  if (existing.preview_id) {
+    return fail("Agunan ini belum dimigrasi. Batalkan migrasinya dari Preview Migrasi.");
   }
 
   const { error } = await supabaseAdmin
