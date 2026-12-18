@@ -89,6 +89,7 @@ const MENUS = [
     name: "BAST MORAL",
     category: "Dokumen PK",
     icon: Files,
+    khususMks: true, // Admin: BAST > BAST Moral Obligasi
   },
   {
     id: "gcg",

@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import { useUnit } from "@/components/UnitContext";
 import { LapisKembali } from "@/lib/kembali";
 
 const today = () => {
@@ -879,6 +880,7 @@ export default function BastNotarisPage() {
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
 
+  const { activeUnit } = useUnit();
   const [unitId, setUnitId] = useState("");
   const [tanggal, setTanggal] = useState(today());
 
@@ -938,10 +940,6 @@ export default function BastNotarisPage() {
         setUnits(unitRes.data || []);
         setPegawai(pegawaiRes.data || []);
         setNotarisList(notarisRes.data || []);
-
-        if (unitRes.data?.length) {
-          setUnitId(unitRes.data[0].id);
-        }
       }
 
       setLoading(false);
@@ -953,6 +951,12 @@ export default function BastNotarisPage() {
       active = false;
     };
   }, []);
+
+  // mengikuti unit aktif di bar atas
+  useEffect(() => {
+    const aktif = units.find((u) => u.kode_unit === activeUnit.value) || units[0];
+    if (aktif) setUnitId(aktif.id);
+  }, [units, activeUnit.value]);
 
   const unit = units.find((u) => u.id === unitId);
 

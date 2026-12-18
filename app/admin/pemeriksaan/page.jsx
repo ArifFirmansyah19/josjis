@@ -1,628 +1,230 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import {
-  ClipboardCheck,
-  Search,
-  CheckSquare,
-  Square,
-  Printer,
-  X,
-  Check,
-  Database,
-  FileCheck2,
-} from "lucide-react";
-import { LapisKembali } from "@/lib/kembali";
-// Contoh data database PK (bisa diganti/diambil dari API / state database PK Anda)
-const INITIAL_PK_DATABASE = [
-  {
-    id: "PK-2026-001",
-    noPk: "PK.1108/KUR/2026/001",
-    noAplikasi: "KUR 11081A051026001",
-    namaDebitur: "SINDU ARIBOWO",
-    nikDebitur: "15092210940003",
-    jenisFasilitas: "KUR Mikro",
-    limitKredit: "Rp 100.000.000",
-    unitKerja: "KCP Muara Bungo",
-  },
-  {
-    id: "PK-2026-002",
-    noPk: "PK.1108/KUM/2026/014",
-    noAplikasi: "KUM 11081B071026014",
-    namaDebitur: "SITI RAHMAWATI",
-    nikDebitur: "1571015508920002",
-    jenisFasilitas: "KUM Modal Kerja",
-    limitKredit: "Rp 250.000.000",
-    unitKerja: "KCP Jambi Sipin",
-  },
-  {
-    id: "PK-2026-003",
-    noPk: "PK.1108/KPP/2026/009",
-    noAplikasi: "KPP 11081C121026009",
-    namaDebitur: "HENDRA KURNIAWAN",
-    nikDebitur: "1502021804880005",
-    jenisFasilitas: "KPP Investasi",
-    limitKredit: "Rp 350.000.000",
-    unitKerja: "KCP Bangko",
-  },
-];
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronRight, RefreshCw, Search } from "lucide-react";
+import { useUnit } from "@/components/UnitContext";
+import { useCariUrl } from "@/lib/cari-url";
+import { fetchMksOptions, friendlyError, resolveUnit, tanggal } from "../pk/components/pkData";
+import CeklisDebitur from "./components/CeklisDebitur";
+import Progres from "./components/Progres";
+import { ambilDaftarDokumen, ambilPk, ambilProgres } from "./components/data";
 
-const DEFAULT_CHECKLIST_ITEMS = [
-  {
-    id: "doc-1",
-    label:
-      "Asli / Salinan Perjanjian Kredit (PK) telah ditandatangani & bermeterai cukup",
-  },
-  {
-    id: "doc-2",
-    label: "Fotokopi e-KTP Debitur & Pasangan (masih berlaku / jelas terbaca)",
-  },
-  {
-    id: "doc-3",
-    label:
-      "Fotokopi Kartu Keluarga (KK) & Buku Nikah / Akta Cerai / Surat Keterangan Belum Menikah",
-  },
-  {
-    id: "doc-4",
-    label: "Surat Keterangan Usaha (SKU) / NIB / Dokumen Legalitas Usaha aktif",
-  },
-  {
-    id: "doc-5",
-    label:
-      "Surat Pernyataan Debitur (OTS / Bukan Kredit Topengan / Tempilan / Percaloan)",
-  },
-  {
-    id: "doc-6",
-    label:
-      "Surat GCG (Good Corporate Governance) telah ditandatangani (2 rangkap)",
-  },
-  {
-    id: "doc-7",
-    label:
-      "Lembar Verifikasi OTS / Video Call & Kolase Foto OTS (Usaha & Rumah)",
-  },
-  {
-    id: "doc-8",
-    label:
-      "Kolase Foto PK & Bukti Penyerahan Buku Tabungan / Kartu ATM / Livin",
-  },
-  {
-    id: "doc-9",
-    label:
-      "Dokumen Agunan / Jaminan (SHM/SHGB/BPKB) & Surat Kuasa / Penyerahan Jaminan",
-  },
-  {
-    id: "doc-10",
-    label:
-      "Bukti Persetujuan Orang Tua / Penjamin / Ahli Waris (jika dipersyaratkan)",
-  },
-  {
-    id: "doc-11",
-    label:
-      "Formulir Aplikasi Kredit, Advis Pencairan & Kelengkapan BI Checking / SLIK",
-  },
-  {
-    id: "doc-12",
-    label: "Dokumen / Catatan Tambahan Khusus Sesuai Ketentuan Komite / Unit",
-  },
-];
+const PER_HALAMAN = 20;
+const pilihan =
+  "h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:h-10 sm:text-sm";
 
-export default function CeklisDokumenPK({ pkDatabase = INITIAL_PK_DATABASE }) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedPk, setSelectedPk] = useState(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+const namaBulan = (kunci) =>
+  new Date(`${kunci}-01T00:00:00`).toLocaleDateString("id-ID", { month: "long", year: "numeric" });
 
-  // Menyimpan status centang & keterangan per item ceklis untuk tiap PK
-  const [checklistByPk, setChecklistByPk] = useState({});
+const KOSONG = { unit: null, mks: [], grup: [], pk: [], progres: {} };
 
-  const filteredPkList = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return pkDatabase;
-    return pkDatabase.filter(
-      (item) =>
-        item.noPk.toLowerCase().includes(q) ||
-        item.noAplikasi.toLowerCase().includes(q) ||
-        item.namaDebitur.toLowerCase().includes(q) ||
-        item.nikDebitur.toLowerCase().includes(q) ||
-        item.unitKerja.toLowerCase().includes(q),
-    );
-  }, [pkDatabase, searchQuery]);
+export default function KelengkapanDokumenPage() {
+  const { activeUnit } = useUnit();
+  // ganti unit = mulai dari awal, supaya data unit lama tidak tersisa
+  return <DaftarKelengkapan key={activeUnit.value} activeUnit={activeUnit} />;
+}
 
-  const getCurrentItems = (pkId) => {
-    if (!pkId) return [];
-    if (checklistByPk[pkId]) return checklistByPk[pkId];
-    return DEFAULT_CHECKLIST_ITEMS.map((item) => ({
-      ...item,
-      checked: false,
-      keterangan: "",
-    }));
-  };
+function DaftarKelengkapan({ activeUnit }) {
+  const [data, setData] = useState(KOSONG);
+  const [memuat, setMemuat] = useState(true);
+  const [error, setError] = useState("");
+  const [cari, setCari] = useState("");
+  const [bulan, setBulan] = useState("");
+  const [mks, setMks] = useState("");
+  const [kondisi, setKondisi] = useState("");
+  const [tampil, setTampil] = useState(PER_HALAMAN);
+  const [dibuka, setDibuka] = useState(null);
+  useCariUrl((teks) => setCari(teks));
 
-  const handleSelectPk = (pk) => {
-    setSelectedPk(pk);
-    setChecklistByPk((prev) => {
-      if (prev[pk.id]) return prev;
-      return {
-        ...prev,
-        [pk.id]: DEFAULT_CHECKLIST_ITEMS.map((item) => ({
-          ...item,
-          checked: false,
-          keterangan: "",
-        })),
-      };
-    });
-  };
+  const muat = useCallback(async () => {
+    setMemuat(true);
+    setError("");
+    try {
+      const unit = await resolveUnit(activeUnit);
+      if (!unit) throw new Error("Unit kerja belum ditentukan.");
+      const [daftarMks, grup, pk, progres] = await Promise.all([
+        fetchMksOptions(unit.id),
+        ambilDaftarDokumen(),
+        ambilPk(unit.id),
+        ambilProgres(unit.id),
+      ]);
+      setData({ unit, mks: daftarMks, grup, pk, progres });
+      if (!grup.length) setError("Daftar dokumen tidak bisa dibaca. Muat ulang halaman ini.");
+    } catch (err) {
+      setError(friendlyError(err, "Data kelengkapan gagal dimuat."));
+    } finally {
+      setMemuat(false);
+    }
+  }, [activeUnit]);
 
-  const handleOpenLengkapi = () => {
-    if (!selectedPk) return;
-    setIsModalOpen(true);
-  };
+  useEffect(() => {
+    muat();
+  }, [muat]);
 
-  const toggleItemChecked = (itemId) => {
-    if (!selectedPk) return;
-    setChecklistByPk((prev) => {
-      const current = getCurrentItems(selectedPk.id);
-      const updated = current.map((it) =>
-        it.id === itemId ? { ...it, checked: !it.checked } : it,
-      );
-      return { ...prev, [selectedPk.id]: updated };
-    });
-  };
+  const idDokumen = useMemo(() => data.grup.flatMap((g) => g.dokumen.map((d) => d.id)), [data.grup]);
+  const total = idDokumen.length;
+  const namaMks = useMemo(() => Object.fromEntries(data.mks.map((m) => [m.value, m.label])), [data.mks]);
+  const daftarBulan = useMemo(
+    () => [...new Set(data.pk.map((p) => p.tanggal_pk?.slice(0, 7)).filter(Boolean))].sort().reverse(),
+    [data.pk],
+  );
 
-  const handleKeteranganChange = (itemId, value) => {
-    if (!selectedPk) return;
-    setChecklistByPk((prev) => {
-      const current = getCurrentItems(selectedPk.id);
-      const updated = current.map((it) =>
-        it.id === itemId ? { ...it, keterangan: value } : it,
-      );
-      return { ...prev, [selectedPk.id]: updated };
-    });
-  };
+  // bulan, MKS, dan nama lebih dulu; jumlah lengkap dihitung dari hasil ini
+  const dasar = useMemo(() => {
+    const kata = cari.trim().toLowerCase();
+    return data.pk
+      .filter(
+        (p) =>
+          (!bulan || p.tanggal_pk?.startsWith(bulan)) &&
+          (!mks || p.mks_id === mks) &&
+          (!kata || [p.nama_debitur, p.nomor_pk, p.nomor_aplikasi, p.nomor_ktp].some((v) => v?.toLowerCase().includes(kata))),
+      )
+      .map((p) => ({ ...p, jumlah: idDokumen.filter((id) => data.progres[p.id]?.has(id)).length }));
+  }, [data.pk, data.progres, idDokumen, cari, bulan, mks]);
 
-  const handleCheckAll = (value) => {
-    if (!selectedPk) return;
-    setChecklistByPk((prev) => {
-      const current = getCurrentItems(selectedPk.id);
-      const updated = current.map((it) => ({ ...it, checked: value }));
-      return { ...prev, [selectedPk.id]: updated };
-    });
-  };
+  const lengkap = (p) => total > 0 && p.jumlah >= total;
+  const jumlahLengkap = dasar.filter(lengkap).length;
+  const hasil = kondisi ? dasar.filter((p) => lengkap(p) === (kondisi === "lengkap")) : dasar;
+  const disaring = Boolean(cari.trim() || bulan || mks || kondisi);
 
-  const handlePrint = () => {
-    window.print();
-  };
+  const ubahProgres = useCallback(
+    (pkId, ids) => setData((d) => ({ ...d, progres: { ...d.progres, [pkId]: ids } })),
+    [],
+  );
 
-  const activeItems = selectedPk ? getCurrentItems(selectedPk.id) : [];
-  const checkedCount = activeItems.filter((i) => i.checked).length;
+  function ganti(setter) {
+    return (e) => {
+      setter(e.target.value);
+      setTampil(PER_HALAMAN);
+    };
+  }
 
   return (
-    <div className="min-h-screen bg-slate-100 pb-24 md:pb-12 font-sans">
-      {/* Header Sticky Mobile-Friendly */}
-      <header className="sticky top-0 z-30 bg-[#003d79] text-white px-4 py-3.5 shadow-md flex items-center justify-between print:hidden">
-        <div className="flex items-center gap-2.5">
-          <ClipboardCheck className="w-5 h-5 text-amber-400 shrink-0" />
-          <div>
-            <h1 className="text-sm font-bold leading-tight">
-              Ceklis Dokumen PK
-            </h1>
-            <p className="text-[11px] text-blue-200">
-              {selectedPk
-                ? `${selectedPk.noPk} • ${checkedCount}/${activeItems.length} Lengkap`
-                : "Cari PK dari Database PK"}
-            </p>
-          </div>
+    <div className="mx-auto w-full max-w-5xl space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Kelengkapan Dokumen PK</h1>
+          <p className="mt-0.5 text-sm text-zinc-500">{activeUnit.name}</p>
         </div>
-        <div className="hidden md:flex gap-2">
-          <button
-            onClick={handleOpenLengkapi}
-            disabled={!selectedPk}
-            className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-900 font-semibold text-xs px-3.5 py-2 rounded-lg transition"
-          >
-            <FileCheck2 className="w-4 h-4" /> Lengkapi
-          </button>
-          <button
-            onClick={handlePrint}
-            disabled={!selectedPk}
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-100 disabled:opacity-50 text-[#003d79] font-semibold text-xs px-3.5 py-2 rounded-lg transition"
-          >
-            <Printer className="w-4 h-4" /> Unduh PDF / Cetak
-          </button>
-        </div>
-      </header>
-
-      {/* Panel Pencarian & Pemilihan PK dari Database PK */}
-      <section className="max-w-4xl mx-auto px-4 pt-4 space-y-3 print:hidden">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold uppercase tracking-wider text-[#003d79] flex items-center gap-1.5">
-              <Database className="w-4 h-4" /> Cari PK dari Database PK
-            </label>
-            <span className="text-[11px] text-slate-500">
-              {filteredPkList.length} data ditemukan
-            </span>
-          </div>
-
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari No. PK, No. Aplikasi, Nama Debitur, atau NIK..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#003d79] focus:outline-none text-base"
-            />
-          </div>
-
-          {/* Hasil Pencarian PK */}
-          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-            {filteredPkList.length === 0 ? (
-              <div className="text-center py-6 text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                Data PK tidak ditemukan di database PK.
-              </div>
-            ) : (
-              filteredPkList.map((pk) => {
-                const isSelected = selectedPk?.id === pk.id;
-                const pkItems = getCurrentItems(pk.id);
-                const doneCount = pkItems.filter((i) => i.checked).length;
-
-                return (
-                  <div
-                    key={pk.id}
-                    onClick={() => handleSelectPk(pk)}
-                    className={`p-3 rounded-xl border cursor-pointer transition flex items-center justify-between gap-3 ${
-                      isSelected
-                        ? "bg-blue-50 border-[#003d79] ring-1 ring-[#003d79]"
-                        : "bg-slate-50/70 border-slate-200 hover:bg-slate-100"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-bold text-[#003d79]">
-                          {pk.noPk}
-                        </span>
-                        <span className="text-[10px] font-semibold bg-white border border-slate-200 px-2 py-0.5 rounded-full text-slate-600">
-                          {pk.jenisFasilitas}
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-slate-900 truncate mt-0.5">
-                        {pk.namaDebitur}
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        NIK: {pk.nikDebitur} • {pk.limitKredit} • {pk.unitKerja}
-                      </p>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <span
-                        className={`inline-block text-[11px] font-bold px-2.5 py-1 rounded-lg ${
-                          doneCount === pkItems.length
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-900"
-                        }`}
-                      >
-                        {doneCount}/{pkItems.length}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Tombol Lengkapi di Desktop / Tablet */}
-          {selectedPk && (
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
-              <div className="text-xs text-slate-600">
-                Terpilih:{" "}
-                <b className="text-slate-900">{selectedPk.namaDebitur}</b> (
-                {selectedPk.noPk})
-              </div>
-              <button
-                type="button"
-                onClick={handleOpenLengkapi}
-                className="flex items-center gap-1.5 bg-[#003d79] hover:bg-[#002b57] text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-xs shrink-0"
-              >
-                <FileCheck2 className="w-4 h-4 text-amber-400" /> Lengkapi
-                Ceklis
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Area Preview Kertas A4 */}
-      <main className="max-w-5xl mx-auto p-4 overflow-x-auto print:p-0 print:overflow-visible">
-        <div
-          className="bg-white mx-auto shadow-lg border border-slate-200 text-black print:shadow-none print:border-none"
-          style={{
-            width: "210mm",
-            minHeight: "297mm",
-            padding: "14mm 16mm",
-            fontFamily: "Arial, Helvetica, sans-serif",
-            fontSize: "9.5pt",
-            lineHeight: "1.35",
-            boxSizing: "border-box",
-          }}
-        >
-          <h2 className="text-center font-bold text-sm underline uppercase mb-3">
-            CEKLIS KELENGKAPAN DOKUMEN PERJANJIAN KREDIT (PK)
-          </h2>
-
-          {/* Identitas PK */}
-          <table className="w-full border-collapse border border-black mb-3 text-[9pt]">
-            <tbody>
-              <tr>
-                <td className="border border-black px-2.5 py-1 w-36 font-semibold">
-                  Nomor PK
-                </td>
-                <td className="border border-black px-2.5 py-1 font-bold">
-                  :{" "}
-                  {selectedPk?.noPk ||
-                    "................................................"}
-                </td>
-                <td className="border border-black px-2.5 py-1 w-32 font-semibold">
-                  No. Aplikasi
-                </td>
-                <td className="border border-black px-2.5 py-1">
-                  :{" "}
-                  {selectedPk?.noAplikasi ||
-                    "...................................."}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2.5 py-1 font-semibold">
-                  Nama Debitur
-                </td>
-                <td className="border border-black px-2.5 py-1 font-bold">
-                  :{" "}
-                  {selectedPk?.namaDebitur ||
-                    "................................................"}
-                </td>
-                <td className="border border-black px-2.5 py-1 font-semibold">
-                  NIK Debitur
-                </td>
-                <td className="border border-black px-2.5 py-1">
-                  :{" "}
-                  {selectedPk?.nikDebitur ||
-                    "...................................."}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-black px-2.5 py-1 font-semibold">
-                  Jenis / Limit
-                </td>
-                <td className="border border-black px-2.5 py-1">
-                  :{" "}
-                  {selectedPk
-                    ? `${selectedPk.jenisFasilitas} (${selectedPk.limitKredit})`
-                    : "................................................"}
-                </td>
-                <td className="border border-black px-2.5 py-1 font-semibold">
-                  Unit Kerja
-                </td>
-                <td className="border border-black px-2.5 py-1">
-                  :{" "}
-                  {selectedPk?.unitKerja ||
-                    "...................................."}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* Tabel Ceklis Dokumen & Keterangan */}
-          <table className="w-full border-collapse border border-black text-[9pt]">
-            <thead>
-              <tr className="bg-slate-100">
-                <th className="border border-black px-2 py-1.5 w-8 text-center">
-                  No
-                </th>
-                <th className="border border-black px-2.5 py-1.5 text-left">
-                  Item Ceklis Dokumen PK
-                </th>
-                <th className="border border-black px-2 py-1.5 w-16 text-center">
-                  Status
-                </th>
-                <th className="border border-black px-2.5 py-1.5 w-52 text-left">
-                  Keterangan
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {(selectedPk ? activeItems : DEFAULT_CHECKLIST_ITEMS).map(
-                (item, idx) => {
-                  const isChecked = Boolean(item.checked);
-                  return (
-                    <tr key={item.id}>
-                      <td className="border border-black px-2 py-1 text-center align-top">
-                        {idx + 1}
-                      </td>
-                      <td className="border border-black px-2.5 py-1 align-top">
-                        {item.label}
-                      </td>
-                      <td className="border border-black px-2 py-1 text-center font-bold align-top">
-                        {isChecked ? "☑ Ada" : "☐"}
-                      </td>
-                      <td className="border border-black px-2.5 py-1 align-top text-[8.5pt]">
-                        {item.keterangan || ""}
-                      </td>
-                    </tr>
-                  );
-                },
-              )}
-            </tbody>
-          </table>
-
-          {/* Ringkasan & Tanda Tangan */}
-          <div className="mt-3 flex items-center justify-between text-[8.5pt] text-slate-700">
-            <span>
-              Kelengkapan Dokumen:{" "}
-              <b>
-                {checkedCount} /{" "}
-                {activeItems.length || DEFAULT_CHECKLIST_ITEMS.length} Item Terc
-                checklist
-              </b>
-            </span>
-            <span>Dicetak dari Sistem Ceklis PK</span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-8 mt-6 text-center text-[9pt]">
-            <div>
-              <p className="font-semibold">Petugas Pemeriksa</p>
-              <div className="h-14"></div>
-              <p className="underline">
-                (....................................................)
-              </p>
-            </div>
-            <div>
-              <p className="font-semibold">Mengetahui / Menyetujui</p>
-              <div className="h-14"></div>
-              <p className="underline">
-                (....................................................)
-              </p>
-            </div>
-          </div>
-        </div>
-      </main>
-
-      {/* Bottom Floating Bar Mobile */}
-      <div className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 p-3 flex gap-2.5 md:hidden shadow-lg print:hidden">
         <button
           type="button"
-          onClick={handleOpenLengkapi}
-          disabled={!selectedPk}
-          className="flex-1 flex items-center justify-center gap-2 bg-[#003d79] active:bg-[#002b57] disabled:opacity-40 text-white font-bold text-sm py-3 rounded-xl shadow-sm"
+          onClick={muat}
+          disabled={memuat}
+          aria-label="Muat ulang"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 sm:h-10 sm:w-10"
         >
-          <FileCheck2 className="w-4 h-4 text-amber-400" /> Lengkapi
-        </button>
-        <button
-          type="button"
-          onClick={handlePrint}
-          disabled={!selectedPk}
-          className="flex-1 flex items-center justify-center gap-2 bg-amber-500 active:bg-amber-600 disabled:opacity-40 text-slate-900 font-bold text-sm py-3 rounded-xl shadow-sm"
-        >
-          <Printer className="w-4 h-4" /> Unduh PDF
+          <RefreshCw size={16} className={memuat ? "animate-spin" : ""} />
         </button>
       </div>
 
-      {/* MODAL LENGKAPI CEKLIS DOKUMEN PK */}
-      {isModalOpen && selectedPk && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-xs p-0 md:p-4 print:hidden">
-          <LapisKembali tutup={() => setIsModalOpen(false)} />
-          <div className="bg-white w-full md:max-w-xl rounded-t-2xl md:rounded-2xl max-h-[92vh] flex flex-col shadow-2xl">
-            {/* Header Modal */}
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h3 className="font-bold text-slate-800 text-base truncate">
-                  Lengkapi Ceklis — {selectedPk.namaDebitur}
-                </h3>
-                <p className="text-xs text-slate-500 truncate">
-                  {selectedPk.noPk} • {checkedCount}/{activeItems.length} item
-                  dicentang
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-200 bg-white p-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.6fr)_1fr_1fr_1fr]">
+        <div className="relative col-span-2 sm:col-span-3 lg:col-span-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <input
+            type="search"
+            value={cari}
+            onChange={ganti(setCari)}
+            placeholder="Cari nama, nomor PK, NIK"
+            aria-label="Cari debitur"
+            className={`${pilihan} pl-9`}
+          />
+        </div>
+        <select value={bulan} onChange={ganti(setBulan)} aria-label="Bulan PK" className={pilihan}>
+          <option value="">Semua bulan</option>
+          {daftarBulan.map((b) => (
+            <option key={b} value={b}>
+              {namaBulan(b)}
+            </option>
+          ))}
+        </select>
+        <select value={mks} onChange={ganti(setMks)} aria-label="MKS" className={pilihan}>
+          <option value="">Semua MKS</option>
+          {data.mks.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+        <select
+          value={kondisi}
+          onChange={ganti(setKondisi)}
+          aria-label="Kelengkapan"
+          className={`${pilihan} col-span-2 sm:col-span-1`}
+        >
+          <option value="">Lengkap dan belum</option>
+          <option value="belum">Belum lengkap</option>
+          <option value="lengkap">Sudah lengkap</option>
+        </select>
+      </div>
 
-            {/* Aksi Cepat Centang Semua / Kosongkan */}
-            <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-600">Aksi Cepat:</span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleCheckAll(true)}
-                  className="px-2.5 py-1 rounded-lg bg-blue-100 text-[#003d79] font-bold"
-                >
-                  Centang Semua
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleCheckAll(false)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-semibold"
-                >
-                  Reset Centang
-                </button>
-              </div>
-            </div>
+      {error ? <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
 
-            {/* Daftar Ceklis & Kolom Keterangan */}
-            <div className="p-4 overflow-y-auto space-y-3 flex-1">
-              {activeItems.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className={`p-3.5 rounded-xl border transition space-y-2.5 ${
-                    item.checked
-                      ? "bg-emerald-50/50 border-emerald-300"
-                      : "bg-white border-slate-200"
-                  }`}
-                >
+      {memuat && !data.pk.length ? (
+        <div className="space-y-2" aria-busy="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-xl bg-zinc-200/70" />
+          ))}
+        </div>
+      ) : error && !data.pk.length ? null : (
+        <>
+          <p className="text-sm text-zinc-600">
+            <b className="text-zinc-900">{dasar.length}</b> debitur, {jumlahLengkap} lengkap, {dasar.length - jumlahLengkap} belum
+          </p>
+          {hasil.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-zinc-300 bg-white px-4 py-10 text-center text-sm text-zinc-500">
+              {disaring ? "Tidak ada debitur yang cocok dengan pilihan ini." : "Belum ada data PK di unit ini."}
+            </div>
+          ) : (
+            <ul className="divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+              {hasil.slice(0, tampil).map((p) => (
+                <li key={p.id}>
                   <button
                     type="button"
-                    onClick={() => toggleItemChecked(item.id)}
-                    className="w-full flex items-start gap-3 text-left"
+                    onClick={() => setDibuka(p)}
+                    disabled={!total}
+                    className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-zinc-50 focus-visible:bg-zinc-50 focus-visible:outline-none"
                   >
-                    {item.checked ? (
-                      <CheckSquare className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <Square className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" />
-                    )}
-                    <span
-                      className={`text-xs sm:text-sm font-semibold leading-snug ${
-                        item.checked ? "text-slate-900" : "text-slate-700"
-                      }`}
-                    >
-                      {idx + 1}. {item.label}
+                    <span className="min-w-0 flex-1 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] sm:items-center sm:gap-6">
+                      <span className="block min-w-0">
+                        <span className="block truncate text-sm font-semibold text-zinc-900">{p.nama_debitur}</span>
+                        <span className="block truncate text-xs text-zinc-500">{p.nomor_pk || "Nomor PK belum ada"}</span>
+                        <span className="block truncate text-xs text-zinc-500">
+                          {[namaMks[p.mks_id], p.tanggal_pk && tanggal(p.tanggal_pk)].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <span className="mt-2 block sm:mt-0">
+                        <Progres jumlah={p.jumlah} total={total} />
+                      </span>
                     </span>
+                    <ChevronRight size={18} className="shrink-0 text-zinc-400" />
                   </button>
-
-                  {/* Kolom Keterangan */}
-                  <div>
-                    <input
-                      type="text"
-                      value={item.keterangan}
-                      onChange={(e) =>
-                        handleKeteranganChange(item.id, e.target.value)
-                      }
-                      placeholder="Tambahkan keterangan (opsional, misal: menyusul, fotokopi, catatan)..."
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-[#003d79] focus:outline-none text-sm"
-                    />
-                  </div>
-                </div>
+                </li>
               ))}
-            </div>
-
-            {/* Footer Modal */}
-            <div className="p-4 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="w-full flex items-center justify-center gap-2 bg-[#003d79] hover:bg-[#002b57] text-white font-bold py-3 rounded-xl text-sm shadow"
-              >
-                <Check className="w-4 h-4" /> Simpan & Lihat Preview A4
-              </button>
-            </div>
-          </div>
-        </div>
+            </ul>
+          )}
+          {hasil.length > tampil ? (
+            <button
+              type="button"
+              onClick={() => setTampil((n) => n + PER_HALAMAN)}
+              className="h-11 w-full rounded-lg border border-zinc-300 bg-white text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+            >
+              Tampilkan lagi ({hasil.length - tampil} debitur)
+            </button>
+          ) : null}
+        </>
       )}
 
-      {/* Style Khusus Print A4 */}
-      <style>{`
-        @media print {
-          @page {
-            size: A4 portrait;
-            margin: 0;
-          }
-          body {
-            background: white !important;
-          }
-        }
-      `}</style>
+      {dibuka ? (
+        <CeklisDebitur
+          key={dibuka.id}
+          pk={dibuka}
+          namaMks={namaMks[dibuka.mks_id]}
+          unit={data.unit}
+          grup={data.grup}
+          onProgres={ubahProgres}
+          onClose={() => setDibuka(null)}
+        />
+      ) : null}
     </div>
   );
 }

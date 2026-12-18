@@ -409,6 +409,133 @@ function validateForm(body) {
 }
 
 /* =========================================================
+   BLOKIRAN YANG SUDAH DITUTUP
+   Dihapus dari database setiap pukul 00.00 WIB (pg_cron). Di sini yang
+   ditutup sebelum hari ini juga tidak ditampilkan.
+========================================================= */
+
+function belumLewatHari() {
+  const awalHari = new Date(
+    `${getJakartaDate()}T00:00:00+07:00`,
+  ).toISOString();
+
+  return `status_pengembalian.eq.BELUM,status_pengembalian_at.gte.${awalHari}`;
+}
+
+function validateNominal(body) {
+  const awal = parseAmount(body.blokiran_awal, "Blokiran awal");
+  const dibuka = parseAmount(body.blokiran_dibuka, "Nominal buka blokir");
+
+  if (awal.error || dibuka.error) return { error: awal.error || dibuka.error };
+
+  if (!awal.value || !dibuka.value) {
+    return { error: "Blokiran awal dan nominal buka blokir wajib diisi." };
+  }
+
+  if (dibuka.value > awal.value) {
+    return {
+      error: "Nominal buka blokir tidak boleh lebih besar dari blokiran awal.",
+    };
+  }
+
+  return {
+    data: {
+      blokiran_awal: awal.value,
+      blokiran_dibuka: dibuka.value,
+      dikembalikan: dibuka.value,
+      tujuan_bb: String(body.tujuan_bb || "").trim().slice(0, 300) || "Angsuran",
+    },
+  };
+}
+
+/* =========================================================
+   ADMIN: BUKA BLOKIR DARI DATA AGF, 2A, ATAU EASY CALL
+========================================================= */
+
+async function createByAdmin(actor, body) {
+  const nominal = validateNominal(body);
+  if (nominal.error) return jsonError(nominal.error, 400);
+
+  const nama = String(body.nama_debitur || "").trim().slice(0, 200);
+  const pinjaman = String(body.nomor_rekening_pinjaman || "").trim().slice(0, 100);
+  const tabungan = String(body.nomor_rekening_tabungan || "").trim().slice(0, 100);
+
+  if (!nama || !pinjaman) {
+    return jsonError("Nama debitur atau rekening pinjaman belum ada.", 400);
+  }
+
+  const resolved = await resolveUnit(actor, body.unit_kode);
+  if (resolved.error) return jsonError(resolved.error, resolved.status);
+
+  const [{ data: mks, error: mksError }, { data: pengguna, error: adminError }] =
+    await Promise.all([
+      supabaseAdmin
+        .from("mks")
+        .select("id, pegawai:pegawai_id(id, nama, unit_id)")
+        .eq("id", String(body.mks_id || "00000000-0000-0000-0000-000000000000"))
+        .maybeSingle(),
+      supabaseAdmin
+        .from("pengguna")
+        .select("pegawai:pegawai_id(id, nama)")
+        .eq("auth_user_id", actor.user.id)
+        .maybeSingle(),
+    ]);
+
+  if (mksError || mks?.pegawai?.unit_id !== resolved.unit.id) {
+    return jsonError("MKS tidak ditemukan di unit ini.", 400);
+  }
+  if (adminError) throw adminError;
+
+  const { data: ada, error: cekError } = await supabaseAdmin
+    .from(TABLE)
+    .select("id")
+    .eq("unit_id", resolved.unit.id)
+    .eq("nomor_rekening_pinjaman", pinjaman)
+    .eq("status_pengembalian", "BELUM")
+    .limit(1);
+
+  if (cekError) throw cekError;
+  if (ada?.length) {
+    return jsonError(
+      "Debitur ini masih punya blokiran yang belum ditutup. Ubah atau tutup dulu di List Pembukaan Blokir.",
+      409,
+    );
+  }
+
+  const pencatat = pengguna?.pegawai || mks.pegawai;
+  const { data: created, error } = await supabaseAdmin
+    .from(TABLE)
+    .insert({
+      ...nominal.data,
+      tanggal: getJakartaDate(),
+      nama_debitur: nama,
+      nomor_rekening_pinjaman: pinjaman,
+      nomor_rekening_tabungan: tabungan || "-",
+      unit_id: resolved.unit.id,
+      mks_id: mks.id,
+      pemohon_user_id: actor.user.id,
+      pemohon_pegawai_id: pencatat.id,
+      pemohon_nama: pengguna?.pegawai?.nama || "Admin",
+      status_dibuka: "DONE",
+      status_dibuka_oleh: actor.user.id,
+      status_dibuka_at: new Date().toISOString(),
+      status_pengembalian: "BELUM",
+    })
+    .select("*")
+    .single();
+
+  if (error) {
+    console.error("POST buka blokir admin:", error);
+    return jsonError("Data blokir gagal disimpan.", 500);
+  }
+
+  return NextResponse.json(
+    { success: true, row: { ...created, nama_mks: mks.pegawai.nama } },
+    { status: 201 },
+  );
+}
+
+/* =========================================================
    GET: DAFTAR REQUEST DALAM UNIT AKTIF
 ========================================================= */
 
@@ -421,10 +548,28 @@ export async function GET(request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const month = searchParams.get("bulan") || getCurrentMonth();
-    const range = getMonthRange(month);
 
-    if (!range) {
+    // daftar=ringkas: semua unit, untuk penanda di data AGF/2A/EC dan pencarian
+    if (searchParams.get("daftar") === "ringkas") {
+      if (actor.role !== "ADMIN") return jsonError("Khusus Admin.", 403);
+
+      const { data, error } = await supabaseAdmin
+        .from(TABLE)
+        .select(
+          "id, unit_id, tanggal, nama_debitur, nomor_rekening_pinjaman, nomor_rekening_tabungan, status_dibuka, status_pengembalian",
+        )
+        .or(belumLewatHari())
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+      return NextResponse.json({ success: true, rows: data || [] });
+    }
+
+    const month = searchParams.get("bulan") || getCurrentMonth();
+    const semuaBulan = month === "semua";
+    const range = semuaBulan ? null : getMonthRange(month);
+
+    if (!semuaBulan && !range) {
       return jsonError("Format bulan tidak valid.", 400);
     }
 
@@ -440,10 +585,13 @@ export async function GET(request) {
       .from(TABLE)
       .select("*")
       .eq("unit_id", unit.id)
-      .gte("tanggal", range.start)
-      .lt("tanggal", range.end)
+      .or(belumLewatHari())
       .order("tanggal", { ascending: false })
       .order("created_at", { ascending: false });
+
+    if (range) {
+      query = query.gte("tanggal", range.start).lt("tanggal", range.end);
+    }
 
     if (actor.role === "MKS") {
       query = query
@@ -491,7 +639,7 @@ export async function GET(request) {
 }
 
 /* =========================================================
-   POST: MKS MEMBUAT REQUEST
+   POST: MKS MEMBUAT REQUEST, ADMIN MENCATAT BUKA BLOKIR
 ========================================================= */
 
 export async function POST(request) {
@@ -502,11 +650,10 @@ export async function POST(request) {
       return jsonError(actor.error, actor.status);
     }
 
-    if (actor.role !== "MKS") {
-      return jsonError("Hanya MKS yang dapat membuat request.", 403);
-    }
-
     const body = await request.json();
+
+    if (actor.role === "ADMIN") return await createByAdmin(actor, body);
+
     const validated = validateForm(body);
 
     if (validated.error) {
@@ -710,8 +857,36 @@ export async function PATCH(request) {
         is_locked: false,
         locked_at: null,
         locked_by: null,
+        // wajib ada, diperiksa trigger di database
+        unlocked_by: actor.user.id,
+        unlock_reason: "Dibuka oleh Admin",
         updated_at: now,
       };
+    } else if (action === "tutup") {
+      // sudah ditutup = blokiran kembali ke nilai awal
+      const ditutup = body.ditutup === true;
+
+      updateData = {
+        status_pengembalian: ditutup ? "DONE" : "BELUM",
+        status_pengembalian_oleh: ditutup ? actor.user.id : null,
+        status_pengembalian_at: ditutup ? now : null,
+        updated_at: now,
+      };
+
+      if (ditutup && current.status_dibuka !== "DONE") {
+        updateData.status_dibuka = "DONE";
+        updateData.status_dibuka_oleh = actor.user.id;
+        updateData.status_dibuka_at = now;
+      }
+    } else if (action === "ubah") {
+      if (current.is_locked || current.status_pengembalian === "DONE") {
+        return jsonError("Data yang sudah ditutup atau terkunci tidak bisa diubah.", 409);
+      }
+
+      const nominal = validateNominal(body);
+      if (nominal.error) return jsonError(nominal.error, 400);
+
+      updateData = { ...nominal.data, updated_at: now };
     } else {
       const field = body.field;
       const value = body.value;

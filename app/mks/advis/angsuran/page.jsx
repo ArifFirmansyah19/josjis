@@ -380,12 +380,12 @@ export default function AdvisAngsuranPage() {
       setData2A(records);
 
       if (!records.length) {
-        setError2A("Belum ada Data 2A untuk akun Anda.");
+        setError2A("Belum ada Data Kol > 1 untuk akun Anda.");
       }
     } catch (err) {
-      console.error("Gagal mengambil Data 2A:", err);
+      console.error("Gagal mengambil Data Kol > 1:", err);
 
-      setError2A(err?.message || "Gagal mengambil Data 2A dari database.");
+      setError2A(err?.message || "Gagal mengambil Data Kol > 1 dari database.");
     } finally {
       setLoading2A(false);
     }
@@ -839,7 +839,7 @@ export default function AdvisAngsuranPage() {
 
               <span>
                 <span className="block text-sm font-bold">
-                  Ambil dari Data 2A
+                  Ambil dari Data Kol &gt; 1
                 </span>
 
                 <span className="mt-1 block text-xs opacity-75">
@@ -857,7 +857,7 @@ export default function AdvisAngsuranPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-bold text-gray-900">
-                  Ambil Debitur dari Data 2A
+                  Ambil Debitur dari Data Kol &gt; 1
                 </h2>
 
                 <p className="mt-1 text-xs text-gray-500">
@@ -883,7 +883,7 @@ export default function AdvisAngsuranPage() {
             {loading2A ? (
               <div className="flex items-center justify-center gap-2 rounded-xl bg-gray-50 py-8 text-sm text-gray-500">
                 <Loader2 size={18} className="animate-spin" />
-                Mengambil Data 2A...
+                Mengambil Data Kol &gt; 1...
               </div>
             ) : (
               <>
@@ -900,7 +900,7 @@ export default function AdvisAngsuranPage() {
                       <div className="flex items-center gap-2 text-sm text-emerald-900">
                         <Database size={17} />
 
-                        <span className="font-semibold">Data 2A Akun Anda</span>
+                        <span className="font-semibold">Data Kol &gt; 1 Akun Anda</span>
                       </div>
 
                       <span className="text-xs font-semibold text-emerald-700">

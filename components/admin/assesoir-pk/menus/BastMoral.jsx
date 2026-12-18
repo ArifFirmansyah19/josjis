@@ -1225,6 +1225,11 @@ export default function BastMoral({ onBack, mksId = null }) {
   const [metode, setMetode] = useState("manual");
   const [showPicker, setShowPicker] = useState(false);
   const [selectedPk, setSelectedPk] = useState(null);
+  // isian manual mengikuti unit aktif di bar atas
+  useEffect(() => {
+    if (!selectedPk && activeUnit?.value) setUnitCode(activeUnit.value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeUnit?.value]);
   const [kandidat, setKandidat] = useState([]);
   const [infoPemilik, setInfoPemilik] = useState({
     hubungan: "LAINNYA",
@@ -1621,12 +1626,16 @@ export default function BastMoral({ onBack, mksId = null }) {
             <FolderOpen size={16} />
             <span>Administrasi</span>
             <ChevronRight size={14} />
-            <button type="button" onClick={() => onBack?.()}>
-              Assesoir PK
-            </button>
+            {onBack ? (
+              <button type="button" onClick={onBack}>
+                Assesoir PK
+              </button>
+            ) : (
+              <span>BAST</span>
+            )}
           </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-zinc-900">
-            BAST Moral
+            BAST Moral Obligasi
           </h1>
           <p className="mt-1 text-sm text-zinc-500">
             Berita Acara Serah Terima Dokumen Tambahan untuk agunan Moral
@@ -1640,14 +1649,16 @@ export default function BastMoral({ onBack, mksId = null }) {
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onBack?.()}
-        className="inline-flex items-center gap-2 text-sm font-medium text-zinc-600 hover:text-zinc-900"
-      >
-        <ArrowLeft size={17} />
-        Kembali ke menu
-      </button>
+      {onBack ? (
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-2 text-sm font-medium text-zinc-600 hover:text-zinc-900"
+        >
+          <ArrowLeft size={17} />
+          Kembali ke menu
+        </button>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] xl:items-start">
         {/* ============ FORM ============ */}

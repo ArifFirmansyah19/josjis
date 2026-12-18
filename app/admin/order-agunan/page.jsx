@@ -39,6 +39,7 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
+import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
@@ -3021,6 +3022,18 @@ export default function OrderAgunanPage() {
       setLoading(false);
     }
   };
+
+  // unit aktif di bar atas diganti: halaman ini ikut
+  const unitTopbar = activeUnit?.value === "JKK2" ? "JKK 2" : "JKK 1";
+  useEffect(() => {
+    if (identity) handleSelectJkkButton(unitTopbar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unitTopbar]);
+
+  useCariUrl((cari, param) => {
+    setSearchQuery(cari);
+    setStatusFilter(param.get("terkunci") ? "LOCKED" : "ALL");
+  });
 
   useEffect(() => {
     setCurrentPage(1);

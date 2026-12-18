@@ -1,15 +1,15 @@
 "use client";
 
-import { Bell, ChevronDown, Menu, Search, UserRound, X } from "lucide-react";
-
 import { useState } from "react";
+import { Bell, ChevronDown, Menu, Search, X } from "lucide-react";
+import MenuAkun from "./akun/MenuAkun";
+import PencarianGlobal from "./PencarianGlobal";
 import { useUnit } from "./UnitContext";
 
 export default function Topbar({ onMenuClick }) {
-  const { selectedUnit, setSelectedUnit, activeUnit, units } = useUnit();
+  const { selectedUnit, setSelectedUnit, units } = useUnit();
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
 
   const unitSelector = (
     <div className="relative min-w-0">
@@ -48,17 +48,8 @@ export default function Topbar({ onMenuClick }) {
         <div className="min-w-0 flex-1 sm:hidden">{unitSelector}</div>
 
         {/* Pencarian desktop dan tablet */}
-        <div className="relative hidden max-w-xl flex-1 md:block">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Cari PK / CIF / NIK / Nama / SHM..."
-            aria-label="Cari data JOSJIS"
-            className="h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-10 pr-4 text-sm outline-none transition placeholder:text-zinc-400 focus:border-[#174C40] focus:bg-white focus:ring-2 focus:ring-[#174C40]/10"
-          />
+        <div className="hidden max-w-xl flex-1 md:block">
+          <PencarianGlobal />
         </div>
 
         {/* Aksi kanan */}
@@ -91,51 +82,16 @@ export default function Topbar({ onMenuClick }) {
             <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" />
           </button>
 
-          {/* Profil desktop */}
-          <button
-            type="button"
-            className="hidden h-11 items-center gap-2 rounded-xl px-2 transition hover:bg-zinc-100 sm:flex"
-            aria-label="Profil pengguna"
-          >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#174C40] text-white">
-              <UserRound className="h-4 w-4" />
-            </div>
-
-            <div className="hidden text-left lg:block">
-              <p className="text-xs font-semibold text-zinc-900">Superadmin</p>
-              <p className="text-[11px] text-zinc-500">
-                {activeUnit?.code ?? ""}
-              </p>
-            </div>
-          </button>
+          <MenuAkun />
         </div>
       </div>
 
       {/* Pencarian mobile yang bisa dibuka */}
       {searchOpen && (
         <div className="border-t border-zinc-100 px-3 py-3 md:hidden">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              // Input pencarian siap dihubungkan ke fitur pencarian global.
-            }}
-            className="relative"
-          >
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-
-            <input
-              autoFocus
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Cari PK, CIF, NIK, nama, SHM..."
-              aria-label="Cari data JOSJIS"
-              className="h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-10 pr-3 text-sm outline-none transition placeholder:text-zinc-400 focus:border-[#174C40] focus:bg-white focus:ring-2 focus:ring-[#174C40]/10"
-            />
-          </form>
+          <PencarianGlobal autoFocus onPilih={() => setSearchOpen(false)} />
         </div>
       )}
-
     </header>
   );
 }

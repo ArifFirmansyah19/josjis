@@ -23,6 +23,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { LapisKembali } from "@/lib/kembali";
+import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlokir";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
 import { kunciCeklis, useCeklis } from "@/lib/ceklis";
 import {
@@ -357,7 +358,7 @@ function DebtorDetailModal({
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
               {row.mks} · {row.produk} ·{" "}
-              {row.sumber_data === "DUA_A" ? "Data 2A" : "Easycall"}
+              {row.sumber_data === "DUA_A" ? "Data Kol > 1" : "Easycall"}
             </p>
           </div>
 
@@ -537,7 +538,15 @@ function DebtorDetailModal({
   );
 }
 
-export default function LaporanUpgradePage() {
+export default function Page() {
+  return (
+    <BukaBlokirProvider>
+      <LaporanUpgradePage />
+    </BukaBlokirProvider>
+  );
+}
+
+function LaporanUpgradePage() {
   const { activeUnit } = useUnit();
 
   const [unitId, setUnitId] = useState("");
@@ -778,6 +787,16 @@ export default function LaporanUpgradePage() {
     }
   };
 
+  const dataBlokir = (row) => ({
+    nama: row.nama,
+    norekPinjaman: row.rekening,
+    norekTabungan: row.rekening_agf,
+    tunggakan: row.total_tagihan,
+    mks: row.mks,
+    unit: activeUnit?.value,
+    sumber: row.sumber_data === "EASYCALL" ? "Easy Call" : "data Kol > 1",
+  });
+
   /* ceklis beberapa debitur */
   const tercentang = (row) =>
     (row.sumber_data === "EASYCALL" ? ceklisEc : ceklis2A).has(row.ceklis);
@@ -959,7 +978,7 @@ export default function LaporanUpgradePage() {
                 Laporan Upgrade
               </h1>
               <p className="mt-0.5 text-xs text-zinc-500">
-                Data 2A dan Easycall · Rekap otomatis
+                Data Kol &gt; 1 dan Easycall · Rekap otomatis
               </p>
             </div>
           </div>
@@ -967,7 +986,7 @@ export default function LaporanUpgradePage() {
           <p className="mt-3 text-xs text-zinc-500">
             {unitName || activeUnit?.name || "-"} · {getDisplayDate(today)}
             {twoARecords[0] && twoARecords[0].tanggal_data !== today
-              ? ` · Data 2A disimpan ${getDisplayDate(twoARecords[0].tanggal_data)}`
+              ? ` · Data Kol > 1 disimpan ${getDisplayDate(twoARecords[0].tanggal_data)}`
               : ""}
           </p>
         </div>
@@ -998,7 +1017,7 @@ export default function LaporanUpgradePage() {
         <div>
           <h2 className="text-sm font-bold text-zinc-900">Ringkasan</h2>
           <p className="mt-1 text-xs text-zinc-500">
-            Gabungan seluruh data 2A dan Easycall pada unit aktif.
+            Gabungan seluruh data Kol &gt; 1 dan Easycall pada unit aktif.
           </p>
         </div>
 
@@ -1008,7 +1027,7 @@ export default function LaporanUpgradePage() {
             count={summary.total.count}
             amount={summary.total.bade}
             icon={Users}
-            subtitle="Seluruh data 2A dan Easycall"
+            subtitle="Seluruh data Kol > 1 dan Easycall"
           />
 
           <SummaryTile
@@ -1091,7 +1110,7 @@ export default function LaporanUpgradePage() {
                   : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50",
               ].join(" ")}
             >
-              Data 2A ({formatNumber(twoARows.length)})
+              Data Kol &gt; 1 ({formatNumber(twoARows.length)})
             </button>
 
             <button
@@ -1133,7 +1152,7 @@ export default function LaporanUpgradePage() {
             </p>
             <p className="mt-1 text-xs text-zinc-500">
               {tab === "DUA_A"
-                ? "Belum ada data 2A tersimpan untuk unit aktif. Simpan dulu lewat RaportMU."
+                ? "Belum ada data Kol > 1 tersimpan untuk unit aktif. Simpan dulu lewat RaportMU."
                 : "Belum ada data Easycall tersimpan untuk unit aktif hari ini."}
             </p>
           </div>
@@ -1215,7 +1234,7 @@ export default function LaporanUpgradePage() {
 
                     <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-200/70 pt-3">
                       <span className="text-[11px] text-zinc-500">
-                        {row.sumber_data === "DUA_A" ? "Data 2A" : "Easycall"}
+                        {row.sumber_data === "DUA_A" ? "Data Kol > 1" : "Easycall"}
                       </span>
                       <span className="flex items-center gap-1 text-xs font-bold text-blue-700">
                         <Eye className="h-4 w-4" />
@@ -1223,6 +1242,7 @@ export default function LaporanUpgradePage() {
                       </span>
                     </div>
                   </button>
+                  <TombolBukaBlokir data={dataBlokir(row)} className="mt-1.5 !h-11 w-full" />
                   </div>
                 );
               })}
@@ -1377,6 +1397,10 @@ export default function LaporanUpgradePage() {
                               )}
                               {review ? "Diperiksa" : "Periksa"}
                             </button>
+                            <TombolBukaBlokir
+                              data={dataBlokir(row)}
+                              className="mt-1.5 !h-8 w-full !px-1 !text-[10px]"
+                            />
                           </td>
                         </tr>
                       );
@@ -1428,7 +1452,7 @@ export default function LaporanUpgradePage() {
               Rekap WhatsApp
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
-              Gabungan data 2A dan Easycall. Laporan mengikuti kategori yang
+              Gabungan data Kol &gt; 1 dan Easycall. Laporan mengikuti kategori yang
               dipilih.
             </p>
           </div>

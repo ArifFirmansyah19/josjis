@@ -28,6 +28,7 @@ import {
   tanggalPendek,
 } from "./agfParser";
 import { LapisKembali } from "@/lib/kembali";
+import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlokir";
 import PilihAdvis, { TombolAdvis } from "@/components/admin/PilihAdvis";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
 import { useCeklis } from "@/lib/ceklis";
@@ -185,7 +186,15 @@ const pesanError = (err, cadangan) => {
 
 /* ---------- halaman ---------- */
 
-export default function LaporanAgfPage() {
+export default function Page() {
+  return (
+    <BukaBlokirProvider>
+      <LaporanAgfPage />
+    </BukaBlokirProvider>
+  );
+}
+
+function LaporanAgfPage() {
   const { activeUnit } = useUnit();
   const [toastNode, toast] = useToast();
   const fileRef = useRef(null);
@@ -213,6 +222,15 @@ export default function LaporanAgfPage() {
   const [menghapus, setMenghapus] = useState(false);
   const [showLaporan, setShowLaporan] = useState(false);
   const [advis, setAdvis] = useState(null);
+  const dataBlokir = (r) => ({
+    nama: r.nama_debitur,
+    norekPinjaman: r.rekening_pinjaman,
+    norekTabungan: r.rek_agf,
+    tunggakan: r.tunggakan_bulat,
+    mks: r.mks,
+    unit: unit?.kode_unit,
+    sumber: "AGF cukup belum posting",
+  });
   // Ceklis = status Pendebetan AGF di database. Ceklis lama yang sempat hanya tersimpan
   // di browser dipindahkan sekali ke status itu.
   const [ceklisLama, ubahCeklisLama] = useCeklis("agf");
@@ -630,7 +648,10 @@ export default function LaporanAgfPage() {
                       </td>
                       <td className="px-2 py-3 align-top">
                         <StatusBadge status={r.status} />
-                        <TombolAdvis nama={r.nama_debitur} onClick={() => bukaAdvis(r)} className="mt-2" />
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <TombolAdvis nama={r.nama_debitur} onClick={() => bukaAdvis(r)} />
+                          <TombolBukaBlokir data={dataBlokir(r)} />
+                        </div>
                       </td>
                     </tr>
                   );
@@ -678,8 +699,9 @@ export default function LaporanAgfPage() {
                         </span>
                       </span>
                     </label>
-                    <div className="px-4 pb-3.5 pl-12">
+                    <div className="grid grid-cols-2 gap-2 px-4 pb-3.5">
                       <TombolAdvis nama={r.nama_debitur} onClick={() => bukaAdvis(r)} className="!h-11 w-full" />
+                      <TombolBukaBlokir data={dataBlokir(r)} className="!h-11 w-full" />
                     </div>
                   </li>
                 );

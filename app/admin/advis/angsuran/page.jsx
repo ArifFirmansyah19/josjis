@@ -417,11 +417,11 @@ export default function AdvisAngsuranPage() {
       setData2A(records);
 
       if (!records.length) {
-        setError2A("Belum ada data 2A tersimpan.");
+        setError2A("Belum ada data Kol > 1 tersimpan.");
       }
     } catch (err) {
-      console.error("Gagal mengambil Data 2A:", err);
-      setError2A(err?.message || "Gagal mengambil Data 2A dari database.");
+      console.error("Gagal mengambil Data Kol > 1:", err);
+      setError2A(err?.message || "Gagal mengambil Data Kol > 1 dari database.");
     } finally {
       setLoading2A(false);
     }
@@ -920,7 +920,7 @@ export default function AdvisAngsuranPage() {
 
               <span>
                 <span className="block text-sm font-bold">
-                  Ambil dari Data 2A
+                  Ambil dari Data Kol &gt; 1
                 </span>
 
                 <span className="mt-1 block text-xs opacity-75">
@@ -938,7 +938,7 @@ export default function AdvisAngsuranPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-bold text-gray-900">
-                  Ambil Debitur dari Data 2A
+                  Ambil Debitur dari Data Kol &gt; 1
                 </h2>
 
                 <p className="mt-1 text-xs text-gray-500">
@@ -965,7 +965,7 @@ export default function AdvisAngsuranPage() {
             {loading2A && (
               <div className="flex items-center justify-center gap-2 rounded-xl bg-gray-50 py-8 text-sm text-gray-500">
                 <Loader2 size={18} className="animate-spin" />
-                Mengambil data 2A...
+                Mengambil data Kol &gt; 1...
               </div>
             )}
 
@@ -1025,7 +1025,7 @@ export default function AdvisAngsuranPage() {
 
                 {unitTerpilih && daftarMks.length === 0 && (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                    Tidak ditemukan nama MKS pada Data 2A untuk unit ini.
+                    Tidak ditemukan nama MKS pada Data Kol &gt; 1 untuk unit ini.
                   </div>
                 )}
 

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
+import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 
 const PAGE_SIZE = 10;
@@ -466,6 +467,7 @@ export default function PenyerahanAgunanLunasPage() {
   const [detailExtraLoading, setDetailExtraLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  useCariUrl((cari) => setSearch(cari));
   const [page, setPage] = useState(1);
 
   const [pagination, setPagination] = useState({

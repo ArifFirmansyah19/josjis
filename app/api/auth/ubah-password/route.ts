@@ -6,13 +6,14 @@ import { APP_SESSION_COOKIE, hasValidAppSession } from "@/lib/app-session";
 
 export const runtime = "nodejs";
 
-// Ganti password kapan saja (menu Pengaturan) untuk MKS dan Pengawas.
+// Ganti password kapan saja (menu Pengaturan) untuk Admin, MKS, dan Pengawas.
 // Berbeda dengan /api/auth/ganti-password yang khusus untuk password awal.
-const ALLOWED_ROLES = ["MKS", "PENGAWAS"] as const;
+const ALLOWED_ROLES = ["ADMIN", "MKS", "PENGAWAS"] as const;
 
 type AllowedRole = (typeof ALLOWED_ROLES)[number];
 
 function getDashboardPath(role: AllowedRole): string {
+  if (role === "ADMIN") return "/admin/dashboard";
   return role === "MKS" ? "/mks/dashboard" : "/pengawas/dashboard";
 }
 
@@ -163,7 +164,7 @@ export async function POST(request: NextRequest) {
       pengguna.auth_user_id !== user.id ||
       pengguna.aktif !== true ||
       pengguna.role !== role ||
-      !pengguna.unit_id
+      (role !== "ADMIN" && !pengguna.unit_id)
     ) {
       return NextResponse.json(
         {
@@ -175,17 +176,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 8. Pastikan akun memiliki tepat satu penugasan unit.
+    // 8. MKS dan Pengawas: tepat satu penugasan unit. Admin memegang semua unit.
     const { data: penugasan, error: penugasanError } = await supabaseAdmin
       .from("pengguna_unit")
       .select("unit_id")
       .eq("pengguna_id", pengguna.id);
 
     if (
-      penugasanError ||
-      !penugasan ||
-      penugasan.length !== 1 ||
-      penugasan[0].unit_id !== pengguna.unit_id
+      role !== "ADMIN" &&
+      (penugasanError ||
+        !penugasan ||
+        penugasan.length !== 1 ||
+        penugasan[0].unit_id !== pengguna.unit_id)
     ) {
       return NextResponse.json(
         {

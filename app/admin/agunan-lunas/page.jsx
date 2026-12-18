@@ -28,6 +28,7 @@ import {
   CheckCircle2,
   FileDown,
 } from "lucide-react";
+import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
@@ -2086,6 +2087,10 @@ export default function AgunanLunasPage() {
   const [opnameOptions, setOpnameOptions] = useState([]);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  useCariUrl((cari) => {
+    setSearchInput(cari);
+    setSearch(cari);
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);

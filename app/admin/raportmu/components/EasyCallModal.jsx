@@ -2,22 +2,20 @@
 
 "use client";
 
+import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlokir";
 import { prosesEasyCall } from "@/lib/raportmu-lokal";
-import { supabase } from "@/lib/supabase";
+import { useRaport } from "./RaportProvider";
+import TombolProses from "./TombolProses";
 
 import {
   Download,
   Loader2,
   MessageCircle,
-  X,
-  Save,
-  CheckCircle2,
 } from "lucide-react";
 
 import { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { useRouter } from "next/navigation";
-import { LapisKembali } from "@/lib/kembali";
 
 const BRANCH_1 = "Jambi Kuamang Kuning 1";
 const BRANCH_2 = "Jambi Kuamang Kuning 2";
@@ -118,36 +116,6 @@ function isBranch2(row) {
   return getBranch(row) === BRANCH_2;
 }
 
-function findHeaderRowIndex(rows) {
-  if (!Array.isArray(rows)) return -1;
-
-  const requiredHeaders = ["acctno", "nama", "total_tgg", "agf1"];
-
-  let bestIndex = -1;
-  let bestScore = 0;
-
-  rows.forEach((row, rowIndex) => {
-    if (!Array.isArray(row)) return;
-
-    let score = 0;
-
-    for (const cell of row) {
-      const value = normalize(cell);
-
-      if (requiredHeaders.includes(value)) {
-        score += 1;
-      }
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestIndex = rowIndex;
-    }
-  });
-
-  return bestIndex;
-}
-
 function getFileName() {
   const now = new Date();
 
@@ -156,15 +124,6 @@ function getFileName() {
   const year = String(now.getFullYear());
 
   return `EasyColl_JKK_${day}${month}${year}.xlsx`;
-}
-
-function getJakartaDate() {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
 }
 
 /**
@@ -221,21 +180,25 @@ function buildExcelFile(rows) {
   });
 }
 
-export default function EasyCallModal({ open, onClose, file }) {
+// file: hasil bacaRaport (data RaportMU yang sudah dibaca)
+export default function EasyCallModal({ file }) {
+  return (
+    <BukaBlokirProvider>
+      <IsiEasyCall file={file} />
+    </BukaBlokirProvider>
+  );
+}
+
+function IsiEasyCall({ file }) {
   const router = useRouter();
 
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const { proses } = useRaport();
+  const processed = Boolean(proses.ec);
   const [error, setError] = useState("");
-  const [processed, setProcessed] = useState(false);
 
   const [exporting, setExporting] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-
-  // STATE PENYIMPANAN SUPABASE
-  const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState("");
 
   useEffect(() => {
     function checkMobile() {
@@ -253,36 +216,7 @@ export default function EasyCallModal({ open, onClose, file }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-
-    setRows([]);
-    setLoading(false);
-    setError("");
-    setProcessed(false);
-    setExporting(false);
-    setSharing(false);
-    setSaving(false);
-    setSaveMessage("");
-  }, [open]);
-
-  const headerRowIndex = useMemo(() => {
-    return findHeaderRowIndex(rows);
-  }, [rows]);
-
-  const dataRows = useMemo(() => {
-    if (headerRowIndex < 0) return [];
-
-    return rows.slice(headerRowIndex + 1);
-  }, [rows, headerRowIndex]);
-
-  const filteredRows = useMemo(() => {
-    return dataRows.filter((row) => {
-      const branch = getBranch(row);
-
-      return branch === BRANCH_1 || branch === BRANCH_2;
-    });
-  }, [dataRows]);
+  const filteredRows = useMemo(() => (processed ? prosesEasyCall(file).data : []), [processed, file]);
 
   const branch1Rows = useMemo(() => {
     return filteredRows.filter(isBranch1);
@@ -295,215 +229,6 @@ export default function EasyCallModal({ open, onClose, file }) {
   const branch1Count = branch1Rows.length;
   const branch2Count = branch2Rows.length;
   const totalCount = filteredRows.length;
-
-  /**
-   * PROSES EASY CALL
-   */
-  async function handleProcess() {
-    if (!file) {
-      setError("File Excel belum tersedia.");
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-    setSaveMessage("");
-    setProcessed(false);
-    setRows([]);
-
-    try {
-      // diproses di perangkat ini, file tidak dikirim ke server
-      const result = await prosesEasyCall(file);
-
-      if (result.data.length <= 3) {
-        throw new Error("Tidak ada data Easy Call untuk JKK 1 dan JKK 2 di file ini.");
-      }
-
-      setRows(result.data);
-      setProcessed(true);
-    } catch (processError) {
-      console.error("Easy Call error:", processError);
-
-      setError(
-        processError?.message ||
-          "Proses Easy Call gagal.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  /**
-   * SIMPAN EASY CALL KE SUPABASE
-   *
-   * Tabel: raportmu_hasil
-   * jenis_data: EASYCALL
-   * Pengelompokan: unit + MKS
-   */
-  async function handleSaveEasyCall() {
-    if (!processed || !filteredRows.length) {
-      setError("Tidak ada data Easy Call untuk disimpan.");
-      return;
-    }
-
-    setSaving(true);
-    setError("");
-    setSaveMessage("");
-
-    try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError) throw authError;
-
-      if (!user) {
-        throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
-      }
-
-      // Ambil unit JKK 1 dan JKK 2.
-      const { data: units, error: unitError } = await supabase
-        .from("unit")
-        .select("id, nama_unit")
-        .in("nama_unit", [BRANCH_1, BRANCH_2]);
-
-      if (unitError) throw unitError;
-
-      const unitMap = new Map(
-        (units || []).map((unit) => [normalize(unit.nama_unit), unit]),
-      );
-
-      const unit1 = unitMap.get(normalize(BRANCH_1));
-      const unit2 = unitMap.get(normalize(BRANCH_2));
-
-      if (!unit1 || !unit2) {
-        throw new Error("Data unit JKK 1 atau JKK 2 tidak ditemukan.");
-      }
-
-      // Ambil pegawai aktif dari kedua unit.
-      const { data: pegawai, error: pegawaiError } = await supabase
-        .from("pegawai")
-        .select("id, nama, unit_id")
-        .eq("aktif", true)
-        .in("unit_id", [unit1.id, unit2.id]);
-
-      if (pegawaiError) throw pegawaiError;
-
-      const pegawaiIds = (pegawai || []).map((item) => item.id);
-
-      if (!pegawaiIds.length) {
-        throw new Error("Data pegawai aktif tidak ditemukan.");
-      }
-
-      // Ambil relasi MKS.
-      const { data: mksData, error: mksError } = await supabase
-        .from("mks")
-        .select("id, pegawai_id")
-        .in("pegawai_id", pegawaiIds);
-
-      if (mksError) throw mksError;
-
-      const pegawaiMap = new Map(
-        (pegawai || []).map((item) => [item.id, item]),
-      );
-
-      const mksMap = new Map();
-
-      (mksData || []).forEach((item) => {
-        const person = pegawaiMap.get(item.pegawai_id);
-
-        if (!person) return;
-
-        const key = `${person.unit_id}|${normalize(person.nama)}`;
-
-        mksMap.set(key, {
-          id: item.id,
-          unit_id: person.unit_id,
-          nama: person.nama,
-        });
-      });
-
-      // Kelompokkan data berdasarkan unit dan nama MKS.
-      const grouped = new Map();
-
-      filteredRows.forEach((row) => {
-        const branch = getBranch(row);
-
-        const unit =
-          branch === BRANCH_1 ? unit1 : branch === BRANCH_2 ? unit2 : null;
-
-        const namaMks = String(row?.[30] ?? "").trim();
-
-        if (!unit) {
-          throw new Error("Ada baris data dengan unit yang tidak dikenali.");
-        }
-
-        if (!namaMks) {
-          throw new Error(
-            "Ada data Easy Call yang tidak memiliki nama MKS pada kolom AE.",
-          );
-        }
-
-        const key = `${unit.id}|${normalize(namaMks)}`;
-        const mks = mksMap.get(key);
-
-        if (!mks) {
-          throw new Error(
-            `MKS "${namaMks}" tidak ditemukan pada unit ${branch}. Periksa kolom AE.`,
-          );
-        }
-
-        if (!grouped.has(mks.id)) {
-          grouped.set(mks.id, {
-            unit_id: unit.id,
-            mks_id: mks.id,
-            data: [],
-          });
-        }
-
-        grouped.get(mks.id).data.push(row);
-      });
-
-      if (!grouped.size) {
-        throw new Error("Tidak ada kelompok data Easy Call yang valid.");
-      }
-
-      const tanggalData = getJakartaDate();
-
-      const payload = Array.from(grouped.values()).map((item) => ({
-        unit_id: item.unit_id,
-        mks_id: item.mks_id,
-        jenis_data: "EASYCALL",
-        tanggal_data: tanggalData,
-        data: item.data,
-        total_rows: item.data.length,
-        saved_by: user.id,
-        updated_at: new Date().toISOString(),
-      }));
-
-      const { error: saveError } = await supabase
-        .from("raportmu_hasil")
-        .upsert(payload, {
-          onConflict: "mks_id,jenis_data",
-        });
-
-      if (saveError) throw saveError;
-
-      // Beri tahu halaman RaportMU untuk memuat ulang data.
-      window.dispatchEvent(new Event("raportmu-data-updated"));
-
-      setSaveMessage(
-        `Berhasil menyimpan ${filteredRows.length} data Easy Call dari ${grouped.size} MKS.`,
-      );
-    } catch (saveError) {
-      console.error("Simpan Easy Call gagal:", saveError);
-
-      setError(saveError?.message || "Data Easy Call gagal disimpan.");
-    } finally {
-      setSaving(false);
-    }
-  }
 
   /**
    * PROSES ADVIS
@@ -648,77 +373,32 @@ export default function EasyCallModal({ open, onClose, file }) {
     }
   }
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">
-      <LapisKembali tutup={onClose} />
-      <div className="flex max-h-[92vh] w-full max-w-[1500px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+    <div>
+      <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
         {/* HEADER */}
         <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
           <div>
             <h2 className="text-lg font-semibold text-zinc-900">Easy Call</h2>
 
             <p className="mt-1 text-sm text-zinc-500">
-              Data EasyColl H9 untuk Jambi Kuamang Kuning 1 dan 2.
+              Data Easy Call JKK 1 dan JKK 2 dari file RaportMU.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* TOOLBAR */}
         <div className="flex flex-wrap items-center gap-3 border-b border-zinc-200 bg-zinc-50 px-5 py-3">
-          <button
-            type="button"
-            onClick={handleProcess}
-            disabled={loading || saving}
-            className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Memproses...
-              </>
-            ) : (
-              "Proses Easy Call"
-            )}
-          </button>
+          <TombolProses jenis="ec" />
 
           {processed && (
             <>
               <button
                 type="button"
-                onClick={handleSaveEasyCall}
-                disabled={
-                  saving || exporting || sharing || !filteredRows.length
-                }
-                className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Menyimpan...
-                  </>
-                ) : (
-                  <>
-                    <Save className="h-4 w-4" />
-                    Simpan Data Easy Call
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
                 onClick={handleDownloadExcel}
                 disabled={
-                  exporting || sharing || saving || !filteredRows.length
+                  exporting || sharing || !filteredRows.length
                 }
                 className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -734,7 +414,7 @@ export default function EasyCallModal({ open, onClose, file }) {
                 type="button"
                 onClick={handleProcessAdvis}
                 disabled={
-                  !filteredRows.length || exporting || sharing || saving
+                  !filteredRows.length || exporting || sharing
                 }
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -746,7 +426,7 @@ export default function EasyCallModal({ open, onClose, file }) {
                   type="button"
                   onClick={handleShareWhatsApp}
                   disabled={
-                    exporting || sharing || saving || !filteredRows.length
+                    exporting || sharing || !filteredRows.length
                   }
                   className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#20bd5a] disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -781,33 +461,6 @@ export default function EasyCallModal({ open, onClose, file }) {
           )}
         </div>
 
-        {/* PESAN SIMPAN BERHASIL */}
-        {saveMessage && (
-          <div className="mx-5 mt-4 flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            {saveMessage}
-          </div>
-        )}
-
-        {/* INFO */}
-        {processed && (
-          <div className="border-b border-zinc-200 px-5 py-3">
-            <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-500">
-              <span>
-                Sumber:
-                <strong className="ml-1 text-zinc-800">EasyColl</strong>
-              </span>
-
-              <span>
-                Data:
-                <strong className="ml-1 text-zinc-800">
-                  {dataRows.length}
-                </strong>
-              </span>
-            </div>
-          </div>
-        )}
-
         {/* ERROR */}
         {error && (
           <div className="mx-5 mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -817,40 +470,16 @@ export default function EasyCallModal({ open, onClose, file }) {
 
         {/* CONTENT */}
         <div className="min-h-0 flex-1 overflow-auto p-4">
-          {!processed && !loading && (
-            <div className="flex min-h-[300px] items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50">
-              <div className="text-center">
-                <div className="text-sm font-medium text-zinc-700">
-                  Easy Call belum diproses
-                </div>
-
-                <p className="mt-1 text-xs text-zinc-500">
-                  Klik Proses Easy Call untuk mengambil data.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {loading && (
-            <div className="flex min-h-[300px] items-center justify-center">
-              <div className="flex items-center gap-2 text-sm text-zinc-500">
-                <Loader2 className="h-5 w-5 animate-spin" />
-                Excel sedang diproses...
-              </div>
-            </div>
+          {!processed && (
+            <p className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 px-6 py-12 text-center text-sm text-zinc-500">
+              Easy Call dari file ini belum diproses. Klik Proses Easy Call untuk JKK 1 dan JKK 2 sekaligus.
+            </p>
           )}
 
           {processed && (
             <>
               {/* SUMMARY */}
-              <div className="mb-4 grid gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-zinc-200 bg-white p-4">
-                  <div className="text-xs text-zinc-500">Header</div>
-                  <div className="mt-1 text-xl font-semibold text-zinc-900">
-                    1
-                  </div>
-                </div>
-
+              <div className="mb-4 grid gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-zinc-200 bg-white p-4">
                   <div className="text-xs text-zinc-500">JKK 1</div>
                   <div className="mt-1 text-xl font-semibold text-zinc-900">
@@ -890,6 +519,9 @@ export default function EasyCallModal({ open, onClose, file }) {
                           {column.header}
                         </th>
                       ))}
+                      <th className="border-b border-zinc-200 px-3 py-3 text-left font-semibold text-zinc-700">
+                        Blokir
+                      </th>
                     </tr>
                   </thead>
 
@@ -911,13 +543,26 @@ export default function EasyCallModal({ open, onClose, file }) {
                             {formatCell(row?.[column.index], column.excel)}
                           </td>
                         ))}
+                        <td className="border-b border-zinc-100 px-3 py-2">
+                          <TombolBukaBlokir
+                            data={{
+                              nama: row?.[6],
+                              norekPinjaman: row?.[5],
+                              norekTabungan: row?.[25],
+                              tunggakan: getYNumber(row?.[24]),
+                              mks: row?.[30],
+                              unit: isBranch2(row) ? "JKK2" : "JKK1",
+                              sumber: "Easy Call",
+                            }}
+                          />
+                        </td>
                       </tr>
                     ))}
 
                     {!filteredRows.length && (
                       <tr>
                         <td
-                          colSpan={DISPLAY_COLUMNS.length + 1}
+                          colSpan={DISPLAY_COLUMNS.length + 2}
                           className="px-4 py-12 text-center text-sm text-zinc-500"
                         >
                           Tidak ditemukan data untuk Jambi Kuamang Kuning 1 atau
@@ -935,7 +580,7 @@ export default function EasyCallModal({ open, onClose, file }) {
         {/* FOOTER */}
         <div className="flex items-center justify-between border-t border-zinc-200 bg-zinc-50 px-5 py-3">
           <div className="text-xs text-zinc-500">
-            Header: 1 | Data ditemukan:{" "}
+            Data ditemukan:{" "}
             <strong className="text-zinc-800">{totalCount}</strong>
             {" | "}JKK 1:{" "}
             <strong className="text-zinc-800">{branch1Count}</strong>
@@ -943,13 +588,6 @@ export default function EasyCallModal({ open, onClose, file }) {
             <strong className="text-zinc-800">{branch2Count}</strong>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100"
-          >
-            Tutup
-          </button>
         </div>
       </div>
     </div>

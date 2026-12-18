@@ -31,6 +31,8 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
+import { useUnit } from "@/components/UnitContext";
+import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import ProsesCabang, { TUJUAN, tujuanOrder } from "./ProsesCabang";
 import DetailOrder from "./DetailOrder";
@@ -265,7 +267,11 @@ export default function HistoryOrderAgunanPage() {
 
   const [identity, setIdentity] = useState(null);
   const [unitList, setUnitList] = useState([]);
-  const [activeJkk, setActiveJkk] = useState("JKK 1");
+  const { activeUnit } = useUnit();
+  const unitTopbar = activeUnit.value === "JKK2" ? "JKK 2" : "JKK 1";
+  const [activeJkk, setActiveJkk] = useState(unitTopbar);
+  // mengikuti unit aktif di bar atas
+  useEffect(() => setActiveJkk(unitTopbar), [unitTopbar]);
 
   const [folders, setFolders] = useState([]);
   const [files, setFiles] = useState([]);
@@ -465,9 +471,7 @@ export default function HistoryOrderAgunanPage() {
     setLoading(true);
     try {
       const result = await loadIdentity();
-      if (result.identity.role === "ADMIN" && result.units[0]) {
-        setActiveJkk(result.units[0].nama);
-      } else if (result.identity.unitJkk) {
+      if (result.identity.role !== "ADMIN" && result.identity.unitJkk) {
         setActiveJkk(result.identity.unitJkk);
       }
       await loadData(result.units);
@@ -499,6 +503,16 @@ export default function HistoryOrderAgunanPage() {
       showToast(error.message || "Gagal memuat data folder.", "error"),
     );
   }, [currentFolderId, loadItems, showToast]);
+
+  // dari pencarian di bar atas: langsung buka folder tempat datanya berada
+  const [folderTujuan, setFolderTujuan] = useState(null);
+  useCariUrl((cari, param) => setFolderTujuan(param.get("folder")));
+  useEffect(() => {
+    if (!folderTujuan) return;
+    if (!folders.some((f) => f.id === folderTujuan && f.unit_id === currentUnit?.id)) return;
+    setCurrentFolderId(folderTujuan);
+    setFolderTujuan(null);
+  }, [folderTujuan, folders, currentUnit]);
 
   const refresh = async () => {
     setLoading(true);

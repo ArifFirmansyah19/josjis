@@ -53,7 +53,7 @@ const works = [
     href: "/admin/pending-notaris",
   },
   {
-    label: "Pemeriksaan",
+    label: "Kelengkapan Dokumen",
     description: "PK yang memerlukan pemeriksaan",
     icon: ClipboardCheck,
     href: "/admin/pemeriksaan",

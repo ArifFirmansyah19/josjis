@@ -3,44 +3,49 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { keluarAkun } from "@/lib/akun";
 import { useKembali } from "@/lib/kembali";
 import {
-  Home,
-  BriefcaseBusiness,
-  LockKeyhole,
-  Database,
-  KeyRound,
-  Landmark,
-  Building2,
   Archive,
-  PackageCheck,
-  FolderKanban,
-  ClipboardCheck,
-  Package,
   ArrowLeftRight,
-  FileClock,
-  FileCheck,
-  Wallet,
   BarChart3,
+  BriefcaseBusiness,
+  Building2,
+  Calculator,
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  ClipboardCheck,
+  ClipboardList,
+  Clock3,
+  Database,
+  FileCheck,
+  FileClock,
+  FileSignature,
   FileSpreadsheet,
   FileText,
   Files,
-  Clock3,
-  Users,
-  Calculator,
-  Settings,
-  LogOut,
-  ChevronDown,
-  ChevronRight,
-  FileSignature,
-  TrendingUp,
-  History,
-  X,
-  ListTodo,
-  ClipboardList,
-  Send,
-  ShieldCheck,
   Flame,
+  FolderKanban,
+  History,
+  Home,
+  KeyRound,
+  Landmark,
+  ListTodo,
+  LockKeyhole,
+  LogOut,
+  Package,
+  PackageCheck,
+  Phone,
+  Send,
+  Settings,
+  ShieldCheck,
+  TrendingDown,
+  TrendingUp,
+  Upload,
+  Users,
+  Wallet,
+  X,
 } from "lucide-react";
 
 // ======================================================
@@ -51,8 +56,6 @@ const mainMenus = [
   { label: "Dashboard", href: "/admin/dashboard", icon: Home },
   { label: "My Work", href: "/admin/my-work", icon: BriefcaseBusiness },
   { label: "CatatanQu", href: "/admin/catatan-qu", icon: ListTodo },
-  { label: "Request Buka Blokir", href: "/admin/blokiran", icon: LockKeyhole },
-  { label: "Account", href: "/admin/account", icon: KeyRound },
   { label: "Advis", href: "/admin/advis", icon: FileText },
   { label: "Assesoir PK", href: "/admin/assesoir-pk", icon: Files },
   {
@@ -60,6 +63,7 @@ const mainMenus = [
     href: "/admin/pelunasan-pinjaman",
     icon: Wallet,
   },
+  { label: "Surat Keluar Unit", href: "/admin/surat-keluar", icon: Send },
 ];
 
 // ======================================================
@@ -72,11 +76,31 @@ const menuSections = [
     label: "Database PK",
     icon: Database,
     items: [
+      { label: "Data PK", href: "/admin/pk", icon: FileSpreadsheet },
       {
-        label: "Database PK",
-        href: "/admin/pk",
-        icon: FileSpreadsheet,
+        label: "Kelengkapan Dokumen PK",
+        href: "/admin/pemeriksaan",
+        icon: ClipboardCheck,
       },
+      {
+        label: "Memo Aktivasi",
+        href: "/admin/surat/memo-aktivasi",
+        icon: ClipboardList,
+      },
+      {
+        label: "List Pembukaan Blokir",
+        href: "/admin/blokiran",
+        icon: LockKeyhole,
+      },
+    ],
+  },
+  {
+    id: "migrasi",
+    label: "Migrasi",
+    icon: ArrowLeftRight,
+    items: [
+      { label: "Preview", href: "/admin/preview-migrasi", icon: FileCheck },
+      { label: "Proses Migrasi", href: "/admin/migrasi", icon: FolderKanban },
     ],
   },
   {
@@ -99,7 +123,6 @@ const menuSections = [
         href: "/admin/history-order-agunan",
         icon: History,
       },
-      { label: "Migrasi Agunan", href: "/admin/migrasi", icon: ArrowLeftRight },
       {
         label: "Daftar Migrasi Legal",
         href: "/admin/daftar-migrasi-legal",
@@ -129,41 +152,14 @@ const menuSections = [
     ],
   },
   {
-    id: "proses-data",
-    label: "Proses dan Data",
-    icon: FolderKanban,
-    items: [
-      {
-        label: "Checklist Doc PK",
-        href: "/admin/pemeriksaan",
-        icon: ClipboardCheck,
-      },
-      {
-        label: "Preview Data Migrasi",
-        href: "/admin/preview-migrasi",
-        icon: Send,
-      },
-    ],
-  },
-  {
     id: "surat",
-    label: "Surat & BAST",
+    label: "Surat",
     icon: FileSignature,
     items: [
       {
-        label: "Pengantar Roya",
+        label: "Surat Pengantar Roya",
         href: "/admin/surat/pengantar-roya",
         icon: FileText,
-      },
-      {
-        label: "BAST Notaris",
-        href: "/admin/surat/bast-notaris",
-        icon: Files,
-      },
-      {
-        label: "BAST Agunan Lunas",
-        href: "/admin/bast-agunan-lunas",
-        icon: FileCheck,
       },
       {
         label: "Surat Lunas Kredit Normal",
@@ -176,20 +172,35 @@ const menuSections = [
         icon: FileText,
       },
       {
-        label: "Underlying LMAP",
+        label: "Surat Underlying LMAP",
         href: "/admin/surat/underlying-lmap",
         icon: Files,
       },
-      {
-        label: "Memo Aktivasi",
-        href: "/admin/surat/memo-aktivasi",
-        icon: ClipboardList,
-      },
-      {
-        label: "BAST User ID",
-        href: "/admin/surat/bast-user-id",
-        icon: KeyRound,
-      },
+    ],
+  },
+  {
+    id: "bast",
+    label: "BAST",
+    icon: PackageCheck,
+    items: [
+      { label: "BAST Notaris", href: "/admin/surat/bast-notaris", icon: Files },
+      { label: "BAST User ID", href: "/admin/surat/bast-user-id", icon: KeyRound },
+      { label: "BAST Agunan Lunas", href: "/admin/bast-agunan-lunas", icon: FileCheck },
+      { label: "BAST Moral Obligasi", href: "/admin/surat/bast-moral", icon: FileSignature },
+    ],
+  },
+  {
+    id: "raportmu",
+    label: "RaportMU",
+    icon: FileSpreadsheet,
+    items: [
+      { label: "Unggah Data", href: "/admin/raportmu", icon: Upload, persis: true },
+      { label: "Kol > 1", href: "/admin/raportmu/kol", icon: TrendingDown },
+      { label: "Easy Call", href: "/admin/raportmu/easy-call", icon: Phone },
+      { label: "Booking", href: "/admin/raportmu/booking", icon: CalendarDays },
+      { label: "Jatuh Tempo", href: "/admin/raportmu/jatuh-tempo", icon: Clock3 },
+      { label: "Pinjaman Aktif", href: "/admin/raportmu/aktif", icon: Users },
+      { label: "Rekap Produktivitas Mikro", href: "/admin/raportmu/rekap", icon: BarChart3 },
     ],
   },
   {
@@ -197,11 +208,6 @@ const menuSections = [
     label: "Laporan",
     icon: BarChart3,
     items: [
-      {
-        label: "RaportMU",
-        href: "/admin/raportmu",
-        icon: FileSpreadsheet,
-      },
       {
         label: "Laporan AGF Cukup Belum Posting",
         href: "/admin/laporan-agf",
@@ -230,16 +236,6 @@ const menuSections = [
     icon: BriefcaseBusiness,
     items: [
       {
-        label: "Surat Keluar",
-        href: "/admin/surat-keluar",
-        icon: FileText,
-      },
-      {
-        label: "Loker Agunan",
-        href: "/admin/loker",
-        icon: Archive,
-      },
-      {
         label: "Kelola PDF",
         href: "/admin/kelola-pdf",
         icon: Files,
@@ -260,6 +256,7 @@ const menuSections = [
       { label: "Pegawai Unit", href: "/admin/pegawai-unit", icon: Users },
       { label: "Notaris", href: "/admin/notaris", icon: Landmark },
       { label: "Asuradur", href: "/admin/asuradur", icon: Landmark },
+      { label: "Account", href: "/admin/account", icon: KeyRound },
     ],
   },
   {
@@ -307,13 +304,15 @@ const menuSections = [
 // PEMERIKSAAN HALAMAN AKTIF
 // ======================================================
 
-function isPathActive(pathname, href) {
+// persis: hanya aktif di alamat itu sendiri, tidak di halaman di bawahnya
+function isPathActive(pathname, { href, persis }) {
   if (!pathname || !href) return false;
+  if (persis) return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 function sectionHasActiveItem(pathname, section) {
-  return section.items.some((item) => isPathActive(pathname, item.href));
+  return section.items.some((item) => isPathActive(pathname, item));
 }
 
 // ======================================================
@@ -333,9 +332,8 @@ export default function Sidebar({ open = false, onClose }) {
   });
 
   useEffect(() => {
-    const activeSection = menuSections.find(
-      (section) =>
-        section.id !== "database-pk" && sectionHasActiveItem(pathname, section),
+    const activeSection = menuSections.find((section) =>
+      sectionHasActiveItem(pathname, section),
     );
 
     setExpandedSections(() => {
@@ -382,27 +380,9 @@ export default function Sidebar({ open = false, onClose }) {
     onClose?.();
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     onClose?.();
-
-    try {
-      const response = await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "same-origin",
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        alert(result.error || "Logout gagal. Silakan coba lagi.");
-        return;
-      }
-
-      window.location.replace("/");
-    } catch (error) {
-      console.error("Gagal menghubungi API logout:", error);
-      alert("Tidak dapat terhubung ke server. Silakan coba lagi.");
-    }
+    keluarAkun();
   };
 
   return (
@@ -464,7 +444,7 @@ export default function Sidebar({ open = false, onClose }) {
               <SidebarLink
                 key={item.href}
                 item={item}
-                active={isPathActive(pathname, item.href)}
+                active={isPathActive(pathname, item)}
                 onNavigate={handleNavigate}
               />
             ))}
@@ -475,24 +455,6 @@ export default function Sidebar({ open = false, onClose }) {
               const SectionIcon = section.icon;
               const expanded = Boolean(expandedSections[section.id]);
               const hasActiveItem = sectionHasActiveItem(pathname, section);
-              const isSingleItem = section.id === "database-pk";
-
-              if (isSingleItem) {
-                const item = section.items[0];
-
-                return (
-                  <SidebarLink
-                    key={section.id}
-                    item={{
-                      ...item,
-                      label: section.label,
-                      icon: section.icon,
-                    }}
-                    active={isPathActive(pathname, item.href)}
-                    onNavigate={handleNavigate}
-                  />
-                );
-              }
 
               return (
                 <div key={section.id}>
@@ -539,7 +501,7 @@ export default function Sidebar({ open = false, onClose }) {
                         <SidebarLink
                           key={item.href}
                           item={item}
-                          active={isPathActive(pathname, item.href)}
+                          active={isPathActive(pathname, item)}
                           nested
                           onNavigate={handleNavigate}
                         />

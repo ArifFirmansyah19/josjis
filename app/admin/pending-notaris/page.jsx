@@ -25,6 +25,8 @@ import {
   Check,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useUnit } from "@/components/UnitContext";
+import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
@@ -468,7 +470,11 @@ const getExcelHeaders = () => [
 ];
 
 export default function PendingNotarisPage() {
-  const [unit, setUnit] = useState(UNITS[0]);
+  const { activeUnit } = useUnit();
+  const unitTopbar = UNITS.find((u) => u.kode === activeUnit.value) || UNITS[0];
+  const [unit, setUnit] = useState(unitTopbar);
+  // mengikuti unit aktif di bar atas
+  useEffect(() => setUnit(unitTopbar), [unitTopbar]);
   const [allRecords, setAllRecords] = useState([]);
   const records = useMemo(
     () => allRecords.filter((r) => r.unit_id === unit.id),
@@ -488,6 +494,10 @@ export default function PendingNotarisPage() {
   const [pkOptions, setPkOptions] = useState([]);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("SEMUA");
+  useCariUrl((cari) => {
+    setSearch(cari);
+    setFilterStatus("SEMUA");
+  });
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

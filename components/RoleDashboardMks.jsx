@@ -392,15 +392,15 @@ export default function RoleDashboardMks({
           {/* Data 2A */}
           {isMKS && (
             <Panel
-              title="Data 2A Hari Ini"
+              title="Data Kol > 1 Hari Ini"
               subtitle="Data mengikuti MKS dan unit yang sedang login"
               icon={FileSpreadsheet}
               className="md:col-span-1 xl:col-span-8"
             >
               <EmptyState
                 icon={FileSpreadsheet}
-                title="Data 2A belum tersedia"
-                description="Data akan muncul setelah Admin memproses file Excel 2A dan menyimpan hasil yang sesuai dengan MKS ini."
+                title="Data Kol > 1 belum tersedia"
+                description="Data akan muncul setelah Admin memproses file RaportMU dan menyimpan hasil yang sesuai dengan MKS ini."
                 compact
               />
             </Panel>

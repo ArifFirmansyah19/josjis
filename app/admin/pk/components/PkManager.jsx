@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Plus, RefreshCw, Upload } from "lucide-react";
 
+import { useCariUrl } from "@/lib/cari-url";
 import PkDetail from "./PkDetail";
 import PkFilterBar from "./PkFilterBar";
 import PkImportModal from "./PkImportModal";
@@ -53,6 +54,21 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
   const reqRef = useRef(0);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
+
+  /* ----- dibuka dari pencarian di bar atas: saring lalu buka detail PK-nya ----- */
+  const [bukaId, setBukaId] = useState(null);
+  useCariUrl((cari, param) => {
+    setSearch(cari);
+    setPage(null);
+    setFilters({ ...EMPTY_FILTER, q: cari.trim() });
+    setBukaId(param.get("buka"));
+  });
+  useEffect(() => {
+    const row = bukaId && data.rows.find((r) => r.id === bukaId);
+    if (!row) return;
+    setBukaId(null);
+    setOpenRow(row);
+  }, [bukaId, data.rows]);
 
   /* ----- ganti unit: kembali ke halaman terbaru ----- */
   useEffect(() => {
