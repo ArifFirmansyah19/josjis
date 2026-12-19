@@ -51,7 +51,9 @@ function decodeXml(s) {
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) =>
+      String.fromCodePoint(parseInt(n, 16)),
+    )
     .replace(/&amp;/g, "&");
 }
 
@@ -112,7 +114,8 @@ function bacaSheet(xml, ss) {
         nilai = decodeXml(nilai);
       } else {
         const v = /<v>([\s\S]*?)<\/v>/.exec(cm[2]);
-        if (v) nilai = tipe === "s" ? (ss[Number(v[1])] ?? "") : decodeXml(v[1]);
+        if (v)
+          nilai = tipe === "s" ? (ss[Number(v[1])] ?? "") : decodeXml(v[1]);
       }
       sel.set(ref[1], nilai);
     }
@@ -158,7 +161,9 @@ const KOLOM_WAJIB = {
 const JUDUL_PASANGAN = /supose|suppose|spouse|pasangan|suami|istri/;
 function cariKolom(judul, ...pola) {
   for (const p of pola) {
-    const ada = judul.find((j) => p.test(j.teks) && !JUDUL_PASANGAN.test(j.teks));
+    const ada = judul.find(
+      (j) => p.test(j.teks) && !JUDUL_PASANGAN.test(j.teks),
+    );
     if (ada) return ada.col;
   }
   return "";
@@ -166,20 +171,26 @@ function cariKolom(judul, ...pola) {
 
 function indeksKeKolom(n) {
   let s = "";
-  for (let i = n; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
+  for (let i = n; i > 0; i = Math.floor((i - 1) / 26))
+    s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
   return s;
 }
 
 /* Kolom pasangan tepat setelah Status Debitur: W rekening, X CIF, Y nama. */
 function kolomPasangan(kolStatus) {
   const i = kolomKeIndeks(kolStatus);
-  return { rek: indeksKeKolom(i + 1), cif: indeksKeKolom(i + 2), nama: indeksKeKolom(i + 3) };
+  return {
+    rek: indeksKeKolom(i + 1),
+    cif: indeksKeKolom(i + 2),
+    nama: indeksKeKolom(i + 3),
+  };
 }
 
 /* Angka panjang di Excel bisa tersimpan sebagai 1.9008775009E10. */
 function angkaUtuh(v) {
   const s = String(v ?? "").trim();
-  if (/^\d+(\.\d+)?e\+?\d+$/i.test(s)) return BigInt(Math.round(Number(s))).toString();
+  if (/^\d+(\.\d+)?e\+?\d+$/i.test(s))
+    return BigInt(Math.round(Number(s))).toString();
   return s.replace(/\.0+$/, "");
 }
 const rapikanCif = (v) => angkaUtuh(v).replace(/\D/g, "").replace(/^0+/, "");
@@ -189,31 +200,61 @@ const rapikanNama = (v) =>
     .replace(/[^A-Z0-9]+/g, " ")
     .trim();
 
-const NAMA_BULAN = ["jan", "feb", "mar", "apr", "mei", "jun", "jul", "agu", "sep", "okt", "nov", "des"];
+const NAMA_BULAN = [
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "mei",
+  "jun",
+  "jul",
+  "agu",
+  "sep",
+  "okt",
+  "nov",
+  "des",
+];
 /* Nilai sel tanggal/periode -> "2026-12", atau "" bila tidak dikenali. */
 function bulanDariSel(v) {
   const s = String(v ?? "").trim();
   if (!s) return "";
-  const buat = (y, m) => (y >= 2000 && y <= 2100 && m >= 1 && m <= 12 ? `${y}-${String(m).padStart(2, "0")}` : "");
+  const buat = (y, m) =>
+    y >= 2000 && y <= 2100 && m >= 1 && m <= 12
+      ? `${y}-${String(m).padStart(2, "0")}`
+      : "";
   if (/^\d{5}(\.\d+)?$/.test(s)) {
     const d = new Date(Math.round((Math.floor(Number(s)) - 25569) * SATU_HARI));
     return buat(d.getUTCFullYear(), d.getUTCMonth() + 1);
   }
-  let m = /^(\d{4})(\d{2})(\d{2})?$/.exec(s) || /^(\d{4})[-/.](\d{1,2})/.exec(s);
+  let m =
+    /^(\d{4})(\d{2})(\d{2})?$/.exec(s) || /^(\d{4})[-/.](\d{1,2})/.exec(s);
   if (m) return buat(Number(m[1]), Number(m[2]));
   m = /^\d{1,2}[-/.](\d{1,2})[-/.](\d{4})/.exec(s);
   if (m) return buat(Number(m[2]), Number(m[1]));
   m = /([a-z]{3,})[^a-z0-9]*(\d{4})/i.exec(s);
   if (m) {
     const kunci = m[1].toLowerCase().slice(0, 3);
-    const i = NAMA_BULAN.indexOf({ may: "mei", aug: "agu", ags: "agu", oct: "okt", dec: "des", nop: "nov" }[kunci] || kunci);
+    const i = NAMA_BULAN.indexOf(
+      {
+        may: "mei",
+        aug: "agu",
+        ags: "agu",
+        oct: "okt",
+        dec: "des",
+        nop: "nov",
+      }[kunci] || kunci,
+    );
     return i >= 0 ? buat(Number(m[2]), i + 1) : "";
   }
   return "";
 }
 const labelBulan = (b) =>
   b
-    ? new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${b}-01T00:00:00Z`))
+    ? new Intl.DateTimeFormat("id-ID", {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${b}-01T00:00:00Z`))
     : "tanpa tanggal PK";
 
 /* Pilihan isi kolom "Ada Rekening Suppose" mengikuti daftar validasi di file bila ada. */
@@ -223,29 +264,52 @@ async function pilihanRekening(zip, sheets, ss, xml, col) {
   const kena = (sqref) =>
     sqref.split(/\s+/).some((r) => {
       const m = /^([A-Z]+)\d*(?::([A-Z]+)\d*)?$/.exec(r.replace(/\$/g, ""));
-      return m && kolomKeIndeks(m[1]) <= idx && idx <= kolomKeIndeks(m[2] || m[1]);
+      return (
+        m && kolomKeIndeks(m[1]) <= idx && idx <= kolomKeIndeks(m[2] || m[1])
+      );
     });
   const re = /<((?:x14:)?dataValidation)\b([^>]*)>([\s\S]*?)<\/\1>/g;
   let m;
   while ((m = re.exec(xml))) {
-    const sqref = atribut(m[2], "sqref") || (/<xm:sqref>([\s\S]*?)<\/xm:sqref>/.exec(m[3]) || [])[1] || "";
+    const sqref =
+      atribut(m[2], "sqref") ||
+      (/<xm:sqref>([\s\S]*?)<\/xm:sqref>/.exec(m[3]) || [])[1] ||
+      "";
     if (!kena(sqref)) continue;
-    const rumus = decodeXml((/<xm:f>([\s\S]*?)<\/xm:f>/.exec(m[3]) || /<formula1>([\s\S]*?)<\/formula1>/.exec(m[3]) || [])[1] || "").trim();
+    const rumus = decodeXml(
+      (/<xm:f>([\s\S]*?)<\/xm:f>/.exec(m[3]) ||
+        /<formula1>([\s\S]*?)<\/formula1>/.exec(m[3]) ||
+        [])[1] || "",
+    ).trim();
     let daftar = [];
-    if (rumus.startsWith('"')) daftar = rumus.replace(/^"|"$/g, "").split(/[,;]/);
+    if (rumus.startsWith('"'))
+      daftar = rumus.replace(/^"|"$/g, "").split(/[,;]/);
     else {
-      const r = /^(?:'?([^'!]+)'?!)?\$?([A-Z]+)\$?(\d+):\$?[A-Z]+\$?(\d+)$/.exec(rumus);
+      const r =
+        /^(?:'?([^'!]+)'?!)?\$?([A-Z]+)\$?(\d+):\$?[A-Z]+\$?(\d+)$/.exec(rumus);
       const target = r?.[1] ? sheets.find((s) => s.nama === r[1]) : null;
-      const isi = r && (target ? await zip.file(target.path)?.async("string") : r[1] ? "" : xml);
+      const isi =
+        r &&
+        (target
+          ? await zip.file(target.path)?.async("string")
+          : r[1]
+            ? ""
+            : xml);
       if (isi) {
         const b = bacaSheet(isi, ss);
-        for (let n = Number(r[3]); n <= Math.min(Number(r[4]), Number(r[3]) + 50); n++) daftar.push(b.get(n)?.get(r[2]) ?? "");
+        for (
+          let n = Number(r[3]);
+          n <= Math.min(Number(r[4]), Number(r[3]) + 50);
+          n++
+        )
+          daftar.push(b.get(n)?.get(r[2]) ?? "");
       }
     }
     daftar = daftar.map((x) => String(x).trim()).filter(Boolean);
     const ya = daftar.find((x) => /^(ya|iya|ada|yes|y)$/i.test(x));
     const tidak = daftar.find((x) => /^(tidak( ada)?|no|n|t)$/i.test(x));
-    if (ya || tidak) return { ya: ya || standar.ya, tidak: tidak || standar.tidak };
+    if (ya || tidak)
+      return { ya: ya || standar.ya, tidak: tidak || standar.tidak };
   }
   return standar;
 }
@@ -275,7 +339,11 @@ function cariJudul(baris) {
       }
       const judul = [...label]
         .filter(([teks]) => teks)
-        .map(([teks, col]) => ({ col, teks, asli: String(sel.get(col)).replace(/\s+/g, " ").trim() }));
+        .map(([teks, col]) => ({
+          col,
+          teks,
+          asli: String(sel.get(col)).replace(/\s+/g, " ").trim(),
+        }));
       return {
         nomor: rn,
         kolom,
@@ -298,7 +366,8 @@ async function bacaWorkbook(buf) {
   const zip = await JSZip.loadAsync(buf);
   const wbFile = zip.file("xl/workbook.xml");
   const relFile = zip.file("xl/_rels/workbook.xml.rels");
-  if (!wbFile || !relFile) throw new Error("File bukan Excel .xlsx yang valid.");
+  if (!wbFile || !relFile)
+    throw new Error("File bukan Excel .xlsx yang valid.");
 
   const sheets = daftarSheet(
     await wbFile.async("string"),
@@ -310,7 +379,10 @@ async function bacaWorkbook(buf) {
   // Sheet DETAIL dulu, lalu sheet tampak lainnya. Sheet tersembunyi dilewati.
   const urut = [...sheets]
     .filter((s) => !s.tersembunyi)
-    .sort((a, b) => (normalisasi(b.nama) === "detail") - (normalisasi(a.nama) === "detail"));
+    .sort(
+      (a, b) =>
+        (normalisasi(b.nama) === "detail") - (normalisasi(a.nama) === "detail"),
+    );
 
   for (const sheet of urut) {
     const f = zip.file(sheet.path);
@@ -321,7 +393,9 @@ async function bacaWorkbook(buf) {
     if (!judul) continue;
 
     const { kolom } = judul;
-    const petaUnit = new Map(UNIT_FILE.map((u) => [normalisasi(u.nama), u.value]));
+    const petaUnit = new Map(
+      UNIT_FILE.map((u) => [normalisasi(u.nama), u.value]),
+    );
     const rows = [];
     const unitMirip = new Set();
     for (const rn of [...baris.keys()].sort((a, b) => a - b)) {
@@ -348,7 +422,13 @@ async function bacaWorkbook(buf) {
       kolomCif: judul.kolomCif,
       kolomTanggal: judul.kolomTanggal,
       kolomPasangan: kolomPasangan(kolom.status),
-      opsiRekening: await pilihanRekening(zip, sheets, ss, xmlSheet, kolom.rekening),
+      opsiRekening: await pilihanRekening(
+        zip,
+        sheets,
+        ss,
+        xmlSheet,
+        kolom.rekening,
+      ),
       rows,
       unitMirip: [...unitMirip],
     };
@@ -405,13 +485,39 @@ async function tulisWorkbook(buf, info, isian) {
       ? isiSel(baris, kolom.agen, item.row, "angka", item.kodeAgen)
       : isiSel(baris, kolom.agen, item.row, "teks", item.kodeAgen);
     const pas = item.pasangan;
-    baris = isiSel(baris, kolom.rekening, item.row, "teks", pas ? info.opsiRekening.ya : info.opsiRekening.tidak);
+    baris = isiSel(
+      baris,
+      kolom.rekening,
+      item.row,
+      "teks",
+      pas ? info.opsiRekening.ya : info.opsiRekening.tidak,
+    );
     baris = isiSel(baris, kolom.status, item.row, "teks", item.status);
     if (pas) {
       // teks, supaya digit nomor rekening dan CIF tidak berubah
-      if (pas.rek) baris = isiSel(baris, info.kolomPasangan.rek, item.row, "teks", pas.rek);
-      if (pas.cif) baris = isiSel(baris, info.kolomPasangan.cif, item.row, "teks", pas.cif);
-      baris = isiSel(baris, info.kolomPasangan.nama, item.row, "teks", pas.nama);
+      if (pas.rek)
+        baris = isiSel(
+          baris,
+          info.kolomPasangan.rek,
+          item.row,
+          "teks",
+          pas.rek,
+        );
+      if (pas.cif)
+        baris = isiSel(
+          baris,
+          info.kolomPasangan.cif,
+          item.row,
+          "teks",
+          pas.cif,
+        );
+      baris = isiSel(
+        baris,
+        info.kolomPasangan.nama,
+        item.row,
+        "teks",
+        pas.nama,
+      );
     }
     xml = xml.replace(re, () => baris);
   }
@@ -421,7 +527,8 @@ async function tulisWorkbook(buf, info, isian) {
   const wbFile = zip.file("xl/workbook.xml");
   const wb = (await wbFile.async("string")).replace(
     /<calcPr\b([^>]*?)\/>/,
-    (m, a) => (/fullCalcOnLoad=/.test(a) ? m : `<calcPr${a} fullCalcOnLoad="1"/>`),
+    (m, a) =>
+      /fullCalcOnLoad=/.test(a) ? m : `<calcPr${a} fullCalcOnLoad="1"/>`,
   );
   zip.file("xl/workbook.xml", wb);
 
@@ -457,11 +564,18 @@ async function ambilPk(unitId) {
   }
 }
 
-const menikahPk = (status) => /^(menikah|kawin)$/i.test(String(status || "").trim());
+const menikahPk = (status) =>
+  /^(menikah|kawin)$/i.test(String(status || "").trim());
 
 /* -> { patch, catatan: { tipe: "ok" | "kurang" | "gagal", teks } } */
 function cocokkan({ nama, cif, bulan }, daftarPk, mksPeta) {
-  const gagal = (teks) => ({ patch: null, catatan: { tipe: "gagal", teks: `Data tidak ditemukan. ${teks} Silakan isi manual.` } });
+  const gagal = (teks) => ({
+    patch: null,
+    catatan: {
+      tipe: "gagal",
+      teks: `Data tidak ditemukan. ${teks} Silakan isi manual.`,
+    },
+  });
   const n = rapikanNama(nama);
   const c = rapikanCif(cif);
   if (!n || !c) return gagal("Nama atau CIF di Excel kosong.");
@@ -479,9 +593,13 @@ function cocokkan({ nama, cif, bulan }, daftarPk, mksPeta) {
         `Nama dan CIF ada di Database PK, tetapi bulannya ${[...new Set(keduanya.map((p) => labelBulan(String(p.tanggal_pk || "").slice(0, 7))))].join(", ")}.`,
       );
     if (namaSama.length)
-      return gagal(`Nama ada di Database PK, tetapi CIF-nya ${[...new Set(namaSama.map((p) => p.cif || "kosong"))].join(", ")}.`);
+      return gagal(
+        `Nama ada di Database PK, tetapi CIF-nya ${[...new Set(namaSama.map((p) => p.cif || "kosong"))].join(", ")}.`,
+      );
     if (cifSama.length)
-      return gagal(`CIF ada di Database PK, tetapi namanya ${[...new Set(cifSama.map((p) => p.nama_debitur))].join(", ")}.`);
+      return gagal(
+        `CIF ada di Database PK, tetapi namanya ${[...new Set(cifSama.map((p) => p.nama_debitur))].join(", ")}.`,
+      );
     return gagal("Nama dan CIF ini tidak ada di Database PK unit ini.");
   }
 
@@ -502,17 +620,25 @@ function cocokkan({ nama, cif, bulan }, daftarPk, mksPeta) {
     patch.adaRek = "ya";
     patch.rek = angkaUtuh(pk.rekening_tabungan_pasangan);
     patch.cifPas = angkaUtuh(pk.cif_pasangan);
-    patch.namaPas = String(pk.nama_pasangan || "").trim().toUpperCase();
+    patch.namaPas = String(pk.nama_pasangan || "")
+      .trim()
+      .toUpperCase();
     if (patch.rek && !patch.cifPas) kurang.push("CIF pasangan");
     else if (!patch.cifPas) info = " CIF dan rekening pasangan dikosongkan.";
     else if (!patch.rek) info = " Rekening pasangan dikosongkan, CIF terisi.";
     if (!patch.namaPas) kurang.push("nama pasangan");
   }
-  const ganda = cocok.length > 1 ? ` Ada ${cocok.length} PK di bulan ini, dipakai yang terbaru.` : "";
+  const ganda =
+    cocok.length > 1
+      ? ` Ada ${cocok.length} PK di bulan ini, dipakai yang terbaru.`
+      : "";
   return {
     patch,
     catatan: kurang.length
-      ? { tipe: "kurang", teks: `Ditemukan, tetapi di Database PK belum ada: ${kurang.join(", ")}. Silakan lengkapi manual.${ganda}` }
+      ? {
+          tipe: "kurang",
+          teks: `Ditemukan, tetapi di Database PK belum ada: ${kurang.join(", ")}. Silakan lengkapi manual.${ganda}`,
+        }
       : { tipe: "ok", teks: `Terisi dari Database PK.${info}${ganda}` },
   };
 }
@@ -834,9 +960,9 @@ export default function UpdateJapsPage() {
           !pasangan ||
           Boolean(
             pasangan.nama &&
-              /^\d*$/.test(pasangan.rek) &&
-              /^\d*$/.test(pasangan.cif) &&
-              (!pasangan.rek || pasangan.cif), // rekening tanpa CIF tidak boleh
+            /^\d*$/.test(pasangan.rek) &&
+            /^\d*$/.test(pasangan.cif) &&
+            (!pasangan.rek || pasangan.cif), // rekening tanpa CIF tidak boleh
           );
         return {
           ...r,
@@ -864,7 +990,9 @@ export default function UpdateJapsPage() {
 
   const jumlahLengkap = baris.filter((b) => b.lengkap).length;
   /* Hasil proses otomatis yang masih harus diisi manual. */
-  const perluManual = baris.filter((b) => b.catatan && b.catatan.tipe !== "ok" && !b.lengkap);
+  const perluManual = baris.filter(
+    (b) => b.catatan && b.catatan.tipe !== "ok" && !b.lengkap,
+  );
   const semuaLengkap = baris.length > 0 && jumlahLengkap === baris.length;
   /* Yang ditulis ke Excel: baris lengkap milik unit aktif dan unit lain. */
   const barisTulis = semuaBaris.filter((b) => b.lengkap);
@@ -888,22 +1016,37 @@ export default function UpdateJapsPage() {
     setKolomCif(info.kolomCif);
     setBulan(
       bulanFile ||
-        new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7),
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Jakarta",
+          year: "numeric",
+          month: "2-digit",
+        })
+          .format(new Date())
+          .slice(0, 7),
     );
   }, [info, bulanFile]);
 
   const prosesOtomatis = async () => {
     if (memproses || !unitAktif) return;
-    if (!kolomCif) return tampilToast("Pilih dulu kolom CIF di file Excel.", "error");
+    if (!kolomCif)
+      return tampilToast("Pilih dulu kolom CIF di file Excel.", "error");
     if (!bulan) return tampilToast("Pilih dulu bulan PK.", "error");
     setMemproses(true);
     try {
       const daftarPk = await ambilPk(unitAktif.id);
-      const hasil = baris.map((b) => [b.row, cocokkan({ nama: b.nama, cif: b.sel[kolomCif], bulan }, daftarPk, mksPeta)]);
+      const hasil = baris.map((b) => [
+        b.row,
+        cocokkan(
+          { nama: b.nama, cif: b.sel[kolomCif], bulan },
+          daftarPk,
+          mksPeta,
+        ),
+      ]);
       // baris yang tidak ditemukan tetap memakai isian manualnya
       setPilihan((prev) => {
         const next = { ...prev };
-        for (const [rn, h] of hasil) next[rn] = { ...prev[rn], ...(h.patch || {}), catatan: h.catatan };
+        for (const [rn, h] of hasil)
+          next[rn] = { ...prev[rn], ...(h.patch || {}), catatan: h.catatan };
         return next;
       });
       const jml = (t) => hasil.filter(([, h]) => h.catatan.tipe === t).length;
@@ -1207,7 +1350,10 @@ export default function UpdateJapsPage() {
             </div>
 
             {perluManual.length > 0 && (
-              <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+              >
                 <p className="font-semibold">
                   {perluManual.length} data perlu diisi manual
                 </p>
@@ -1313,9 +1459,27 @@ export default function UpdateJapsPage() {
                       </label>
                       {b.pasangan &&
                         [
-                          ["rek", "Rekening tabungan pasangan", b.pasangan.rek, true, false],
-                          ["cifPas", "CIF pasangan", b.pasangan.cif, true, Boolean(b.pasangan.rek)],
-                          ["namaPas", "Nama pasangan", b.pasangan.nama, false, true],
+                          [
+                            "rek",
+                            "Rekening tabungan pasangan",
+                            b.pasangan.rek,
+                            true,
+                            false,
+                          ],
+                          [
+                            "cifPas",
+                            "CIF pasangan",
+                            b.pasangan.cif,
+                            true,
+                            Boolean(b.pasangan.rek),
+                          ],
+                          [
+                            "namaPas",
+                            "Nama pasangan",
+                            b.pasangan.nama,
+                            false,
+                            true,
+                          ],
                         ].map(([kunci, judul, nilai, angka, wajib]) => (
                           <label key={kunci} className="block min-w-0">
                             <span className="mb-1 block text-xs font-medium text-zinc-600">
@@ -1323,7 +1487,9 @@ export default function UpdateJapsPage() {
                               {wajib ? (
                                 <span className="text-red-600">*</span>
                               ) : (
-                                <span className="font-normal text-zinc-500">(opsional)</span>
+                                <span className="font-normal text-zinc-500">
+                                  (opsional)
+                                </span>
                               )}
                             </span>
                             <input
@@ -1364,7 +1530,9 @@ export default function UpdateJapsPage() {
                       ) : (
                         <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       )}
-                      <span className="min-w-0 break-words">{b.catatan.teks}</span>
+                      <span className="min-w-0 break-words">
+                        {b.catatan.teks}
+                      </span>
                     </p>
                   ) : null}
                 </div>
@@ -1387,11 +1555,19 @@ export default function UpdateJapsPage() {
                     <th className="px-4 py-2.5 font-medium">Nama Debitur</th>
                     <th className="px-4 py-2.5 font-medium">Kode Kawasan</th>
                     <th className="px-4 py-2.5 font-medium">Kode Agen</th>
-                    <th className="px-4 py-2.5 font-medium">Ada Rek. Suppose</th>
+                    <th className="px-4 py-2.5 font-medium">
+                      Ada Rek. Suppose
+                    </th>
                     <th className="px-4 py-2.5 font-medium">Status Debitur</th>
-                    <th className="px-4 py-2.5 font-medium">Rek. Pasangan ({info.kolomPasangan.rek})</th>
-                    <th className="px-4 py-2.5 font-medium">CIF Pasangan ({info.kolomPasangan.cif})</th>
-                    <th className="px-4 py-2.5 font-medium">Nama Pasangan ({info.kolomPasangan.nama})</th>
+                    <th className="px-4 py-2.5 font-medium">
+                      Rek. Pasangan ({info.kolomPasangan.rek})
+                    </th>
+                    <th className="px-4 py-2.5 font-medium">
+                      CIF Pasangan ({info.kolomPasangan.cif})
+                    </th>
+                    <th className="px-4 py-2.5 font-medium">
+                      Nama Pasangan ({info.kolomPasangan.nama})
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
@@ -1420,7 +1596,11 @@ export default function UpdateJapsPage() {
                       </td>
                       <td className="px-4 py-2.5">
                         {b.lengkap ? (
-                          b.pasangan ? info.opsiRekening.ya : info.opsiRekening.tidak
+                          b.pasangan ? (
+                            info.opsiRekening.ya
+                          ) : (
+                            info.opsiRekening.tidak
+                          )
                         ) : (
                           <span className="text-zinc-400">-</span>
                         )}
@@ -1430,7 +1610,9 @@ export default function UpdateJapsPage() {
                       </td>
                       {["rek", "cif", "nama"].map((k) => (
                         <td key={k} className="px-4 py-2.5 tabular-nums">
-                          {b.pasangan?.[k] || <span className="text-zinc-400">-</span>}
+                          {b.pasangan?.[k] || (
+                            <span className="text-zinc-400">-</span>
+                          )}
                         </td>
                       ))}
                     </tr>
