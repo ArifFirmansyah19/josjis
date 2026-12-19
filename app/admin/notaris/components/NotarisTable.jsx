@@ -73,9 +73,6 @@ export default function NotarisTable({
                   <p className="text-sm font-semibold text-zinc-700">
                     Belum ada data notaris
                   </p>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Silakan tambahkan notaris baru.
-                  </p>
                 </td>
               </tr>
             ) : (
@@ -164,9 +161,6 @@ export default function NotarisTable({
           <div className="px-4 py-12 text-center">
             <p className="text-sm font-semibold text-zinc-700">
               Belum ada data notaris
-            </p>
-            <p className="mt-1 text-xs text-zinc-400">
-              Silakan tambahkan notaris baru.
             </p>
           </div>
         ) : (

@@ -238,9 +238,6 @@ export default function NotarisForm({ open, editingRecord, onClose, onSave }) {
                 className={`${inputClass} font-mono`}
               />
 
-              <p className="mt-1 text-[10px] text-zinc-400">
-                Nomor rekening bebas sesuai data rekening.
-              </p>
             </div>
 
             <div>

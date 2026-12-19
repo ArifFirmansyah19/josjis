@@ -394,9 +394,6 @@ export default function OTSDelegasiMBCM() {
                 <h3 className="font-bold text-slate-800 text-base">
                   Isi Verifikasi Video Call
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Data & foto langsung tampil di preview
-                </p>
               </div>
               <button
                 onClick={() => setIsModalOpen(false)}

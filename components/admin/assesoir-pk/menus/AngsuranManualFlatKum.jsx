@@ -805,9 +805,6 @@ export default function AngsuranManualFlatKum() {
                 Bunga per tahun belum diisi di PK, isi manual di bawah.
               </p>
             )}
-            <p className="mt-1 text-blue-700">
-              Semua isian di bawah masih bisa diubah.
-            </p>
           </div>
         )}
 

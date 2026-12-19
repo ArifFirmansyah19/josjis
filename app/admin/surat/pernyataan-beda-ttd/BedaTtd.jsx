@@ -258,7 +258,7 @@ export default function BedaTtd({ mksId = null }) {
             Surat Pernyataan Beda TTD
             {unit ? <UnitBadge kode={unit.kode_unit} /> : null}
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">Data dari Database PK unit aktif. Isian tidak disimpan.</p>
+          <p className="mt-0.5 text-xs text-zinc-500">Isian tidak disimpan.</p>
         </div>
         <div className="hidden gap-2 sm:flex">
           <button type="button" onClick={() => setD({ ...DATA_KOSONG })} disabled={Boolean(busy)} className={btnGhost}>

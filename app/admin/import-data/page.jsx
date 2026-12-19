@@ -587,9 +587,6 @@ export default function ImportDataPage() {
                   Template & Import
                 </h1>
 
-                <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                  Kelola template dan import data JOSJIS
-                </p>
               </div>
             </div>
           </div>
@@ -683,10 +680,6 @@ export default function ImportDataPage() {
                       {template.title}
                     </h3>
 
-                    <p className="mt-1 min-h-[40px] text-xs leading-5 text-slate-500">
-                      {template.description}
-                    </p>
-
                     <div className="mt-4 border-t border-slate-100 pt-4">
                       <div className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">
                         Kolom utama
@@ -736,9 +729,6 @@ export default function ImportDataPage() {
               <div className="mb-4">
                 <h2 className="text-sm font-bold text-slate-900">Jenis Data</h2>
 
-                <p className="mt-1 text-xs text-slate-500">
-                  Pilih jenis data sebelum mengupload file.
-                </p>
               </div>
 
               <div className="flex gap-2 overflow-x-auto pb-1">
@@ -790,9 +780,6 @@ export default function ImportDataPage() {
                     Upload {currentTemplate?.title}
                   </h2>
 
-                  <p className="text-xs text-slate-500">
-                    File akan diperiksa sebelum data dimasukkan.
-                  </p>
                 </div>
 
                 <button
@@ -1260,9 +1247,6 @@ export default function ImportDataPage() {
                     Detail Error
                   </h3>
 
-                  <p className="text-[10px] text-slate-500">
-                    Data yang belum memenuhi validasi.
-                  </p>
                 </div>
               </div>
 
@@ -1426,9 +1410,6 @@ export default function ImportDataPage() {
                   </span>
                 </div>
 
-                <p className="mt-1 text-[10px] leading-5 text-emerald-700">
-                  Proses import tercatat sebagai berhasil.
-                </p>
               </div>
             </div>
 

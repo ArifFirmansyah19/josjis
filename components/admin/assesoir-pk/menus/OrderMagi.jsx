@@ -748,9 +748,6 @@ export default function OrderMagi({ onBack }) {
             <span className="text-zinc-800">{onBack ? "Order Magi" : "Order AII MAGI"}</span>
           </div>
           <h1 className="mt-1 text-2xl font-bold text-zinc-900">Order MAGI</h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            Formulir asuransi jiwa sesuai template MAGI.
-          </p>
         </div>
         <div className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm">
           {unitName(form.unitCode)} · {branchCode(form.unitCode)}
@@ -760,10 +757,6 @@ export default function OrderMagi({ onBack }) {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold">Sumber Data</h3>
-            <p className="text-xs text-zinc-500">
-              Pilih PK dari database unit aktif atau isi seluruh data secara
-              manual.
-            </p>
           </div>
           <div className="flex gap-2">
             <button
@@ -1179,11 +1172,6 @@ export default function OrderMagi({ onBack }) {
             className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs leading-5"
           />
         </div>
-        <p className="mt-3 text-xs text-zinc-500">
-          Data formulir hanya digunakan untuk membuat dokumen di browser dan
-          tidak disimpan ke database. Pembacaan Database PK dan daftar pegawai
-          hanya mengambil data yang sudah tersimpan.
-        </p>
       </div>
     </div>
   );

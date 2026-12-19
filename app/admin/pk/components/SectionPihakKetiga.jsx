@@ -100,7 +100,6 @@ export default function SectionPihakKetiga({ pk, rows, canEdit, toast, reload })
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-zinc-500">Penjamin atau pihak lain yang ikut menandatangani, misalnya orang tua.</p>
         {canEdit ? (
           <AddButton onClick={() => setDrafts((d) => [...d, `n${Date.now()}`])}>Tambah pihak ketiga</AddButton>
         ) : null}

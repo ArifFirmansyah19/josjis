@@ -7,7 +7,6 @@ export default function Page() {
     <div className="w-full space-y-4">
       <div>
         <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Surat Peringatan (SP)</h1>
-        <p className="mt-0.5 text-xs text-zinc-500">Surat peringatan untuk debitur menunggak.</p>
       </div>
       <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-16 text-center">
         <Clock3 className="h-8 w-8 text-zinc-300" />

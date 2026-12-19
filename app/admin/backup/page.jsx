@@ -286,9 +286,6 @@ export default function BackupExportPage() {
                 Backup & Export
               </h1>
 
-              <p className="text-xs text-slate-500 sm:text-sm">
-                Cadangkan dan keluarkan data JOSJIS
-              </p>
             </div>
           </div>
 
@@ -385,10 +382,6 @@ export default function BackupExportPage() {
                       Backup Data JOSJIS
                     </h2>
 
-                    <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500 sm:text-sm">
-                      Buat salinan data sistem untuk menjaga keamanan dan
-                      memudahkan pemulihan apabila diperlukan.
-                    </p>
                   </div>
                 </div>
 
@@ -435,9 +428,6 @@ export default function BackupExportPage() {
                     Riwayat Backup
                   </h2>
 
-                  <p className="text-xs text-slate-500">
-                    Backup yang pernah dibuat untuk unit aktif.
-                  </p>
                 </div>
 
                 <div className="relative w-full sm:w-64">
@@ -636,10 +626,6 @@ export default function BackupExportPage() {
                     Export Data
                   </h2>
 
-                  <p className="mt-1 text-xs leading-5 text-slate-500 sm:text-sm">
-                    Pilih jenis data yang ingin dikeluarkan. Data mengikuti unit
-                    aktif di Topbar.
-                  </p>
                 </div>
               </div>
             </section>
@@ -667,10 +653,6 @@ export default function BackupExportPage() {
                     <div className="mt-4 text-sm font-bold text-slate-900">
                       {item.title}
                     </div>
-
-                    <p className="mt-1 text-xs leading-5 text-slate-500">
-                      {item.description}
-                    </p>
 
                     <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
                       <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
@@ -700,10 +682,6 @@ export default function BackupExportPage() {
                       Export Semua Data
                     </div>
 
-                    <p className="mt-1 text-xs leading-5 text-blue-800">
-                      Membuat satu paket ZIP berisi seluruh data yang tersedia
-                      untuk unit aktif.
-                    </p>
                   </div>
                 </div>
 

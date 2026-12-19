@@ -562,9 +562,6 @@ export default function MasterPegawaiPage() {
             <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">
               Master Pegawai
             </h1>
-            <p className="mt-1 text-sm leading-relaxed text-zinc-500">
-              Kelola data pegawai, jabatan, unit kerja, dan informasi kontak.
-            </p>
           </div>
 
           <button

@@ -1013,9 +1013,6 @@ export default function SuratPernyataanDebitur({ onBack, mksId = null }) {
                 Surat Pernyataan Debitur
               </div>
 
-              <p className="mt-1 text-xs text-zinc-500">
-                Periksa pratinjau sebelum mengunduh PDF.
-              </p>
             </div>
 
             <button

@@ -480,9 +480,6 @@ export default function KalkulatorAsuransi({ kode, label }) {
                   Kalkulator {label}
                 </h1>
 
-                <p className="text-xs text-slate-500 sm:text-sm">
-                  Perhitungan berdasarkan data PK dan template Excel
-                </p>
               </div>
             </div>
           </div>
@@ -547,9 +544,6 @@ export default function KalkulatorAsuransi({ kode, label }) {
                   1. Pilih Data PK
                 </h2>
 
-                <p className="text-xs text-slate-500">
-                  Data debitur dan pinjaman akan diambil dari database PK.
-                </p>
               </div>
             </div>
           </div>
@@ -668,9 +662,6 @@ export default function KalkulatorAsuransi({ kode, label }) {
                       2. Data Debitur
                     </h2>
 
-                    <p className="text-xs text-slate-500">
-                      Data berasal dari PK dan tidak diedit dari halaman ini.
-                    </p>
                   </div>
                 </div>
               </div>
@@ -734,9 +725,6 @@ export default function KalkulatorAsuransi({ kode, label }) {
                       3. Data Pinjaman
                     </h2>
 
-                    <p className="text-xs text-slate-500">
-                      Informasi pinjaman diambil langsung dari PK.
-                    </p>
                   </div>
                 </div>
               </div>
@@ -806,9 +794,6 @@ export default function KalkulatorAsuransi({ kode, label }) {
                       4. Tabel Rumus {label}
                     </h2>
 
-                    <p className="text-xs text-slate-500">
-                      Template Excel akan menjadi sumber perhitungan.
-                    </p>
                   </div>
                 </div>
               </div>
@@ -1031,9 +1016,6 @@ export default function KalkulatorAsuransi({ kode, label }) {
                   Pilih Data PK
                 </h2>
 
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Pilih debitur yang akan digunakan untuk {label}.
-                </p>
               </div>
 
               <button
@@ -1082,9 +1064,6 @@ export default function KalkulatorAsuransi({ kode, label }) {
                     Data PK tidak ditemukan
                   </div>
 
-                  <div className="mt-1 text-xs text-slate-500">
-                    Coba gunakan nama, NIK, CIF, nomor rekening, atau nomor PK.
-                  </div>
                 </div>
               ) : (
                 <div className="space-y-2">

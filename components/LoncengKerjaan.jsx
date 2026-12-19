@@ -8,7 +8,7 @@ import { useUnit } from "./UnitContext";
 /** Jumlah pekerjaan mendesak di unit aktif; diperbarui paling sering tiap 10 menit. */
 export default function LoncengKerjaan() {
   const { activeUnit } = useUnit();
-  const { data } = useKerjaan(activeUnit.value, 600_000);
+  const { data } = useKerjaan(activeUnit.value, 600_000, 2_500);
   const merah = data?.merah || 0;
 
   return (

@@ -36,25 +36,21 @@ import { LapisKembali } from "@/lib/kembali";
 const works = [
   {
     label: "Pending Order",
-    description: "Order agunan menunggu proses",
     icon: Package,
     href: "/admin/order-agunan",
   },
   {
     label: "Pending Migrasi",
-    description: "Agunan atau dokumen dalam proses migrasi",
     icon: Truck,
     href: "/admin/migrasi",
   },
   {
     label: "Pending Notaris",
-    description: "Menunggu proses notaris",
     icon: FileCheck,
     href: "/admin/pending-notaris",
   },
   {
     label: "Kelengkapan Dokumen",
-    description: "PK yang memerlukan pemeriksaan",
     icon: ClipboardCheck,
     href: "/admin/pemeriksaan",
   },
@@ -180,7 +176,7 @@ function StatCard({
           )}
         </p>
 
-        <p className="mt-1.5 text-[11px] leading-4 text-slate-500 sm:mt-2 sm:text-xs sm:leading-5">{description}</p>
+        {description ? <p className="mt-1.5 text-[11px] leading-4 text-slate-500 sm:mt-2 sm:text-xs sm:leading-5">{description}</p> : null}
       </div>
 
       <div
@@ -247,7 +243,7 @@ async function resolveUnit(unit) {
 
   const { data, error } = await supabase
     .from("unit")
-    .select("id, kode_unit, nama_unit, cabang_id")
+    .select("id, kode_unit, nama_unit, cabang:cabang_id(nama_cabang)")
     .in("kode_unit", candidates)
     .limit(1);
   if (error) throw error;
@@ -255,21 +251,11 @@ async function resolveUnit(unit) {
   const row = data?.[0];
   if (!row) return null;
 
-  let namaCabang = "";
-  if (row.cabang_id) {
-    const { data: cabang } = await supabase
-      .from("cabang")
-      .select("nama_cabang")
-      .eq("id", row.cabang_id)
-      .maybeSingle();
-    namaCabang = cabang?.nama_cabang || "";
-  }
-
   const resolved = {
     id: row.id,
     kode_unit: row.kode_unit,
     nama_unit: row.nama_unit,
-    namaCabang,
+    namaCabang: row.cabang?.nama_cabang || "",
   };
   candidates.forEach((c) => unitCache.set(c, resolved));
   return resolved;
@@ -327,12 +313,8 @@ function Toast({ toast, onClose }) {
    DASHBOARD ADMIN
 ========================================================= */
 
-export default function AdminDashboardPage() {
-  const { activeUnit } = useUnit();
-  const unitKey = unitCandidates(activeUnit)[0] || "";
-
-  /* -------------------- JAM -------------------- */
-
+// Terpisah dari halaman supaya detik yang berjalan tidak menggambar ulang seluruh dashboard
+function Jam() {
   const [now, setNow] = useState(null);
 
   useEffect(() => {
@@ -341,6 +323,25 @@ export default function AdminDashboardPage() {
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  return (
+    <div className="mt-6 flex flex-col gap-3 border-t border-white/15 pt-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center gap-2 text-sm text-emerald-50">
+        <CalendarDays size={17} />
+        <span>{now ? formatTanggal(now) : "Memuat tanggal..."}</span>
+      </div>
+
+      <div className="flex items-center gap-2 text-xs text-emerald-100">
+        <Clock3 size={15} />
+        <span>{now ? `${formatWaktu(now)} WIB` : "Memuat waktu..."}</span>
+      </div>
+    </div>
+  );
+}
+
+export default function AdminDashboardPage() {
+  const { activeUnit } = useUnit();
+  const unitKey = unitCandidates(activeUnit)[0] || "";
 
   /* -------------------- UNIT AKTIF -------------------- */
 
@@ -600,10 +601,6 @@ export default function AdminDashboardPage() {
               Dashboard Admin
             </h1>
 
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-emerald-50">
-              Pantau statistik PK, pengelolaan agunan, dan pengingat pembayaran
-              untuk unit yang sedang aktif.
-            </p>
           </div>
 
           <div className="min-w-0 rounded-xl border border-white/15 bg-white/10 p-4 xl:min-w-[300px]">
@@ -640,20 +637,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        <div className="mt-6 flex flex-col gap-3 border-t border-white/15 pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-sm text-emerald-50">
-            <CalendarDays size={17} />
-            <span>{now ? formatTanggal(now) : "Memuat tanggal..."}</span>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-emerald-100">
-            <Clock3 size={15} />
-            <span>{now ? `${formatWaktu(now)} WIB` : "Memuat waktu..."}</span>
-            <span className="rounded-full bg-white/10 px-2 py-1">
-              Waktu Jakarta
-            </span>
-          </div>
-        </div>
+        <Jam />
       </section>
 
       {/* STATISTIK */}
@@ -664,12 +648,6 @@ export default function AdminDashboardPage() {
             <h2 className="text-base font-bold text-slate-900">
               Statistik Operasional
             </h2>
-
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              {unitLabel
-                ? `Data unit ${unitLabel}. Ganti unit lewat pilihan unit aktif.`
-                : "Data berdasarkan unit kerja yang sedang aktif."}
-            </p>
           </div>
 
           <button
@@ -694,7 +672,6 @@ export default function AdminDashboardPage() {
           <StatCard
             label="Total PK"
             value={formatAngka(stats.total_pk)}
-            description="Seluruh PK pada unit aktif"
             icon={Wallet}
             color="emerald"
             loading={statsLoading}
@@ -704,7 +681,6 @@ export default function AdminDashboardPage() {
           <StatCard
             label="PK Bulan Ini"
             value={formatAngka(stats.pk_bulan_ini)}
-            description="Berdasarkan tanggal PK bulan berjalan"
             icon={CalendarDays}
             color="blue"
             loading={statsLoading}
@@ -714,7 +690,6 @@ export default function AdminDashboardPage() {
           <StatCard
             label="PK Aktif"
             value={formatAngka(stats.pk_aktif)}
-            description="Pinjaman dengan status aktif"
             icon={Activity}
             color="cyan"
             loading={statsLoading}
@@ -724,7 +699,6 @@ export default function AdminDashboardPage() {
           <StatCard
             label="PK Lunas"
             value={formatAngka(stats.pk_lunas)}
-            description="Pinjaman yang telah lunas"
             icon={CheckCircle2}
             color="emerald"
             loading={statsLoading}
@@ -734,7 +708,7 @@ export default function AdminDashboardPage() {
           <StatCard
             label="Data Agunan Lunas"
             value={formatAngka(stats.agunan_lunas)}
-            description="Debitur lunas yang agunannya belum diserahkan"
+            description="Belum diserahkan"
             icon={ShieldCheck}
             color="amber"
             loading={statsLoading}
@@ -744,7 +718,7 @@ export default function AdminDashboardPage() {
           <StatCard
             label="Draft Penyerahan"
             value={formatAngka(stats.draft_penyerahan)}
-            description="BAST tersimpan, menunggu bukti penyerahan"
+            description="Menunggu bukti penyerahan"
             icon={FilePen}
             color="violet"
             loading={statsLoading}
@@ -754,7 +728,6 @@ export default function AdminDashboardPage() {
           <StatCard
             label="Agunan Diserahkan"
             value={formatAngka(stats.agunan_diserahkan)}
-            description="Bukti penyerahan agunan lunas"
             icon={Handshake}
             color="blue"
             loading={statsLoading}
@@ -764,7 +737,6 @@ export default function AdminDashboardPage() {
           <StatCard
             label="Pending Order"
             value={formatAngka(stats.pending_order)}
-            description="Agunan yang perlu order atau sedang diproses"
             icon={Package}
             color="amber"
             loading={statsLoading}
@@ -774,7 +746,6 @@ export default function AdminDashboardPage() {
           <StatCard
             label="Pending Migrasi"
             value={formatAngka(stats.pending_migrasi)}
-            description="Agunan yang perlu atau sedang migrasi"
             icon={Truck}
             color="violet"
             loading={statsLoading}
@@ -784,7 +755,6 @@ export default function AdminDashboardPage() {
           <StatCard
             label="Pending Notaris"
             value={formatAngka(stats.pending_notaris)}
-            description="Pengikatan yang belum selesai diproses"
             icon={FileText}
             color="red"
             loading={statsLoading}
@@ -807,9 +777,6 @@ export default function AdminDashboardPage() {
                 Pembayaran Listrik
               </h2>
 
-              <p className="mt-1 text-xs text-slate-500">
-                Pengingat pembayaran setiap tanggal 5
-              </p>
             </div>
           </div>
 
@@ -863,9 +830,6 @@ export default function AdminDashboardPage() {
           )}
         </div>
 
-        <p className="mt-3 text-[11px] text-slate-400">
-          Pilih pelanggan untuk mengubah nama atau IDPEL.
-        </p>
       </section>
 
       {/* MY WORK */}
@@ -874,9 +838,6 @@ export default function AdminDashboardPage() {
         <div className="mb-4">
           <h2 className="text-base font-bold text-slate-900">My Work</h2>
 
-          <p className="mt-1 text-xs leading-5 text-slate-500">
-            Akses cepat ke pekerjaan operasional yang memerlukan perhatian.
-          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -911,14 +872,6 @@ export default function AdminDashboardPage() {
                 <h3 className="mt-4 text-sm font-bold text-slate-800">
                   {item.label}
                 </h3>
-
-                <p className="mt-1.5 text-xs leading-5 text-slate-500">
-                  {item.description}
-                </p>
-
-                <p className="mt-4 text-xs font-semibold text-emerald-700">
-                  Buka halaman
-                </p>
               </Link>
             );
           })}
@@ -934,9 +887,6 @@ export default function AdminDashboardPage() {
               Data PK Terbaru
             </h2>
 
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              Lima data PK terakhir pada unit aktif.
-            </p>
           </div>
 
           <Link
@@ -1053,16 +1003,6 @@ export default function AdminDashboardPage() {
         )}
       </section>
 
-      {/* FOOTER */}
-
-      <footer className="flex flex-col gap-2 border-t border-slate-200 pt-4 text-center text-[11px] text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:text-left">
-        <span>JOSJIS · Sistem Informasi Operasional Mikro</span>
-
-        <span>
-          {now ? `Diperbarui ${formatWaktu(now)} WIB` : "Memuat waktu..."}
-        </span>
-      </footer>
-
       {/* MODAL LISTRIK */}
 
       {electricityModalOpen && selectedElectricity && (
@@ -1101,9 +1041,6 @@ export default function AdminDashboardPage() {
               />
             </div>
 
-            <div className="rounded-xl bg-blue-50 p-3 text-xs leading-5 text-blue-800">
-              Pengingat pembayaran listrik setiap tanggal 5.
-            </div>
 
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
               <button

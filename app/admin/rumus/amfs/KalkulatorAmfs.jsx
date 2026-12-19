@@ -500,7 +500,6 @@ export default function KalkulatorAmfs() {
             Kalkulator AMFS
             {unit ? <UnitBadge kode={unit.kode_unit} /> : null}
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">AXA Mandiri CLP Micro Plus, Plan 1. Data dari Database PK unit aktif, tidak disimpan.</p>
         </div>
         <div className="hidden gap-2 sm:flex">
           <button type="button" onClick={kosongkan} disabled={Boolean(busy)} className={btnGhost}>

@@ -417,9 +417,6 @@ export default function PreviewMigrasiPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Preview Data Migrasi</h1>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            {unit ? `${unit.kode_unit} · ` : ""}Data masuk setelah dikirim dari Data PK. Centang data untuk membuat dokumen, lalu proses migrasinya.
-          </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <button type="button" onClick={() => load(unit)} disabled={loading || !unit} className={btnGhost}>

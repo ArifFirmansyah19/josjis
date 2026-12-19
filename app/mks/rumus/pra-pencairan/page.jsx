@@ -37,10 +37,6 @@ export default function MksPraPencairanPage() {
                   Kalkulator Pra Pencairan
                 </h1>
 
-                <p className="mt-2 max-w-2xl text-xs leading-5 text-slate-500 sm:text-sm sm:leading-6">
-                  Simulasi biaya layanan, provisi, dan komponen biaya pencairan
-                  berdasarkan jenis pinjaman serta limit kredit.
-                </p>
               </div>
             </div>
 

@@ -9,9 +9,6 @@ export default function NotarisToolbar({ search, onSearchChange, onAdd }) {
         <div>
           <h2 className="text-sm font-bold text-zinc-900">Data Notaris</h2>
 
-          <p className="mt-1 text-xs text-zinc-500 sm:text-sm">
-            Master data notaris yang digunakan dalam proses agunan.
-          </p>
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row">

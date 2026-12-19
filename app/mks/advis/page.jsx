@@ -5,11 +5,11 @@ import { ambilKonteksMks } from "@/lib/mks-konteks";
 export const dynamic = "force-dynamic";
 
 const MENU_ADVIS = [
-  { judul: "Angsuran", deskripsi: "Pembayaran angsuran debitur", href: "/mks/advis/angsuran", icon: Wallet },
-  { judul: "Notaris", deskripsi: "Biaya pengikatan ke notaris", href: "/mks/advis/notaris", icon: FileText },
-  { judul: "Asuransi jiwa", deskripsi: "Premi asuransi jiwa debitur", href: "/mks/advis/asuransi-jiwa", icon: HeartPulse },
-  { judul: "Asuransi kebakaran", deskripsi: "Premi asuransi kebakaran agunan", href: "/mks/advis/asuransi-kebakaran", icon: House },
-  { judul: "Pelunasan", deskripsi: "Pembayaran pelunasan pinjaman", href: "/mks/advis/pelunasan", icon: HandCoins },
+  { judul: "Angsuran", href: "/mks/advis/angsuran", icon: Wallet },
+  { judul: "Notaris", href: "/mks/advis/notaris", icon: FileText },
+  { judul: "Asuransi jiwa", href: "/mks/advis/asuransi-jiwa", icon: HeartPulse },
+  { judul: "Asuransi kebakaran", href: "/mks/advis/asuransi-kebakaran", icon: House },
+  { judul: "Pelunasan", href: "/mks/advis/pelunasan", icon: HandCoins },
 ];
 
 export default async function AdvisMKSPage() {
@@ -27,7 +27,6 @@ export default async function AdvisMKSPage() {
       </Link>
 
       <h1 className="mt-2 text-xl font-bold tracking-tight text-[#1c2321]">Advis</h1>
-      <p className="mt-0.5 text-[13px] text-[#6b7370]">Pilih advis yang ingin dibuat.</p>
 
       <nav aria-label="Jenis advis" className="mt-5 overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200/80">
         <ul className="divide-y divide-zinc-100">
@@ -44,7 +43,6 @@ export default async function AdvisMKSPage() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-semibold text-[#1c2321]">{m.judul}</span>
-                    <span className="block truncate text-[13px] text-[#6b7370]">{m.deskripsi}</span>
                   </span>
                   <ChevronRight size={18} className="shrink-0 text-zinc-300 transition-colors group-hover:text-[#174C40]" />
                 </Link>

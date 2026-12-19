@@ -433,9 +433,6 @@ export default function AccountPage() {
               Account Vault
             </h1>
 
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-              Simpan dan kelola informasi akun aplikasi dalam satu tempat.
-            </p>
           </div>
 
           <button
@@ -655,9 +652,6 @@ export default function AccountPage() {
               <h2 className="font-semibold text-slate-900">
                 Daftar akun aplikasi
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Username dan password hanya ditampilkan saat diperlukan.
-              </p>
             </div>
 
             <button
@@ -979,10 +973,6 @@ export default function AccountPage() {
           </div>
         </div>
 
-        <p className="text-center text-xs leading-5 text-slate-400">
-          Account Vault · Password dienkripsi menggunakan AES-GCM dan kunci
-          diturunkan dengan PBKDF2 di browser.
-        </p>
       </div>
 
       {/* Add / Edit modal */}
@@ -1002,9 +992,6 @@ export default function AccountPage() {
                 <h2 className="text-lg font-bold text-slate-900">
                   {editing ? "Edit aplikasi" : "Tambah aplikasi"}
                 </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Password akan dienkripsi sebelum dikirim ke Supabase.
-                </p>
               </div>
               <button
                 type="button"
@@ -1052,9 +1039,6 @@ export default function AccountPage() {
                   placeholder="https://contoh.com"
                   className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                 />
-                <p className="mt-1 text-xs text-slate-400">
-                  Boleh memasukkan domain tanpa https://.
-                </p>
               </div>
 
               <div>

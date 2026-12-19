@@ -305,7 +305,6 @@ export default function SectionAsuransi({ pk, rows, agunan = [], refs, canEdit, 
       <AsuransiCard
         pk={pk}
         title="Asuransi jiwa"
-        subtitle="AII MAGI atau AJK AMFS sesuai ketentuan (bisa diganti). Premi kalkulator dihitung dari menu Kalkulator; jangka polis dari tanggal PK dan jangka waktu."
         jenis={jiwa?.jenis_asuransi || jiwaDefault(rekomendasi.names)}
         row={jiwa}
         fields={fJiwa}

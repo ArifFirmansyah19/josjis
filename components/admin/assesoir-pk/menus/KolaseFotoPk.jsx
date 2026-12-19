@@ -325,10 +325,6 @@ export default function KolaseFotoPK() {
                             <p className="text-[9.5pt] font-semibold text-slate-500">
                               Slot Foto #{globalIndex + 1}
                             </p>
-                            <p className="text-[8pt] text-slate-400">
-                              Otomatis menyesuaikan portrait / landscape agar
-                              muat di A4
-                            </p>
                           </div>
                         )}
                       </div>
@@ -377,9 +373,6 @@ export default function KolaseFotoPK() {
                 <h3 className="font-bold text-slate-800 text-base">
                   Pengaturan Kolase Foto PK
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Maksimal 2 foto per lembar A4, keterangan di atas foto
-                </p>
               </div>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -425,9 +418,6 @@ export default function KolaseFotoPK() {
                   <div className="text-xs pr-2">
                     <div className="font-bold text-slate-800">
                       Otomatis Miringkan / Tegakkan (Portrait & Landscape)
-                    </div>
-                    <div className="text-slate-500">
-                      Menyesuaikan orientasi foto agar muat di kertas A4
                     </div>
                   </div>
                   <input

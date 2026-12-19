@@ -425,9 +425,6 @@ export default function KelolaPdfPage() {
             </div>
             <div>
               <h1 className="text-lg font-bold text-zinc-900">Kelola PDF</h1>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                Kompres, gabungkan, atur, pisahkan, dan ubah gambar menjadi PDF.
-              </p>
             </div>
           </div>
           {(files.length > 0 || pages.length > 0) && (

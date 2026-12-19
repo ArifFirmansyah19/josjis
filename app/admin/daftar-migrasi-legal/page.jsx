@@ -425,7 +425,6 @@ function FormModal({
 
             <Section
               title="Data Debitur dan Pinjaman"
-              subtitle="Informasi utama debitur dan fasilitas kredit."
               icon={Wallet}
             >
               <Field
@@ -493,7 +492,6 @@ function FormModal({
 
             <Section
               title="Data Agunan"
-              subtitle="Detail agunan tetap dicatat dan ditampilkan untuk setiap data migrasi."
               icon={Building2}
             >
               {/* 
@@ -676,7 +674,6 @@ function FormModal({
 
             <Section
               title="Status Proses Agunan"
-              subtitle="Tentukan penyebab belum migrasi dan detail prosesnya."
               icon={ShieldCheck}
             >
               <SelectField
@@ -731,7 +728,6 @@ function FormModal({
 
             <Section
               title="Status Migrasi dan Catatan"
-              subtitle="Pantau progres legal untuk masing-masing agunan."
               icon={ClipboardList}
             >
               <SelectField
@@ -1239,9 +1235,6 @@ export default function DaftarMigrasiLegalPage() {
             Daftar Migrasi Legal
           </h1>
 
-          <p className="mt-1 text-sm leading-relaxed text-zinc-500">
-            Agunan yang belum ikut dimigrasi, beserta kekurangannya.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

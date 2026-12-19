@@ -644,10 +644,6 @@ export default function BookingHarian({ bookings = [], setBookings, defaultUnit 
       <section className="overflow-hidden rounded-2xl border border-zinc-100 bg-white">
         <div className="border-b border-zinc-100 px-4 py-4 sm:px-6">
           <h2 className="font-semibold">Daftar Booking Hari Ini</h2>
-          <p className="mt-1 text-xs text-zinc-500">
-            Gunakan tombol Generate pada bagian Laporan Aktivasi untuk menyusun
-            pesan.
-          </p>
         </div>
 
         {UNITS.map((unit) => {

@@ -42,7 +42,6 @@ export default function PkTambahModal({ unit, mksOptions, mksId = null, onClose,
   return (
     <Dialog
       title="Tambah PK"
-      subtitle="Isi data pokok dulu. Data lainnya dilengkapi setelah PK dibuat."
       onClose={onClose}
       busy={saving}
       footer={

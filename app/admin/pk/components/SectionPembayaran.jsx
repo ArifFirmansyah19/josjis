@@ -130,10 +130,6 @@ export default function SectionPembayaran({ pk, rows, agunan = [], refs, canEdit
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-zinc-500">
-        Data di sini mengikuti tab Pengikatan (notaris, rekening, biaya) dan tab Asuransi (asuradur, rekening, premi). Nomor
-        rekening terisi otomatis. Virtual account boleh dikosongkan.
-      </p>
 
       {notaris.map(({ a, i }) => {
         const ikat = a.pengikatan || {};

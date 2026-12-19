@@ -18,7 +18,6 @@ export default function Page() {
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Kol &gt; 1</h1>
-        <p className="mt-0.5 text-sm text-zinc-500">Kol 2A, 2B, 2C, 3, 4, dan 5 di JKK 1 dan JKK 2.</p>
       </div>
       <FileRaport />
       {raport ? <TombolProses jenis="kol" /> : null}

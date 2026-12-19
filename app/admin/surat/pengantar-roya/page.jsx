@@ -1150,9 +1150,6 @@ export default function PengantarRoyaPage() {
               <FileText size={22} className="text-blue-700" />
               Pengantar Roya
             </h1>
-            <p className="mt-1 text-sm text-zinc-600">
-              Pembuatan surat permohonan roya sertifikat.
-            </p>
           </div>
           <button
             type="button"
@@ -1262,9 +1259,6 @@ export default function PengantarRoyaPage() {
                   <h2 className="text-sm font-bold text-zinc-900">
                     Data Sertifikat dan Pengikatan
                   </h2>
-                  <p className="mt-0.5 text-xs text-zinc-500">
-                    Semua agunan masuk ke satu tabel yang sama pada surat.
-                  </p>
                 </div>
                 <button
                   type="button"

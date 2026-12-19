@@ -17,6 +17,7 @@ import {
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
 import { bacaTitipanAdvis, bulatRibuanAtas, angkaRupiah, namaFileAdvis } from "@/lib/advis-titipan";
 import { kunciCeklis, useCeklis } from "@/lib/ceklis";
+import { barisPotensi } from "@/lib/easycall-detail";
 import { supabase } from "@/lib/supabase";
 
 const STORAGE_KEY = "raportmu_advis_easycoll_source";
@@ -282,7 +283,7 @@ export default function EasyCollAdvisPage() {
         .eq("tanggal_data", tanggalHariIni());
       if (!aktif) return;
       const daftar = (data || []).flatMap((record) =>
-        (Array.isArray(record.data) ? record.data : []).map((row, index) => {
+        (Array.isArray(record.data) ? record.data : []).filter((row) => !barisPotensi(row)).map((row, index) => {
           const tunggakan = angkaRupiah(row?.[24]);
           const mbu = String(row?.[3] ?? "").trim().toLowerCase();
           return {
@@ -510,9 +511,6 @@ export default function EasyCollAdvisPage() {
               <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">
                 Advis EasyColl
               </h1>
-              <p className="mt-1 text-xs text-gray-500 sm:text-sm">
-                Pilih unit dan debitur yang akan dibuatkan Advis Angsuran.
-              </p>
             </div>
           </div>
 
@@ -564,9 +562,6 @@ export default function EasyCollAdvisPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-bold text-gray-900">Daftar Debitur</h2>
-              <p className="mt-1 text-xs text-gray-500">
-                Centang debitur yang akan dibuatkan Advis.
-              </p>
             </div>
 
             <div className="text-sm font-semibold text-blue-700">
@@ -832,9 +827,6 @@ export default function EasyCollAdvisPage() {
           </section>
         )}
 
-        <p className="text-center text-xs text-gray-400">
-          Data bersumber dari hasil pemrosesan Easy Call.
-        </p>
       </div>
     </main>
   );

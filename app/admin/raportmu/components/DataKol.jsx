@@ -752,12 +752,6 @@ export default function DataKol() {
               </div>
             </div>
 
-            <div className="hidden border-t border-zinc-200 bg-zinc-50 px-4 py-3 xl:block">
-              <p className="text-center text-[11px] text-zinc-500">
-                <Eye className="mr-1 inline h-3.5 w-3.5" />
-                Klik baris debitur untuk melihat seluruh detail data.
-              </p>
-            </div>
           </>
         ) : (
           <div className="px-5 py-10 text-center">

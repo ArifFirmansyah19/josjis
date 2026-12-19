@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
+import { ambilIdentitas } from "@/lib/identitas";
 import { useUnit } from "@/components/UnitContext";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
@@ -314,26 +315,11 @@ export default function HistoryOrderAgunanPage() {
 
   /* ---------- identitas & unit ---------- */
   const loadIdentity = useCallback(async () => {
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
-    }
-
-    const { data: pengguna, error: penggunaError } = await supabase
-      .from("pengguna")
-      .select("id, auth_user_id, pegawai_id, unit_id, role, aktif")
-      .eq("auth_user_id", user.id)
-      .maybeSingle();
-
-    if (penggunaError) throw penggunaError;
-
-    if (!pengguna || pengguna.aktif !== true) {
-      throw new Error("Akun pengguna tidak aktif atau tidak ditemukan.");
-    }
+    const [{ user, pengguna, pegawai }, { data: units, error: unitError }] = await Promise.all([
+      ambilIdentitas(),
+      supabase.from("unit").select("id, nama_unit, kode_unit"),
+    ]);
+    if (unitError) throw unitError;
 
     const userRole = String(pengguna.role || "")
       .trim()
@@ -345,23 +331,7 @@ export default function HistoryOrderAgunanPage() {
       );
     }
 
-    let pegawai = null;
-    if (pengguna.pegawai_id) {
-      const { data } = await supabase
-        .from("pegawai")
-        .select("id, nama, unit_id")
-        .eq("id", pengguna.pegawai_id)
-        .maybeSingle();
-      pegawai = data;
-    }
-
     const unitId = pengguna.unit_id || pegawai?.unit_id || null;
-
-    const { data: units, error: unitError } = await supabase
-      .from("unit")
-      .select("id, nama_unit, kode_unit");
-
-    if (unitError) throw unitError;
 
     const mapped = (units || [])
       .map((row) => {
@@ -1072,10 +1042,6 @@ export default function HistoryOrderAgunanPage() {
               <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-[#003d79] uppercase">
                 History Order Agunan
               </h1>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Arsip data agunan yang sudah di-order beserta PDF bertanda
-                tangan, per tahun / bulan / tanggal
-              </p>
             </div>
             <button
               type="button"

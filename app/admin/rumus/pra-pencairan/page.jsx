@@ -371,10 +371,6 @@ export default function PraPencairanPage() {
             Kalkulator Pra Pencairan
           </h1>
 
-          <p className="mt-1 text-xs text-zinc-500 sm:text-sm">
-            Hitung biaya layanan, provisi, dan rekomendasi asuransi berdasarkan
-            umur serta limit kredit.
-          </p>
         </div>
       </div>
 
@@ -385,10 +381,6 @@ export default function PraPencairanPage() {
             Input Pencairan
           </h2>
 
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Masukkan jenis pinjaman, limit kredit, dan umur atau tanggal lahir
-            debitur.
-          </p>
         </div>
 
         <div className="grid gap-5 p-4 sm:grid-cols-2 sm:p-6">
@@ -633,9 +625,6 @@ export default function PraPencairanPage() {
                     Rekomendasi Asuransi
                   </h3>
 
-                  <p className="mt-0.5 text-xs text-emerald-800">
-                    Ditentukan otomatis dari umur dan limit kredit.
-                  </p>
                 </div>
               </div>
 
@@ -768,9 +757,6 @@ export default function PraPencairanPage() {
               AMFS + MMS, berapa pun limit pinjaman KUR maupun KUM.
             </div>
 
-            <div className="mt-1 text-xs text-amber-800">
-              Aturan ini menjadi prioritas utama.
-            </div>
           </div>
 
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">

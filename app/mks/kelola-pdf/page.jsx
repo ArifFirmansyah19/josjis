@@ -16,7 +16,6 @@ export default function MksKelolaPdfPage() {
         Kembali ke dashboard
       </Link>
       <h1 className="mt-2 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Kelola PDF</h1>
-      <p className="mt-0.5 text-[13px] text-slate-500">Pilih alat, unggah dokumen, lalu proses.</p>
 
       <section className="mt-4 min-w-0 overflow-hidden rounded-2xl bg-white p-3 ring-1 ring-slate-200 sm:p-5 lg:p-6">
         <KelolaPdfPage />

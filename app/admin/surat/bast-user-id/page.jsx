@@ -372,7 +372,7 @@ export default function BastUserPage() {
             BAST User ID
             <UnitBadge kode={kode} />
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">Serah terima User ID dan password antar pegawai. Isian tidak disimpan.</p>
+          <p className="mt-0.5 text-xs text-zinc-500">Isian tidak disimpan.</p>
         </div>
         <div className="hidden gap-2 sm:flex">
           <button type="button" onClick={() => setF(FORM_AWAL(kode))} disabled={Boolean(busy)} className={btnGhost}>

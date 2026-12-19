@@ -1072,9 +1072,6 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
               <p className="mt-2 text-sm font-medium text-zinc-600">
                 Belum ada foto
               </p>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                Ambil foto dengan kamera atau pilih dari galeri.
-              </p>
             </div>
           ) : (
             <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -1361,9 +1358,6 @@ export default function DraftPenyerahanAgunanLunasPage() {
               <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
                 Draft Penyerahan Agunan
               </h1>
-              <p className="mt-1 text-sm text-zinc-500">
-                BAST dan agunan pindah pinjaman yang menunggu foto bukti.
-              </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">

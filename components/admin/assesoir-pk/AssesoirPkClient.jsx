@@ -170,9 +170,6 @@ export default function AssesoirPkClient({ mksId = null }) {
           Assesoir PK
         </h1>
 
-        <p className="mt-1 text-xs leading-relaxed text-zinc-500 sm:text-sm">
-          Pusat pembuatan dokumen dan dokumentasi PK.
-        </p>
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">

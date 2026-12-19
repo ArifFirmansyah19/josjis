@@ -192,7 +192,6 @@ export default function PkPicker({ defaultUnit = "JKK1", title, actionLabel, exi
               <Database className="h-4 w-4" />
               {title}
             </h3>
-            <p className="mt-0.5 text-xs text-zinc-500">Data diambil dari Database PK unit yang dipilih.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Tutup" className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-100">
             <X className="h-4 w-4" />

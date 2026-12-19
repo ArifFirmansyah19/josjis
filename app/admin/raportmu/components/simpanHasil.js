@@ -1,9 +1,12 @@
 import { supabase } from "@/lib/supabase";
+import { gabungUntukDisimpan } from "@/lib/easycall-detail";
 import { CABANG, KOL_LEBIH_1, prosesEasyCall, prosesKol } from "@/lib/raportmu-lokal";
 
 const JENIS = {
   kol: { db: "DUA_A", nama: "Kol > 1", ambil: prosesKol },
   ec: { db: "EASYCALL", nama: "Easy Call", ambil: prosesEasyCall },
+  // Rek Sudah DG to 2 dan Potensi DG H+1 dari file Detail Rek Easy Call; menggantikan Easy Call yang tersimpan
+  ecDetail: { db: "EASYCALL", nama: "Easy Call", ambil: (file, cabang) => ({ data: gabungUntukDisimpan(file).filter((r) => r[3] === cabang) }) },
 };
 
 const rapikan = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -87,6 +90,17 @@ export async function simpanHasil(jenis, raport) {
   if (hapusError) throw new Error(`Data baru tersimpan, tetapi data lama belum terhapus. Coba sekali lagi. ${hapusError.message || ""}`);
 
   return { jumlah, mks: isi.length };
+}
+
+/** Nama file Easy Call yang tersimpan hari ini. */
+export async function easyCallHariIni() {
+  const { data, error } = await supabase
+    .from("raportmu_hasil")
+    .select("nama_file")
+    .eq("jenis_data", "EASYCALL")
+    .eq("tanggal_data", hariIni());
+  if (error) throw error;
+  return [...new Set((data || []).map((d) => d.nama_file))];
 }
 
 export const namaProses = (jenis) => JENIS[jenis].nama;

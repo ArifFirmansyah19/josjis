@@ -98,7 +98,6 @@ export default function SectionPasangan({ pk, canEdit, toast, onPkChange }) {
   return (
     <FormSection
       title="Data pasangan"
-      subtitle="Muncul hanya bila status debitur Menikah. Dipakai untuk BAST dan dokumen yang memerlukan data suami atau istri."
       fields={FIELDS}
       source={pk}
       ctx={ctx}

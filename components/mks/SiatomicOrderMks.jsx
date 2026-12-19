@@ -540,7 +540,6 @@ export default function SiatomicOrderMks({ unitId, namaMks }) {
         Kembali ke dashboard
       </Link>
       <h1 className="mt-2 text-xl font-bold tracking-tight text-[#1c2321]">Siatomic &amp; order agunan</h1>
-      <p className="mt-0.5 text-[13px] text-[#6b7370]">Pilih agunan dan alasan order. Foto BDS opsional. Surat dibuat oleh Admin.</p>
 
       <div className="mt-3 grid grid-cols-3 gap-2">
         {[

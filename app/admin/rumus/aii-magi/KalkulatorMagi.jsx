@@ -347,7 +347,6 @@ export default function KalkulatorMagi() {
             Kalkulator AII MAGI
             {unit ? <UnitBadge kode={unit.kode_unit} /> : null}
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">Proteksi Kecelakaan Diri Plus (meninggal dunia). Data dari Database PK unit aktif, tidak disimpan.</p>
         </div>
         <div className="hidden gap-2 sm:flex">
           <button type="button" onClick={kosongkan} disabled={busy} className={btnGhost}>

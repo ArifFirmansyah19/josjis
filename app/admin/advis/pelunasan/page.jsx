@@ -399,9 +399,6 @@ export default function AdvisPelunasanPage() {
               <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">
                 Advis Pelunasan
               </h1>
-              <p className="mt-1 text-xs text-gray-500 sm:text-sm">
-                Input data dan periksa dokumen sebelum diunduh atau dicetak.
-              </p>
             </div>
           </div>
 
@@ -417,9 +414,6 @@ export default function AdvisPelunasanPage() {
             <h2 className="text-base font-bold text-gray-900">
               Data Pelunasan
             </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Lengkapi data berikut untuk membuat dokumen Advis.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -573,9 +567,6 @@ export default function AdvisPelunasanPage() {
                 <h2 className="font-bold text-gray-900">
                   Preview Advis Pelunasan
                 </h2>
-                <p className="mt-1 text-xs text-gray-500">
-                  Periksa dokumen sebelum mengunduh atau mencetak.
-                </p>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -627,17 +618,9 @@ export default function AdvisPelunasanPage() {
               />
             </div>
 
-            <div className="border-t border-gray-200 px-4 py-3 text-xs text-gray-500 sm:px-6">
-              Jika ada data yang salah, ubah data pada formulir lalu tekan
-              Tampilkan Preview PDF kembali.
-            </div>
           </section>
         )}
 
-        <p className="text-center text-xs leading-relaxed text-gray-400">
-          Data pada halaman ini hanya digunakan untuk membuat dokumen PDF dan
-          tidak disimpan ke database.
-        </p>
       </div>
     </main>
   );

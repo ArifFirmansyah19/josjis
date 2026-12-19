@@ -1123,10 +1123,6 @@ export default function PenyerahanAgunanLunasPage() {
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-[28px]">
             Serah Terima Agunan Lunas
           </h1>
-          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-zinc-500">
-            Bukti penyerahan agunan yang sudah selesai diproses
-            {activeUnit?.name ? ` untuk ${activeUnit.name}` : ""}.
-          </p>
         </div>
 
         <Link
@@ -1843,9 +1839,6 @@ export default function PenyerahanAgunanLunasPage() {
                 >
                   Simpan atau kirim file
                 </h2>
-                <p className="mt-1 text-sm text-zinc-500">
-                  Pilih tindakan untuk dokumen ini.
-                </p>
               </div>
               <button
                 type="button"

@@ -23,6 +23,7 @@ const KUNCI_UNIT = "josjis_unit_aktif";
 export function UnitProvider({ children }) {
   const [selectedUnit, setSelectedUnitRaw] = useState("JKK1");
   const [unitAwal, setUnitAwal] = useState("JKK1");
+  const [siap, setSiap] = useState(false); // unit tersimpan sudah dibaca
 
   useEffect(() => {
     let simpan = null;
@@ -31,6 +32,7 @@ export function UnitProvider({ children }) {
     } catch {
       // tanpa penyimpanan browser: tetap JKK 1
     }
+    setSiap(true);
     if (simpan === "JKK1" || !units.some((unit) => unit.value === simpan)) return;
     setSelectedUnitRaw(simpan);
     setUnitAwal(simpan);
@@ -69,6 +71,7 @@ export function UnitProvider({ children }) {
         units,
         terkunci: Boolean(unitTerkunci),
         kunciUnit,
+        siap,
       }}
     >
       {/* Halaman dimulai ulang saat unit tersimpan dipulihkan, agar data JKK 1 yang

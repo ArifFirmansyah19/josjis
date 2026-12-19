@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Users,
   Wallet,
+  CalendarClock,
   ChevronDown,
   AlertTriangle,
   FileSpreadsheet,
@@ -20,6 +21,8 @@ import {
   Save,
 } from "lucide-react";
 
+import { barisPotensi } from "@/lib/easycall-detail";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { LapisKembali } from "@/lib/kembali";
@@ -34,6 +37,9 @@ import {
   cekKategoriMassal,
   simpanKategoriMassal,
 } from "@/lib/upgrade-kategori";
+
+const namaSumber = (row) =>
+  row.sumber_data === "DUA_A" ? "Data Kol > 1" : row.potensi ? "Potensi DG H+1" : "Sudah DG to 2A";
 
 const PRODUCT_INDEX = 14;
 const ACCOUNT_INDEX = 5;
@@ -154,6 +160,7 @@ function getRowData(record, index, row) {
     unit_id: record.unit_id,
     tanggal_data: record.tanggal_data,
     sumber_data: record.jenis_data,
+    potensi: record.jenis_data === "EASYCALL" && barisPotensi(row),
     nama: clean(row?.[NAME_INDEX]) || "Nama tidak tersedia",
     rekening: clean(row?.[ACCOUNT_INDEX]),
     rekening_agf: clean(row?.[AGF_INDEX]),
@@ -358,7 +365,7 @@ function DebtorDetailModal({
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
               {row.mks} · {row.produk} ·{" "}
-              {row.sumber_data === "DUA_A" ? "Data Kol > 1" : "Easycall"}
+              {namaSumber(row)}
             </p>
           </div>
 
@@ -720,14 +727,21 @@ function LaporanUpgradePage() {
     );
   }, [easyCallRows, search]);
 
+  const potensiRows = useMemo(() => easyCallRows.filter((row) => row.potensi), [easyCallRows]);
+
+  // Potensi DG H+1 masih kol 1, jadi dihitung terpisah dari ringkasan dan laporan upgrade
+  const rowsLaporan = useMemo(() => allRows.filter((row) => !row.potensi), [allRows]);
+
   const summary = useMemo(
-    () => getSummary(allRows, selections),
-    [allRows, selections],
+    () => getSummary(rowsLaporan, selections),
+    [rowsLaporan, selections],
   );
+  const summaryPotensi = useMemo(() => getSummary(potensiRows, selections), [potensiRows, selections]);
 
   // yang terceklis selalu di atas, urutan lainnya tetap
   const currentRows = useMemo(() => {
-    const daftar = tab === "DUA_A" ? filteredTwoA : filteredEasyCall;
+    const daftar =
+      tab === "DUA_A" ? filteredTwoA : filteredEasyCall.filter((row) => row.potensi === (tab === "POTENSI"));
     const ceklis = tab === "DUA_A" ? ceklis2A : ceklisEc;
     return [
       ...daftar.filter((row) => ceklis.has(row.ceklis)),
@@ -794,7 +808,7 @@ function LaporanUpgradePage() {
     tunggakan: row.total_tagihan,
     mks: row.mks,
     unit: activeUnit?.value,
-    sumber: row.sumber_data === "EASYCALL" ? "Easy Call" : "data Kol > 1",
+    sumber: row.potensi ? "Potensi DG H+1" : row.sumber_data === "EASYCALL" ? "Easy Call" : "data Kol > 1",
   });
 
   /* ceklis beberapa debitur */
@@ -861,8 +875,8 @@ function LaporanUpgradePage() {
   };
 
   const reportRows = useMemo(
-    () => allRows.filter((row) => ["KUM", "KUR"].includes(row.produk)),
-    [allRows],
+    () => rowsLaporan.filter((row) => ["KUM", "KUR"].includes(row.produk)),
+    [rowsLaporan],
   );
 
   const reportText = useMemo(() => {
@@ -977,9 +991,6 @@ function LaporanUpgradePage() {
               <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">
                 Laporan Upgrade
               </h1>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                Data Kol &gt; 1 dan Easycall · Rekap otomatis
-              </p>
             </div>
           </div>
 
@@ -1016,18 +1027,14 @@ function LaporanUpgradePage() {
       <section className="space-y-3">
         <div>
           <h2 className="text-sm font-bold text-zinc-900">Ringkasan</h2>
-          <p className="mt-1 text-xs text-zinc-500">
-            Gabungan seluruh data Kol &gt; 1 dan Easycall pada unit aktif.
-          </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <SummaryTile
             title="Total data tersedia"
             count={summary.total.count}
             amount={summary.total.bade}
             icon={Users}
-            subtitle="Seluruh data Kol > 1 dan Easycall"
           />
 
           <SummaryTile
@@ -1035,7 +1042,6 @@ function LaporanUpgradePage() {
             count={summary.updated.count}
             amount={summary.updated.bade}
             icon={Check}
-            subtitle="Data yang sudah memiliki kategori"
           />
 
           <SummaryTile
@@ -1052,6 +1058,14 @@ function LaporanUpgradePage() {
             )}
             icon={AlertTriangle}
             subtitle={`${formatNumber(summary.review.count)} data perlu diperiksa`}
+          />
+
+          <SummaryTile
+            title="Potensi DG H+1"
+            count={summaryPotensi.total.count}
+            amount={summaryPotensi.total.bade}
+            icon={CalendarClock}
+            subtitle={`${formatNumber(summaryPotensi.updated.count)} sudah di-update`}
           />
         </div>
       </section>
@@ -1099,7 +1113,7 @@ function LaporanUpgradePage() {
             )}
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-2">
+          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
             <button
               type="button"
               onClick={() => setTab("DUA_A")}
@@ -1123,7 +1137,20 @@ function LaporanUpgradePage() {
                   : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50",
               ].join(" ")}
             >
-              Data Easycall ({formatNumber(easyCallRows.length)})
+              Sudah DG to 2A ({formatNumber(easyCallRows.length - potensiRows.length)})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab("POTENSI")}
+              className={[
+                "min-h-12 rounded-xl px-3 text-sm font-bold transition",
+                tab === "POTENSI"
+                  ? "bg-blue-700 text-white shadow-sm"
+                  : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50",
+              ].join(" ")}
+            >
+              Potensi DG H+1 ({formatNumber(potensiRows.length)})
             </button>
           </div>
 
@@ -1153,8 +1180,18 @@ function LaporanUpgradePage() {
             <p className="mt-1 text-xs text-zinc-500">
               {tab === "DUA_A"
                 ? "Belum ada data Kol > 1 tersimpan untuk unit aktif. Simpan dulu lewat RaportMU."
-                : "Belum ada data Easycall tersimpan untuk unit aktif hari ini."}
+                : easyCallRows.length
+                  ? "Tidak ada untuk unit ini."
+                  : "Belum ada data Easy Call hari ini untuk unit ini."}
             </p>
+            {tab !== "DUA_A" && !easyCallRows.length ? (
+              <Link
+                href="/admin/raportmu/easy-call?sumber=detail"
+                className="mt-4 inline-flex h-11 items-center rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800"
+              >
+                Pilih file Detail Rek
+              </Link>
+            ) : null}
           </div>
         ) : (
           <>
@@ -1234,7 +1271,7 @@ function LaporanUpgradePage() {
 
                     <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-200/70 pt-3">
                       <span className="text-[11px] text-zinc-500">
-                        {row.sumber_data === "DUA_A" ? "Data Kol > 1" : "Easycall"}
+                        {namaSumber(row)}
                       </span>
                       <span className="flex items-center gap-1 text-xs font-bold text-blue-700">
                         <Eye className="h-4 w-4" />
@@ -1410,9 +1447,6 @@ function LaporanUpgradePage() {
               </div>
 
               <div className="flex items-center justify-between border-t border-zinc-100 bg-zinc-50 px-3 py-2 text-[10px] text-zinc-500">
-                <span>
-                  Klik baris untuk membuka detail dan memilih kategori.
-                </span>
                 <span>{formatNumber(currentRows.length)} data</span>
               </div>
             </div>
@@ -1451,10 +1485,6 @@ function LaporanUpgradePage() {
             <h2 className="text-base font-bold text-zinc-900">
               Rekap WhatsApp
             </h2>
-            <p className="mt-1 text-xs text-zinc-500">
-              Gabungan data Kol &gt; 1 dan Easycall. Laporan mengikuti kategori yang
-              dipilih.
-            </p>
           </div>
         </div>
 
@@ -1504,9 +1534,6 @@ function LaporanUpgradePage() {
           <ExternalLink className="h-4 w-4" />
         </button>
 
-        <p className="mt-2 text-center text-[10px] text-zinc-400">
-          WhatsApp akan dibuka dengan isi laporan yang sudah terisi otomatis.
-        </p>
       </section>
 
       {detailRow && (

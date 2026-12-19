@@ -310,7 +310,6 @@ export default function SectionPinjaman({ pk, canEdit, toast, onPkChange }) {
   return (
     <FormSection
       title="Data pinjaman"
-      subtitle="Pilih Umum untuk biaya standar atau Diskon bila ada promo. Provisi, administrasi, dan total terhitung otomatis."
       fields={FIELDS}
       source={pk}
       canEdit={canEdit}

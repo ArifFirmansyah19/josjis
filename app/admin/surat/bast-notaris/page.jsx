@@ -1357,9 +1357,6 @@ export default function BastNotarisPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-bold text-gray-900">BAST Notaris</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Berita acara serah terima dokumen kepada Notaris/PPAT.
-          </p>
         </div>
       </div>
 
@@ -1508,9 +1505,6 @@ export default function BastNotarisPage() {
         <h2 className="mb-1 font-semibold text-gray-900">
           Data Notaris / PPAT
         </h2>
-        <p className="mb-4 text-xs text-gray-500">
-          Pilih dari master atau isi secara manual.
-        </p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Pilih dari Master Notaris">
@@ -1577,9 +1571,6 @@ export default function BastNotarisPage() {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-semibold text-gray-900">Debitur dan Agunan</h2>
-            <p className="text-xs text-gray-500">
-              Setiap debitur dapat memiliki lebih dari satu agunan.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:flex">
@@ -1704,9 +1695,6 @@ export default function BastNotarisPage() {
                     <h3 className="text-sm font-semibold text-gray-800">
                       Agunan
                     </h3>
-                    <p className="text-xs text-gray-500">
-                      Isi data sertifikat yang akan diserahkan.
-                    </p>
                   </div>
 
                   <button
@@ -1830,9 +1818,6 @@ export default function BastNotarisPage() {
       >
         <div className="mb-3">
           <h2 className="font-semibold text-gray-900">Pratinjau Surat</h2>
-          <p className="text-xs text-gray-500">
-            Tampilan ini sama dengan PDF yang akan diunduh.
-          </p>
         </div>
 
         <PreviewKertas>

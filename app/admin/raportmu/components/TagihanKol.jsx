@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MessageCircle } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { KOL_LEBIH_1, prosesKol } from "@/lib/raportmu-lokal";
-import html2canvas from "html2canvas";
+import { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } from "./kirimGambar";
 
 const DISPLAY_COLUMNS = [
   { excel: "F", index: 5, label: "acctno" },
@@ -187,169 +187,24 @@ export default function TagihanKol({ file }) {
     setError("");
 
     try {
-      const originalConsoleWarn = console.warn;
-
-      console.warn = (...args) => {
-        const message = args.map((item) => String(item)).join(" ");
-
-        if (
-          message.includes(
-            'Attempting to parse an unsupported color function "lab"',
-          ) ||
-          message.includes(
-            "Attempting to parse an unsupported color function 'lab'",
-          )
-        ) {
-          return;
-        }
-
-        originalConsoleWarn(...args);
-      };
-
-      let canvas;
-
-      try {
-        canvas = await html2canvas(captureRef.current, {
-          backgroundColor: "#ffffff",
-          scale: Math.min(window.devicePixelRatio || 2, 2),
-          useCORS: true,
-          allowTaint: false,
-          logging: false,
-          imageTimeout: 15000,
-
-          onclone: (clonedDocument) => {
-            const style = clonedDocument.createElement("style");
-
-            style.textContent = `
-              * {
-                color: #000000 !important;
-                background: #ffffff !important;
-                background-color: #ffffff !important;
-                border-color: #cccccc !important;
-                box-shadow: none !important;
-                text-shadow: none !important;
-                filter: none !important;
-                outline: none !important;
-              }
-
-              html,
-              body {
-                background: #ffffff !important;
-                color: #000000 !important;
-              }
-
-              table {
-                background: #ffffff !important;
-                border-collapse: collapse !important;
-              }
-
-              thead,
-              tbody,
-              tr,
-              th,
-              td {
-                background: #ffffff !important;
-                color: #000000 !important;
-                border-color: #cccccc !important;
-              }
-
-              svg {
-                color: #000000 !important;
-                background: transparent !important;
-              }
-            `;
-
-            clonedDocument.head.appendChild(style);
-          },
-        });
-      } finally {
-        console.warn = originalConsoleWarn;
-      }
-
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob(
-          (result) => {
-            if (result && result.size > 0) {
-              resolve(result);
-            } else {
-              reject(new Error("Screenshot laporan gagal dibuat."));
-            }
-          },
-          "image/png",
-          1,
-        );
-      });
-
-      const safeSgp =
-        selectedSgp === "ALL"
-          ? "Semua-SGP"
-          : String(selectedSgp)
-              .replace(/[<>:"/\\|?*\x00-\x1F]/g, "-")
-              .replace(/\s+/g, "-")
-              .slice(0, 80);
-
-      const fileName = `Tagihan-Kol-${safeSgp}.png`;
-
-      const imageFile = new File([blob], fileName, {
-        type: "image/png",
-        lastModified: Date.now(),
-      });
-
-      if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.share === "function"
-      ) {
-        let canShareFile = true;
-
-        if (typeof navigator.canShare === "function") {
-          try {
-            canShareFile = navigator.canShare({
-              files: [imageFile],
-            });
-          } catch (canShareError) {
-            console.warn("navigator.canShare gagal:", canShareError);
-            canShareFile = true;
-          }
-        }
-
-        if (canShareFile) {
-          try {
-            await navigator.share({
-              title: `Tagihan Kol - ${
-                selectedSgp === "ALL" ? "Semua SGP" : selectedSgp
-              }`,
-              text: `${unit} • ${
-                selectedSgp === "ALL" ? "Semua SGP" : selectedSgp
-              }`,
-              files: [imageFile],
-            });
-
-            return;
-          } catch (shareError) {
-            if (shareError?.name === "AbortError") {
-              return;
-            }
-
-            console.warn("Native file share gagal:", shareError);
-          }
-        }
-      }
+      const sgp = selectedSgp === "ALL" ? "Semua SGP" : selectedSgp;
 
       const message = [
         `*TAGIHAN KOL ${kol || "> 1"}*`,
         "",
         `*Unit:* ${unit}`,
-        `*SGP:* ${selectedSgp === "ALL" ? "Semua SGP" : selectedSgp}`,
+        `*SGP:* ${sgp}`,
         `*Jumlah Data:* ${filteredRows.length} baris`,
       ].join("\n");
 
-      const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
-
-      window.open(whatsappUrl, "_blank", "noopener,noreferrer");
-
-      setError(
-        "Browser tidak mendukung pengiriman screenshot langsung. WhatsApp dibuka tanpa gambar.",
-      );
+      const terkirim = await kirimGambarWa({
+        elemen: captureRef.current,
+        namaFile: `Tagihan-Kol-${namaFileSgp(selectedSgp)}.png`,
+        judul: `Tagihan Kol - ${sgp}`,
+        teks: `${unit} • ${sgp}`,
+        pesan: message,
+      });
+      if (!terkirim) setError(TANPA_GAMBAR);
     } catch (shareError) {
       console.error("Gagal membuat atau mengirim capture:", shareError);
 

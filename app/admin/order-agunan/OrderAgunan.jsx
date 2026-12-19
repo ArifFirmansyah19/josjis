@@ -41,6 +41,7 @@ import {
 
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { ambilIdentitas } from "@/lib/identitas";
 import { useUnit } from "@/components/UnitContext";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
@@ -2413,6 +2414,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
   const [identity, setIdentity] = useState(null);
   const [unitList, setUnitList] = useState([]);
   const [agunanList, setAgunanList] = useState([]);
+  const [unitMenyusul, setUnitMenyusul] = useState(false); // data unit lain belum selesai dimuat
 
   const [activeJkk, setActiveJkk] = useState("JKK 1");
   const [searchQuery, setSearchQuery] = useState("");
@@ -2715,6 +2717,10 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
   };
 
   const handleExportExcel = async () => {
+    if (unitMenyusul) {
+      showToast("Data unit lain belum selesai dimuat. Coba lagi sebentar.", "error");
+      return;
+    }
     const targets = isAdmin ? JKK_TABS : [effectiveJkk];
     await muatXlsx();
     const wb = XLSX.utils.book_new();
@@ -2799,26 +2805,11 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
   }, [isAdmin, visibleJkk]);
 
   const loadIdentity = useCallback(async () => {
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
-    }
-
-    const { data: pengguna, error: penggunaError } = await supabase
-      .from("pengguna")
-      .select("id, auth_user_id, pegawai_id, unit_id, role, aktif")
-      .eq("auth_user_id", user.id)
-      .maybeSingle();
-
-    if (penggunaError) throw penggunaError;
-
-    if (!pengguna || pengguna.aktif !== true) {
-      throw new Error("Akun pengguna tidak aktif atau tidak ditemukan.");
-    }
+    const [{ user, pengguna, pegawai }, { data: units, error: unitError }] = await Promise.all([
+      ambilIdentitas(),
+      supabase.from("unit").select("id, nama_unit, kode_unit"),
+    ]);
+    if (unitError) throw unitError;
 
     const userRole = String(pengguna.role || "")
       .trim()
@@ -2828,26 +2819,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
       throw new Error("Role akun tidak memiliki akses ke Order Agunan.");
     }
 
-    let pegawai = null;
-
-    if (pengguna.pegawai_id) {
-      const { data, error } = await supabase
-        .from("pegawai")
-        .select("id, nama, unit_id")
-        .eq("id", pengguna.pegawai_id)
-        .maybeSingle();
-
-      if (error) throw error;
-      pegawai = data;
-    }
-
     const unitId = pengguna.unit_id || pegawai?.unit_id || null;
-
-    const { data: units, error: unitError } = await supabase
-      .from("unit")
-      .select("id, nama_unit, kode_unit");
-
-    if (unitError) throw unitError;
 
     const mappedUnits = (units || [])
       .map((item) => {
@@ -3034,7 +3006,14 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
 
       setActiveJkk(initialJkk);
 
-      await loadRows(result.identity, result.units);
+      // unit yang dilihat tampil dulu, unit lainnya menyusul tanpa ditunggu
+      await loadRows(result.identity, result.units, initialJkk);
+      if (result.identity.role === "ADMIN") {
+        setUnitMenyusul(true);
+        Promise.all(JKK_TABS.filter((jkk) => jkk !== initialJkk).map((jkk) => loadRows(result.identity, result.units, jkk)))
+          .then(() => setUnitMenyusul(false))
+          .catch(() => showToast("Data unit lain gagal dimuat. Klik tombol muat ulang.", "error"));
+      }
     } catch (error) {
       showToast(error.message || "Gagal memuat data Order Agunan.", "error");
     } finally {
@@ -3054,10 +3033,15 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
 
     if (!identity) return;
 
+    // data unit ini belum pernah dimuat: tampilkan tanda memuat, bukan daftar kosong
+    const belumAda = !agunanList.some((item) => item.jkk === jkk);
+    if (belumAda) setLoading(true);
     try {
       await loadRows(identity, unitList, jkk);
     } catch (error) {
       showToast(error.message || `Gagal memuat data ${jkk}.`, "error");
+    } finally {
+      if (belumAda) setLoading(false);
     }
   };
 
@@ -3066,6 +3050,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
 
     try {
       await loadRows(identity, unitList);
+      setUnitMenyusul(false);
       showToast("Data berhasil diperbarui.");
     } catch (error) {
       showToast(error.message || "Gagal memperbarui data.", "error");
@@ -3624,7 +3609,8 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
             className={`grid ${visibleJkk.length > 1 ? "grid-cols-2" : "grid-cols-1"} bg-white p-1 rounded-xl border border-slate-200 shadow-sm w-full md:w-80`}
           >
             {visibleJkk.map((jkk) => {
-              const count = jkk === "JKK 1" ? countJkk1 : countJkk2;
+              const jumlah = jkk === "JKK 1" ? countJkk1 : countJkk2;
+              const count = unitMenyusul && !jumlah ? "…" : jumlah;
 
               return (
                 <button

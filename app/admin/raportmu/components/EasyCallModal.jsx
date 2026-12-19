@@ -5,6 +5,7 @@
 import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlokir";
 import { prosesEasyCall } from "@/lib/raportmu-lokal";
 import { useRaport } from "./RaportProvider";
+import TagihanEasyCall from "./TagihanEasyCall";
 import TombolProses from "./TombolProses";
 
 import {
@@ -116,14 +117,14 @@ function isBranch2(row) {
   return getBranch(row) === BRANCH_2;
 }
 
-function getFileName() {
+function getFileName(potensi) {
   const now = new Date();
 
   const day = String(now.getDate()).padStart(2, "0");
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const year = String(now.getFullYear());
 
-  return `EasyColl_JKK_${day}${month}${year}.xlsx`;
+  return `${potensi ? "PotensiDG" : "EasyColl"}_JKK_${day}${month}${year}.xlsx`;
 }
 
 /**
@@ -180,20 +181,25 @@ function buildExcelFile(rows) {
   });
 }
 
-// file: hasil bacaRaport (data RaportMU yang sudah dibaca)
-export default function EasyCallModal({ file }) {
+// sumber "raport": file hasil bacaRaport. sumber "detail": file hasil bacaDetailEasyCall.
+// potensi: data Potensi DG H+1 dari Detail Rek.
+export default function EasyCallModal({ file, sumber = "raport", potensi = false }) {
   return (
     <BukaBlokirProvider>
-      <IsiEasyCall file={file} />
+      <IsiEasyCall file={file} sumber={sumber} potensi={potensi} />
     </BukaBlokirProvider>
   );
 }
 
-function IsiEasyCall({ file }) {
+function IsiEasyCall({ file, sumber, potensi }) {
   const router = useRouter();
 
   const { proses } = useRaport();
-  const processed = Boolean(proses.ec);
+  const dariDetail = sumber === "detail";
+  const judul = potensi ? "Potensi DG H+1" : "Easy Call";
+  // Detail Rek langsung tampil; RaportMU perlu diproses dulu
+  const processed = dariDetail || Boolean(proses.ec);
+  const [tab, setTab] = useState("data");
   const [error, setError] = useState("");
 
   const [exporting, setExporting] = useState(false);
@@ -216,7 +222,10 @@ function IsiEasyCall({ file }) {
     };
   }, []);
 
-  const filteredRows = useMemo(() => (processed ? prosesEasyCall(file).data : []), [processed, file]);
+  const filteredRows = useMemo(() => {
+    if (dariDetail) return file.baris;
+    return processed ? prosesEasyCall(file).data : [];
+  }, [dariDetail, processed, file]);
 
   const branch1Rows = useMemo(() => {
     return filteredRows.filter(isBranch1);
@@ -304,7 +313,7 @@ function IsiEasyCall({ file }) {
       const anchor = document.createElement("a");
 
       anchor.href = url;
-      anchor.download = getFileName();
+      anchor.download = getFileName(potensi);
 
       document.body.appendChild(anchor);
       anchor.click();
@@ -334,7 +343,7 @@ function IsiEasyCall({ file }) {
 
     try {
       const blob = buildExcelFile(filteredRows);
-      const fileName = getFileName();
+      const fileName = getFileName(potensi);
 
       const shareFile = new File([blob], fileName, {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -360,7 +369,7 @@ function IsiEasyCall({ file }) {
       await navigator.share({
         files: [shareFile],
         title: fileName,
-        text: `EasyColl JKK - ${fileName}`,
+        text: fileName,
       });
     } catch (shareError) {
       if (shareError?.name === "AbortError") return;
@@ -379,18 +388,15 @@ function IsiEasyCall({ file }) {
         {/* HEADER */}
         <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
           <div>
-            <h2 className="text-lg font-semibold text-zinc-900">Easy Call</h2>
+            <h2 className="text-lg font-semibold text-zinc-900">{judul}</h2>
 
-            <p className="mt-1 text-sm text-zinc-500">
-              Data Easy Call JKK 1 dan JKK 2 dari file RaportMU.
-            </p>
           </div>
 
         </div>
 
         {/* TOOLBAR */}
         <div className="flex flex-wrap items-center gap-3 border-b border-zinc-200 bg-zinc-50 px-5 py-3">
-          <TombolProses jenis="ec" />
+          {dariDetail ? null : <TombolProses jenis="ec" />}
 
           {processed && (
             <>
@@ -435,7 +441,7 @@ function IsiEasyCall({ file }) {
                   ) : (
                     <MessageCircle className="h-4 w-4" />
                   )}
-                  Kirim ke WhatsApp
+                  Kirim Excel ke WhatsApp
                 </button>
               )}
             </>
@@ -477,31 +483,30 @@ function IsiEasyCall({ file }) {
           )}
 
           {processed && (
+            <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-zinc-200/70 p-1 sm:inline-grid">
+              {[
+                ["data", "Daftar debitur"],
+                ["tagihan", "Kirim tagihan WA"],
+              ].map(([id, teks]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={tab === id}
+                  onClick={() => setTab(id)}
+                  className={`h-11 rounded-lg px-5 text-sm font-semibold sm:h-10 ${tab === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
+                >
+                  {teks}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {processed && tab === "tagihan" && (
+            <TagihanEasyCall rows={filteredRows} columns={DISPLAY_COLUMNS} formatCell={formatCell} judul={potensi ? judul : undefined} />
+          )}
+
+          {processed && tab === "data" && (
             <>
-              {/* SUMMARY */}
-              <div className="mb-4 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-xl border border-zinc-200 bg-white p-4">
-                  <div className="text-xs text-zinc-500">JKK 1</div>
-                  <div className="mt-1 text-xl font-semibold text-zinc-900">
-                    {branch1Count}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-zinc-200 bg-white p-4">
-                  <div className="text-xs text-zinc-500">JKK 2</div>
-                  <div className="mt-1 text-xl font-semibold text-zinc-900">
-                    {branch2Count}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-zinc-200 bg-white p-4">
-                  <div className="text-xs text-zinc-500">Total Data</div>
-                  <div className="mt-1 text-xl font-semibold text-zinc-900">
-                    {totalCount}
-                  </div>
-                </div>
-              </div>
-
               {/* TABLE */}
               <div className="overflow-x-auto rounded-xl border border-zinc-200">
                 <table className="w-full border-collapse text-xs">
@@ -552,7 +557,7 @@ function IsiEasyCall({ file }) {
                               tunggakan: getYNumber(row?.[24]),
                               mks: row?.[30],
                               unit: isBranch2(row) ? "JKK2" : "JKK1",
-                              sumber: "Easy Call",
+                              sumber: judul,
                             }}
                           />
                         </td>
@@ -575,19 +580,6 @@ function IsiEasyCall({ file }) {
               </div>
             </>
           )}
-        </div>
-
-        {/* FOOTER */}
-        <div className="flex items-center justify-between border-t border-zinc-200 bg-zinc-50 px-5 py-3">
-          <div className="text-xs text-zinc-500">
-            Data ditemukan:{" "}
-            <strong className="text-zinc-800">{totalCount}</strong>
-            {" | "}JKK 1:{" "}
-            <strong className="text-zinc-800">{branch1Count}</strong>
-            {" | "}JKK 2:{" "}
-            <strong className="text-zinc-800">{branch2Count}</strong>
-          </div>
-
         </div>
       </div>
     </div>

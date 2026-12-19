@@ -353,9 +353,6 @@ export default function PengaturanPage() {
                   Pengaturan
                 </h1>
 
-                <p className="mt-0.5 truncate text-[11px] text-slate-500 sm:text-sm">
-                  Pusat konfigurasi sistem JOSJIS
-                </p>
               </div>
             </div>
 
@@ -419,10 +416,6 @@ export default function PengaturanPage() {
                     >
                       {section.title}
                     </div>
-
-                    <div className="truncate text-[9px] text-slate-400">
-                      {section.description}
-                    </div>
                   </div>
                 </button>
               );
@@ -476,10 +469,6 @@ export default function PengaturanPage() {
                       <div className="truncate text-xs font-bold">
                         {section.title}
                       </div>
-
-                      <div className="mt-0.5 truncate text-[10px] text-slate-400">
-                        {section.description}
-                      </div>
                     </div>
 
                     <ChevronRight
@@ -513,10 +502,6 @@ export default function PengaturanPage() {
                     <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
                       {currentSection?.title}
                     </h2>
-
-                    <p className="mt-1 text-[10px] leading-4 text-slate-500 sm:text-xs">
-                      {currentSection?.description}
-                    </p>
                   </div>
 
                   <button

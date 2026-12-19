@@ -565,10 +565,6 @@ export default function SectionAgunan({ pk, rows, related = [], canEdit, toast, 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-zinc-500">
-          Urutan agunan: Utama lebih dulu, lalu Moral Obligasi, sesuai urutan input. Jenis pengikatan dihitung otomatis dari
-          jenis agunan, jenis kredit, dan limit.
-        </p>
         {canEdit ? (
           <AddButton onClick={() => setDrafts((d) => [...d, `n${Date.now()}`])}>Tambah agunan</AddButton>
         ) : null}
@@ -577,7 +573,6 @@ export default function SectionAgunan({ pk, rows, related = [], canEdit, toast, 
       {adaMoral ? (
         <FormSection
           title="Nomor BAST Moral Obligasi"
-          subtitle="Dipakai untuk BAST moral agunan pada proses assesoir PK."
           fields={[{ key: "nomor_bast_moral", label: "Nomor BAST Moral", span: 2 }]}
           source={pk}
           canEdit={canEdit}

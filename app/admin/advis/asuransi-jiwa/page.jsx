@@ -692,9 +692,6 @@ export default function AdvisAsuransiJiwaPage() {
               <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">
                 Advis Asuransi Jiwa
               </h1>
-              <p className="mt-1 text-xs text-gray-500 sm:text-sm">
-                Buat beberapa Advis Asuransi Jiwa dalam satu dokumen PDF.
-              </p>
             </div>
           </div>
 
@@ -708,9 +705,6 @@ export default function AdvisAsuransiJiwaPage() {
         <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="mb-4">
             <h2 className="font-bold text-gray-900">Sumber Data</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Pilih cara memasukkan data Advis Asuransi Jiwa.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -733,9 +727,6 @@ export default function AdvisAsuransiJiwaPage() {
 
               <div>
                 <p className="font-bold text-gray-900">Input Manual</p>
-                <p className="mt-1 text-xs text-gray-500">
-                  Isi data debitur secara manual.
-                </p>
               </div>
             </button>
 
@@ -772,10 +763,6 @@ export default function AdvisAsuransiJiwaPage() {
           <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
             <div className="mb-4">
               <h2 className="font-bold text-gray-900">Cari Data PK</h2>
-              <p className="mt-1 text-sm text-gray-500">
-                Cari menggunakan nama debitur, rekening pinjaman, atau nomor
-                aplikasi.
-              </p>
             </div>
 
             <form
@@ -823,9 +810,6 @@ export default function AdvisAsuransiJiwaPage() {
                 <Search className="mx-auto mb-2 text-gray-400" size={25} />
                 <p className="text-sm font-semibold text-gray-700">
                   Data PK tidak ditemukan.
-                </p>
-                <p className="mt-1 text-xs text-gray-500">
-                  Periksa kembali kata kunci pencarian.
                 </p>
               </div>
             )}
@@ -977,9 +961,6 @@ export default function AdvisAsuransiJiwaPage() {
                 <p className="mt-1 text-2xl font-bold text-gray-900">
                   {items.length} halaman
                 </p>
-                <p className="mt-1 text-xs text-gray-500">
-                  Setiap debitur dibuat menjadi satu halaman PDF.
-                </p>
               </div>
             </div>
           </div>
@@ -993,9 +974,6 @@ export default function AdvisAsuransiJiwaPage() {
               <h2 className="text-lg font-bold text-gray-900">
                 Daftar Advis Asuransi Jiwa
               </h2>
-              <p className="mt-1 text-sm text-gray-500">
-                Periksa dan lengkapi data setiap debitur sebelum membuat PDF.
-              </p>
             </div>
           </div>
 
@@ -1321,17 +1299,9 @@ export default function AdvisAsuransiJiwaPage() {
               />
             </div>
 
-            <div className="border-t border-gray-200 px-4 py-3 text-xs text-gray-500 sm:px-6">
-              Periksa seluruh halaman PDF. Jika ada data yang salah, ubah
-              formulir lalu buat preview kembali.
-            </div>
           </section>
         )}
 
-        <p className="text-center text-xs leading-relaxed text-gray-400">
-          Data Advis hanya digunakan untuk membuat dokumen PDF dan tidak
-          disimpan atau mengubah data PK di database.
-        </p>
       </div>
     </main>
   );

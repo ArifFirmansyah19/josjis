@@ -931,10 +931,6 @@ export default function Gcg({ onBack, mksId = null }) {
             GCG (Good Corporate Governance)
           </h1>
 
-          <p className="mt-1 text-sm text-zinc-500">
-            Surat pemberitahuan ketentuan Bank Mandiri untuk nasabah kredit,
-            dibuat 2 rangkap.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm">
@@ -1219,9 +1215,6 @@ export default function Gcg({ onBack, mksId = null }) {
                 GCG (Good Corporate Governance)
               </div>
 
-              <p className="mt-1 text-xs text-zinc-500">
-                Periksa pratinjau sebelum mengunduh PDF.
-              </p>
             </div>
 
             <button

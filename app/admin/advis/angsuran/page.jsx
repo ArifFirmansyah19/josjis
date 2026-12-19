@@ -852,9 +852,6 @@ export default function AdvisAngsuranPage() {
                 Advis Angsuran
               </h1>
 
-              <p className="mt-1 text-xs text-gray-500 sm:text-sm">
-                Buat beberapa Advis Angsuran dalam satu file PDF.
-              </p>
             </div>
           </div>
 
@@ -871,9 +868,6 @@ export default function AdvisAngsuranPage() {
               Data Advis Angsuran
             </p>
 
-            <p className="mt-1 text-xs text-blue-700">
-              Setiap data akan menjadi satu halaman PDF.
-            </p>
           </div>
 
           <div className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-blue-700">
@@ -901,9 +895,6 @@ export default function AdvisAngsuranPage() {
               <span>
                 <span className="block text-sm font-bold">Input Manual</span>
 
-                <span className="mt-1 block text-xs opacity-75">
-                  Isi data debitur satu per satu
-                </span>
               </span>
             </button>
 
@@ -923,9 +914,6 @@ export default function AdvisAngsuranPage() {
                   Ambil dari Data Kol &gt; 1
                 </span>
 
-                <span className="mt-1 block text-xs opacity-75">
-                  Pilih debitur dari data tersimpan
-                </span>
               </span>
             </button>
           </div>
@@ -941,10 +929,6 @@ export default function AdvisAngsuranPage() {
                   Ambil Debitur dari Data Kol &gt; 1
                 </h2>
 
-                <p className="mt-1 text-xs text-gray-500">
-                  Pilih unit, MKS, kemudian centang debitur yang akan
-                  dimasukkan.
-                </p>
               </div>
 
               <button
@@ -1451,17 +1435,9 @@ export default function AdvisAngsuranPage() {
               </div>
             </div>
 
-            <div className="border-t border-gray-200 px-4 py-3 text-xs text-gray-500 sm:px-6">
-              Setiap data dicetak pada halaman tersendiri. Periksa seluruh
-              halaman sebelum mengunduh atau mencetak.
-            </div>
           </section>
         )}
 
-        <p className="text-center text-xs leading-relaxed text-gray-400">
-          Data pada halaman ini hanya digunakan untuk membuat dokumen PDF dan
-          tidak disimpan ke database.
-        </p>
       </div>
     </main>
   );

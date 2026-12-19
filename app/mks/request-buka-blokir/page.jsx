@@ -491,10 +491,6 @@ export default function RequestBukaBlokirPage() {
               <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
                 Request Buka Blokir
               </h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-blue-100/90 sm:text-[15px]">
-                Kelola pengajuan dan pantau proses buka blokir debitur dalam
-                satu halaman yang mudah digunakan.
-              </p>
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-blue-100/80">
                 <span className="inline-flex items-center gap-1.5">
                   <CalendarDays className="h-3.5 w-3.5" />
@@ -599,9 +595,6 @@ export default function RequestBukaBlokirPage() {
                   Daftar Pengajuan
                 </h2>
               </div>
-              <p className="mt-2 text-sm leading-5 text-slate-500">
-                Cari data debitur, lihat detail, dan pantau status pengajuan.
-              </p>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 xl:flex xl:items-end">
@@ -689,9 +682,6 @@ export default function RequestBukaBlokirPage() {
             </div>
             <p className="text-sm font-semibold text-slate-600">
               Memuat pengajuan...
-            </p>
-            <p className="text-xs text-slate-400">
-              Data sedang diambil dari server.
             </p>
           </div>
         ) : filteredRows.length === 0 ? (
@@ -957,9 +947,6 @@ export default function RequestBukaBlokirPage() {
                   <h3 className="text-sm font-extrabold text-slate-900">
                     Informasi pengajuan
                   </h3>
-                  <p className="mt-1 text-xs leading-5 text-slate-500">
-                    Masukkan identitas debitur dan nomor rekening dengan benar.
-                  </p>
                 </div>
               </div>
 
@@ -1006,9 +993,6 @@ export default function RequestBukaBlokirPage() {
                   <h3 className="text-sm font-extrabold text-slate-900">
                     Informasi nominal
                   </h3>
-                  <p className="mt-1 text-xs leading-5 text-slate-500">
-                    Masukkan nominal dalam angka tanpa simbol Rp.
-                  </p>
                 </div>
               </div>
 
@@ -1054,10 +1038,6 @@ export default function RequestBukaBlokirPage() {
                   <h3 className="text-sm font-extrabold text-slate-900">
                     Tujuan buka blokir
                   </h3>
-                  <p className="mt-1 text-xs leading-5 text-slate-500">
-                    Jelaskan kebutuhan pembukaan blokir secara singkat dan
-                    jelas.
-                  </p>
                 </div>
               </div>
 
@@ -1076,24 +1056,10 @@ export default function RequestBukaBlokirPage() {
                   className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm leading-6 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100/70"
                 />
                 <div className="mt-1.5 flex justify-between gap-3 text-xs text-slate-400">
-                  <span>Pastikan keterangan mudah dipahami.</span>
                   <span className="shrink-0">{form.tujuan_bb.length}/2000</span>
                 </div>
               </label>
             </section>
-
-            <div className="flex gap-3 rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 to-indigo-50/70 p-4">
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
-              <div>
-                <p className="text-sm font-bold text-blue-950">
-                  Informasi status pengajuan
-                </p>
-                <p className="mt-1 text-xs leading-5 text-blue-800">
-                  Status pembukaan dan pengembalian dikelola Admin. Request baru
-                  akan mengikuti status awal yang ditetapkan oleh backend.
-                </p>
-              </div>
-            </div>
 
             <footer className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
               <button
@@ -1134,7 +1100,6 @@ export default function RequestBukaBlokirPage() {
       {detailRow && (
         <ModalShell
           title="Detail Request Buka Blokir"
-          subtitle="Informasi lengkap pengajuan debitur."
           onClose={() => setDetailRow(null)}
         >
           <div className="min-h-0 space-y-5 overflow-y-auto p-5 sm:p-6">

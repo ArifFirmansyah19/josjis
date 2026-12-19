@@ -354,7 +354,6 @@ export default function RoleDashboardMks({
           {/* Identitas MKS */}
           <Panel
             title="Data MKS"
-            subtitle="Identitas pengguna dan unit kerja"
             icon={UserRound}
             className="md:col-span-1 xl:col-span-4"
           >
@@ -393,7 +392,6 @@ export default function RoleDashboardMks({
           {isMKS && (
             <Panel
               title="Data Kol > 1 Hari Ini"
-              subtitle="Data mengikuti MKS dan unit yang sedang login"
               icon={FileSpreadsheet}
               className="md:col-span-1 xl:col-span-8"
             >
@@ -448,7 +446,6 @@ export default function RoleDashboardMks({
           {/* Menu operasional */}
           <Panel
             title="Menu Cepat"
-            subtitle="Pilih fitur operasional JOSJIS"
             icon={Gauge}
             className={`${isMKS ? "xl:col-span-8" : "xl:col-span-12"} md:col-span-2`}
           >

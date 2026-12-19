@@ -1568,9 +1568,6 @@ export default function BastAgunanLunasPage() {
               <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
                 BAST Agunan Lunas
               </h1>
-              <p className="mt-1 text-sm text-zinc-500">
-                Berita Acara Serah Terima Agunan Kredit Lunas
-              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1804,10 +1801,6 @@ export default function BastAgunanLunasPage() {
                     </p>
                     <p className="mt-1 break-all text-sm font-bold">
                       {nomorBast}
-                    </p>
-                    <p className="mt-1 text-[11px] text-zinc-400">
-                      Nomor urut disarankan otomatis dari register Surat Keluar
-                      dan masih bisa diubah.
                     </p>
                   </div>
                 </>

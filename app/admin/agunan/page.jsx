@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { ambilIdentitas } from "@/lib/identitas";
 import { useUnit } from "@/components/UnitContext";
 import {
   Archive,
@@ -1099,9 +1100,6 @@ function PeopleEditor({ title, people, onChange, addLabel }) {
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-bold text-slate-800">{title}</h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Bisa ditambahkan lebih dari satu orang.
-          </p>
         </div>
         <button
           type="button"
@@ -1369,7 +1367,7 @@ function FormModal({
               </h3>
               <label className="block">
                 <span className={LABEL}>
-                  Catatan yang akan terlihat pada daftar/detail
+                  Catatan
                 </span>
                 <textarea
                   rows={3}
@@ -1969,9 +1967,6 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
               Unit yang dicetak
             </p>
             <p className="mt-1 text-sm font-bold text-slate-900">{unitLabel}</p>
-            <p className="mt-1 text-[11px] text-slate-500">
-              Mengikuti unit aktif pada pilihan unit JOSJIS.
-            </p>
           </div>
           <Field
             label="Hari / Tanggal Stock Opname"
@@ -2099,26 +2094,18 @@ export default function AgunanAktifPage() {
 
   const loadIdentity = useCallback(async () => {
     if (userRef.current) return userRef.current;
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-    if (authError || !user)
-      throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
-    const { data: pengguna, error: penggunaError } = await supabase
-      .from("pengguna")
-      .select("id, role, aktif")
-      .eq("auth_user_id", user.id)
-      .maybeSingle();
-    if (penggunaError) throw penggunaError;
-    if (!pengguna || pengguna.aktif !== true)
-      throw new Error("Akun pengguna tidak aktif atau tidak ditemukan.");
-    userRef.current = {
-      authId: user.id,
-      role: String(pengguna.role || "")
-        .trim()
-        .toUpperCase(),
-    };
+    userRef.current = (async () => {
+      const { user, pengguna } = await ambilIdentitas();
+      return {
+        authId: user.id,
+        role: String(pengguna.role || "")
+          .trim()
+          .toUpperCase(),
+      };
+    })();
+    userRef.current.catch(() => {
+      userRef.current = null;
+    });
     return userRef.current;
   }, []);
 
@@ -2199,12 +2186,14 @@ export default function AgunanAktifPage() {
     setRefreshing(true);
     setError("");
     try {
-      const identity = await loadIdentity();
-      if (unitCodeRef.current !== code) return;
-      setRole(identity.role);
-      const [rows, staff] = await Promise.all([
+      // identitas dan data diminta bersamaan; izin baca data diperiksa database
+      const [identity, rows, staff] = await Promise.all([
+        loadIdentity().then((hasil) => {
+          if (unitCodeRef.current === code) setRole(hasil.role);
+          return hasil;
+        }),
         fetchUnitRows(code),
-        identity.role === "ADMIN" ? loadStaff() : Promise.resolve(null),
+        loadIdentity().then((hasil) => (hasil.role === "ADMIN" ? loadStaff() : null)),
       ]);
       cacheRef.current[code] = rows;
       if (unitCodeRef.current !== code) return;
@@ -3235,11 +3224,6 @@ export default function AgunanAktifPage() {
                 <h2 className="text-sm font-bold text-slate-900">
                   Kelola Data
                 </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Tambah data manual atau impor Excel langsung ke database.
-                  Unduh Template Import dulu agar kolom sesuai dan tidak ada
-                  yang gagal saat unggah.
-                </p>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                 <button
@@ -3325,10 +3309,6 @@ export default function AgunanAktifPage() {
               <h2 className="text-sm font-bold text-slate-900">
                 Daftar Agunan Aktif (Belum Lunas)
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Ketuk data untuk melihat detail lengkap atau mengubah status
-                pinjaman.
-              </p>
             </div>
             <form
               onSubmit={submitNameSearch}

@@ -922,10 +922,6 @@ export default function MonitoringMigrasiPage() {
             Monitoring Migrasi
           </h1>
 
-          <p className="mt-1 text-sm text-slate-500">
-            Pantau batch, debitur, kelengkapan dokumen, dan kelola berkas
-            migrasi.
-          </p>
         </div>
 
         <button
@@ -1544,9 +1540,6 @@ export default function MonitoringMigrasiPage() {
               Edit Nama Batch
             </h2>
 
-            <p className="mt-1 text-sm text-slate-500">
-              Nama ini akan digunakan sebagai nama folder utama dan file ZIP.
-            </p>
 
             <label
               htmlFor="nama-batch"

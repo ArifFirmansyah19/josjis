@@ -357,10 +357,6 @@ export default function KolaseOTS() {
                         <p className="text-[9.5pt] font-semibold text-slate-500">
                           Slot Foto #{idx + 1} — {meta.kategoriFoto}
                         </p>
-                        <p className="text-[8pt] text-slate-400">
-                          Otomatis menyesuaikan portrait / landscape agar muat
-                          A4
-                        </p>
                       </div>
                     )}
                   </div>
@@ -420,9 +416,6 @@ export default function KolaseOTS() {
                 <h3 className="font-bold text-slate-800 text-base">
                   Pengaturan Kolase OTS
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Pilih jenis foto, jumlah (2–4), dan upload gambar
-                </p>
               </div>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -486,9 +479,6 @@ export default function KolaseOTS() {
                   <div className="text-xs pr-2">
                     <div className="font-bold text-slate-800">
                       Otomatis Miringkan / Tegakkan (Portrait & Landscape)
-                    </div>
-                    <div className="text-slate-500">
-                      Menyesuaikan orientasi foto agar muat rapi di kertas A4
                     </div>
                   </div>
                   <input

@@ -328,10 +328,6 @@ export default function PelunasanPinjamanPage() {
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
             Pelunasan Pinjaman
           </h1>
-          <p className="mt-1 max-w-2xl text-sm text-zinc-500">
-            Kelola pinjaman aktif, bukti Paid Off, dan perubahan status
-            pinjaman.
-          </p>
         </div>
 
         <div className="rounded-xl border border-zinc-200 bg-white px-4 py-2.5">
@@ -402,9 +398,6 @@ export default function PelunasanPinjamanPage() {
           <div>
             <div className="text-sm font-semibold text-zinc-900">
               Daftar Pinjaman
-            </div>
-            <div className="mt-0.5 text-xs text-zinc-500">
-              Data diambil langsung dari database PK untuk unit aktif.
             </div>
           </div>
           <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-600">
@@ -695,9 +688,6 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
                     <div className="text-sm font-semibold text-zinc-800">
                       {paidOff.nama_file_asli || "Foto BDS"}
                     </div>
-                    <div className="text-xs text-zinc-400">
-                      Dokumen tersimpan secara privat
-                    </div>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -741,9 +731,6 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
           )}
 
           <div className="flex flex-col-reverse justify-between gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:items-center">
-            <div className="text-xs text-zinc-400">
-              Perubahan status hanya dilakukan melalui konfirmasi pelunasan.
-            </div>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -997,9 +984,6 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
                     </>
                   )}
                 </button>
-                <span className="text-[11px] text-zinc-400">
-                  Template diproses dan PDF langsung ditampilkan.
-                </span>
               </div>
               {advisError && (
                 <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">

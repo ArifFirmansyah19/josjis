@@ -378,7 +378,7 @@ export default function SuratLunasPage() {
             Surat Lunas Kredit Normal
             {unit ? <UnitBadge kode={unit.kode_unit} /> : null}
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">Data dari Agunan Lunas, lengkapi yang kurang, lalu unduh PDF. Isian tidak disimpan.</p>
+          <p className="mt-0.5 text-xs text-zinc-500">Isian tidak disimpan.</p>
         </div>
         <div className="hidden gap-2 sm:flex">
           <button type="button" onClick={() => setF(FORM_KOSONG(ttd))} disabled={Boolean(busy)} className={btnGhost}>

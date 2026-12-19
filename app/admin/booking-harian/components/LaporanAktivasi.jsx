@@ -203,10 +203,6 @@ export default function LaporanAktivasi({ bookings, revision, defaultUnit = "JKK
           </div>
           <div>
             <h2 className="font-semibold">Laporan Aktivasi</h2>
-            <p className="mt-1 text-xs leading-5 text-zinc-500">
-              Tempel teks awal, lalu Generate dari booking yang dipilih atau
-              semua booking.
-            </p>
           </div>
         </div>
       </div>
@@ -263,15 +259,9 @@ export default function LaporanAktivasi({ bookings, revision, defaultUnit = "JKK
                   <p className="mt-3 text-sm font-medium text-zinc-600">
                     Pratinjau akan muncul di sini
                   </p>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Generate booking untuk menyusun laporan aktivasi.
-                  </p>
                 </div>
               </div>
             )}
-            <p className="text-xs text-zinc-500">
-              Pratinjau dapat diperiksa dan diedit sebelum dibagikan.
-            </p>
           </div>
         </div>
         <div className="flex flex-col gap-2 border-t border-zinc-100 pt-4 sm:flex-row sm:flex-wrap">

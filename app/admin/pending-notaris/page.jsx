@@ -469,6 +469,17 @@ const getExcelHeaders = () => [
   "Migrasi Ulang",
 ];
 
+// Supabase membatasi 1000 baris per permintaan: diambil bertahap supaya tidak ada yang hilang
+async function semuaBaris(buat) {
+  const data = [];
+  for (let dari = 0; ; dari += 1000) {
+    const hasil = await buat().range(dari, dari + 999);
+    if (hasil.error) return { data: null, error: hasil.error };
+    data.push(...hasil.data);
+    if (hasil.data.length < 1000) return { data, error: null };
+  }
+}
+
 export default function PendingNotarisPage() {
   const { activeUnit } = useUnit();
   const unitTopbar = UNITS.find((u) => u.kode === activeUnit.value) || UNITS[0];
@@ -491,7 +502,9 @@ export default function PendingNotarisPage() {
     };
   }, [allRecords]);
   const [notaris, setNotaris] = useState([]);
-  const [pkOptions, setPkOptions] = useState([]);
+  // PK kedua unit dimuat sekali, jadi ganti unit tidak perlu memuat ulang
+  const [semuaPk, setSemuaPk] = useState([]);
+  const pkOptions = useMemo(() => semuaPk.filter((pk) => pk.unit_id === unit.id), [semuaPk, unit.id]);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("SEMUA");
   useCariUrl((cari) => {
@@ -522,10 +535,13 @@ export default function PendingNotarisPage() {
     setError("");
 
     const [dataRes, notarisRes, pkRes] = await Promise.all([
-      supabase
-        .from("pending_notaris")
-        .select("*, pending_notaris_agunan(*)")
-        .order("urutan_tampil", { ascending: false }),
+      semuaBaris(() =>
+        supabase
+          .from("pending_notaris")
+          .select("*, pending_notaris_agunan(*)")
+          .order("urutan_tampil", { ascending: false })
+          .order("id"),
+      ),
       supabase
         .from("notaris")
         .select("id,nama_notaris,jabatan,jenis_rekanan")
@@ -535,7 +551,6 @@ export default function PendingNotarisPage() {
         .select(
           "id,unit_id,cif,nama_debitur,nomor_pk,rekening_kredit,limit_kredit,status_pk,notaris_id",
         )
-        .eq("unit_id", unit.id)
         .eq("status_pk", "AKTIF")
         .gt("limit_kredit", 200000000)
         .order("nama_debitur", { ascending: true }),
@@ -544,11 +559,11 @@ export default function PendingNotarisPage() {
     if (dataRes.error) {
       setError(`Gagal memuat Pending Notaris: ${dataRes.error.message}`);
     } else {
-      const notarisList = notarisRes.data || [];
+      const notarisById = new Map((notarisRes.data || []).map((n) => [n.id, n]));
       setAllRecords(
         (dataRes.data || []).map((row) => ({
           ...row,
-          notaris: notarisList.find((n) => n.id === row.notaris_id) || null,
+          notaris: notarisById.get(row.notaris_id) || null,
           agunan: row.pending_notaris_agunan || [],
         })),
       );
@@ -563,11 +578,11 @@ export default function PendingNotarisPage() {
     if (pkRes.error) {
       setError((prev) => prev || `Database PK: ${pkRes.error.message}`);
     } else {
-      setPkOptions(pkRes.data || []);
+      setSemuaPk(pkRes.data || []);
     }
 
     setLoading(false);
-  }, [unit.id]);
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -1176,11 +1191,12 @@ export default function PendingNotarisPage() {
     setImporting(true);
 
     try {
-      const { data: existing, error: existingError } = await supabase
-        .from("pending_notaris")
-        .select(
-          "unit_id,cif,norek,nomor_covernote,tahun_covernote,urutan_tampil",
-        );
+      const { data: existing, error: existingError } = await semuaBaris(() =>
+        supabase
+          .from("pending_notaris")
+          .select("unit_id,cif,norek,nomor_covernote,tahun_covernote,urutan_tampil")
+          .order("id"),
+      );
 
       if (existingError) throw existingError;
 
@@ -1506,9 +1522,6 @@ export default function PendingNotarisPage() {
             <h1 className="mt-1 text-xl font-bold text-slate-900 sm:text-2xl">
               Monitoring Pending Notaris
             </h1>
-            <p className="mt-1 text-xs text-slate-500">
-              Monitoring pengikatan agunan dan data notaris per unit.
-            </p>
           </div>
 
           <div className="flex flex-wrap gap-2">

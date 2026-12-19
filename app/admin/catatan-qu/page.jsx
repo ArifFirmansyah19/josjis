@@ -174,9 +174,6 @@ export default function CatatanQuPage() {
               <h1 className="text-2xl font-bold tracking-tight text-slate-800">
                 CatatanQu
               </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Catat pekerjaan dan selesaikan satu per satu.
-              </p>
             </div>
 
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-500">
@@ -245,9 +242,6 @@ export default function CatatanQuPage() {
               </div>
               <p className="text-sm font-semibold text-slate-700">
                 Belum ada catatan
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                Tambahkan pekerjaan yang ingin diselesaikan hari ini.
               </p>
             </div>
           ) : (

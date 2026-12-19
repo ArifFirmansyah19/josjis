@@ -222,9 +222,6 @@ export default function AsuradurPage() {
           Master Asuradur
         </h1>
 
-        <p className="mt-1 text-sm leading-relaxed text-zinc-500">
-          Kelola perusahaan asuransi, jenis asuransi, dan rekening giro.
-        </p>
       </header>
 
       {/* ERROR GLOBAL */}
@@ -388,9 +385,6 @@ export default function AsuradurPage() {
                 <h2 className="text-base font-semibold text-zinc-900">
                   {editingRecord ? "Edit Asuradur" : "Tambah Asuradur"}
                 </h2>
-                <p className="mt-1 text-xs text-zinc-500">
-                  Lengkapi informasi perusahaan asuransi.
-                </p>
               </div>
 
               <button

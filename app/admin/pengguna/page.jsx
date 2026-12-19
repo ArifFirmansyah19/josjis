@@ -377,15 +377,9 @@ export default function PenggunaPage() {
 
       <header className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
-          <p className="mb-2 text-sm text-slate-500">
-            Administrasi Sistem / Pengguna
-          </p>
           <h1 className="text-2xl font-bold text-slate-900 md:text-3xl">
             Kelola Pengguna
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Kelola data pegawai, akun login, dan status pengguna.
-          </p>
           <p className="mt-3 inline-flex rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800">
             {unitData?.nama_unit || activeUnit?.label || "Memuat unit..."}
           </p>
@@ -457,9 +451,6 @@ export default function PenggunaPage() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-slate-900">Pengguna Unit</h2>
-            <p className="text-sm text-slate-500">
-              Data pegawai pada unit aktif.
-            </p>
           </div>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold">
             {unitUsers.length} data

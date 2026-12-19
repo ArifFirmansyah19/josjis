@@ -167,9 +167,6 @@ export default function DataNotarisPage() {
           Master Notaris/PPAT
         </h1>
 
-        <p className="mt-1 text-sm leading-relaxed text-zinc-500">
-          Kelola data Notaris/PPAT, identitas, wilayah kerja, dan rekening.
-        </p>
       </header>
 
       {/* ERROR GLOBAL */}
