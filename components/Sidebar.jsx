@@ -26,12 +26,10 @@ import {
   FileText,
   Files,
   Flame,
-  FolderKanban,
   History,
   Home,
   KeyRound,
   Landmark,
-  ListTodo,
   LockKeyhole,
   LogOut,
   Package,
@@ -55,7 +53,6 @@ import {
 const mainMenus = [
   { label: "Dashboard", href: "/admin/dashboard", icon: Home },
   { label: "My Work", href: "/admin/my-work", icon: BriefcaseBusiness },
-  { label: "CatatanQu", href: "/admin/catatan-qu", icon: ListTodo },
   { label: "Advis", href: "/admin/advis", icon: FileText },
   { label: "Assesoir PK", href: "/admin/assesoir-pk", icon: Files },
   {
@@ -100,7 +97,6 @@ const menuSections = [
     icon: ArrowLeftRight,
     items: [
       { label: "Preview", href: "/admin/preview-migrasi", icon: FileCheck },
-      { label: "Proses Migrasi", href: "/admin/migrasi", icon: FolderKanban },
       { label: "Daftar Migrasi Legal", href: "/admin/daftar-migrasi-legal", icon: FileText },
     ],
   },

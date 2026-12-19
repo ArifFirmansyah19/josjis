@@ -42,7 +42,7 @@ const works = [
   {
     label: "Pending Migrasi",
     icon: Truck,
-    href: "/admin/migrasi",
+    href: "/admin/preview-migrasi",
   },
   {
     label: "Pending Notaris",
@@ -749,7 +749,7 @@ export default function AdminDashboardPage() {
             icon={Truck}
             color="violet"
             loading={statsLoading}
-            href="/admin/migrasi"
+            href="/admin/preview-migrasi"
           />
 
           <StatCard

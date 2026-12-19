@@ -649,6 +649,7 @@ export async function fetchNotaris() {
   lookupCache.notaris = (data || []).map((n) => ({
     value: n.id,
     label: n.kabupaten ? `${n.nama_notaris} - ${n.kabupaten}` : n.nama_notaris,
+    nama: n.nama_notaris,
     rekening: n.nomor_rekening || "",
   }));
   return lookupCache.notaris;
@@ -856,8 +857,8 @@ export async function updatePk(pkId, patch) {
   );
 }
 
-export async function saveRelated(pkId, id, values) {
-  const row = {
+export function barisRelated(values) {
+  return {
     ...values,
     // kolom lama dijaga sama agar data lama tetap konsisten
     street: values.alamat_jalan ?? null,
@@ -870,6 +871,10 @@ export async function saveRelated(pkId, id, values) {
     cif: values.has_account ? values.cif ?? null : null,
     updated_at: new Date().toISOString(),
   };
+}
+
+export async function saveRelated(pkId, id, values) {
+  const row = barisRelated(values);
   if (id) return must(supabase.from("pk_related_party").update(row).eq("id", id).select("*").single());
   return must(supabase.from("pk_related_party").insert({ ...row, pk_id: pkId }).select("*").single());
 }
@@ -918,59 +923,81 @@ async function ambilSemua(buat) {
   return out;
 }
 
-export async function fetchPkExport(unitId) {
-  const rows = await ambilSemua(() =>
-    supabase.from("pk").select("*").eq("unit_id", unitId).order("tanggal_pk", { ascending: false, nullsFirst: false }).order("id"),
-  );
-  const ids = rows.map((r) => r.id);
-  const agunan = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await supabase
-      .from("pk_agunan")
-      .select("*, master:agunan_id(*)")
-      .in("pk_id", ids.slice(i, i + 100))
-      .order("created_at");
-    if (error) throw error;
-    agunan.push(...(data || []));
+const POTONG = 100;
+
+// semua baris satu tabel untuk banyak id, diurutkan supaya pembagian per 1000 tidak melompat
+async function ambilUntuk(tabel, kolomId, ids, select = "*", urut = "created_at") {
+  const out = [];
+  for (let i = 0; i < ids.length; i += POTONG) {
+    const bagian = ids.slice(i, i + POTONG);
+    out.push(...(await ambilSemua(() => supabase.from(tabel).select(select).in(kolomId, bagian).order(urut).order("id"))));
   }
-  return { pk: rows, agunan };
+  return out;
 }
 
-// kunci duplikasi PK yang sudah ada (nama + rekening pinjaman + nomor PK + adendum)
+export const fetchPkUnit = (unitId) =>
+  ambilSemua(() =>
+    supabase.from("pk").select("*").eq("unit_id", unitId).order("tanggal_pk", { ascending: false, nullsFirst: false }).order("id"),
+  );
+
+// pihak ketiga, agunan (dengan pengikatan dan riwayat migrasi), asuransi, dan dokumen milik banyak PK
+export async function fetchAnakPk(ids) {
+  const [related, agunan, asuransi, dokumen] = await Promise.all([
+    ambilUntuk("pk_related_party", "pk_id", ids),
+    ambilUntuk("pk_agunan", "pk_id", ids, "*, master:agunan_id(*)"),
+    ambilUntuk("pk_asuransi", "pk_id", ids),
+    ambilUntuk("pk_dokumen", "pk_id", ids, "id, pk_id, document_id, status, rejection_note, expired_at"),
+  ]);
+  const idAgunan = agunan.map((a) => a.id);
+  const [ikat, migrasi] = await Promise.all([
+    ambilUntuk("agunan_pengikatan", "pk_agunan_id", idAgunan),
+    ambilUntuk("pk_agunan_migrasi", "agunan_id", idAgunan),
+  ]);
+  const petaIkat = new Map(ikat.map((x) => [x.pk_agunan_id, x]));
+  const petaMigrasi = new Map();
+  migrasi.forEach((m) => petaMigrasi.set(m.agunan_id, [...(petaMigrasi.get(m.agunan_id) || []), m]));
+  return {
+    related,
+    agunan: agunan.map((a) => ({ ...a, pengikatan: petaIkat.get(a.id) || null, migrasi: petaMigrasi.get(a.id) || [] })),
+    asuransi,
+    dokumen,
+  };
+}
+
+export async function fetchPkExport(unitId) {
+  const pk = await fetchPkUnit(unitId);
+  return { pk, ...(await fetchAnakPk(pk.map((r) => r.id))) };
+}
+
+// daftar dari database untuk dropdown dan pencocokan nama di Excel
+export async function fetchRefsExcel(mksOptions = []) {
+  const [notaris, asuradur, dokumen] = await Promise.all([fetchNotaris(), fetchAsuradur(), fetchMasterDokumen()]);
+  return { mks: mksOptions, notaris, asuradur, dokumen };
+}
+
+// kunci duplikasi PK yang sudah ada
 export async function fetchKunciDuplikat() {
   const rows = await ambilSemua(() =>
-    supabase.from("pk").select("nama_debitur, rekening_kredit, nomor_pk, addendum_ke").order("id"),
+    supabase
+      .from("pk")
+      .select("nama_debitur, rekening_kredit, nomor_pk, addendum_ke, nomor_aplikasi, cif, nomor_ktp, tanggal_pk, limit_kredit")
+      .order("id"),
   );
   return rows.map((r) => kunciDuplikat(r));
 }
 
-export const kunciDuplikat = (r) =>
-  [
-    String(r.nama_debitur || "").trim().toUpperCase(),
-    String(r.rekening_kredit || "").trim(),
-    String(r.nomor_pk || "").trim(),
-    String(r.addendum_ke || "").trim() || "0",
+/**
+ * PK dianggap duplikat bila nomor PK dan rekening pinjamannya sama (adendum berbeda bukan duplikat).
+ * Bila salah satunya masih kosong, duplikat hanya bila seluruh identitasnya sama persis.
+ */
+export function kunciDuplikat(r) {
+  const rapi = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toUpperCase();
+  const utama = [rapi(r.rekening_kredit), rapi(r.nomor_pk), rapi(r.addendum_ke) || "0"];
+  if (utama[0] && utama[1]) return utama.join("|");
+  return [
+    "belum lengkap", ...utama, rapi(r.nama_debitur), rapi(r.nomor_aplikasi), rapi(r.cif), rapi(r.nomor_ktp),
+    rapi(r.tanggal_pk).slice(0, 10), Number(r.limit_kredit) || 0,
   ].join("|");
-
-// simpan hasil impor: per 50 baris, dan satu per satu bila ada yang gagal
-export async function importPkRows(rows, onProgress) {
-  let sukses = 0;
-  const gagal = [];
-  for (let i = 0; i < rows.length; i += 50) {
-    const chunk = rows.slice(i, i + 50);
-    const { error } = await supabase.from("pk").insert(chunk.map((c) => c.payload));
-    if (!error) {
-      sukses += chunk.length;
-    } else {
-      for (const c of chunk) {
-        const { error: e2 } = await supabase.from("pk").insert(c.payload);
-        if (e2) gagal.push({ baris: c.baris, pesan: friendlyError(e2, "Gagal disimpan.") });
-        else sukses += 1;
-      }
-    }
-    onProgress?.(Math.min(i + 50, rows.length), rows.length);
-  }
-  return { sukses, gagal };
 }
 
 export async function updatePkAgunan(id, patch) {

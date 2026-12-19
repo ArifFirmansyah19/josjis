@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { FormSection } from "./ui";
-import { updatePk } from "./pkData";
+import { PEKERJAAN, updatePk } from "./pkData";
 
 // Lawan jenis kelamin debitur: debitur laki-laki -> pasangan perempuan (istri, Nyonya), dan sebaliknya.
 const lakiDebitur = (ctx) => (/^LAKI/i.test(ctx?.jk || "") ? true : /^PEREMPUAN/i.test(ctx?.jk || "") ? false : null);
@@ -17,6 +17,7 @@ const FIELDS = [
   { key: "nik_pasangan", label: "NIK pasangan", inputMode: "numeric" },
   { key: "tempat_lahir_pasangan", label: "Tempat lahir", title: true },
   { key: "tanggal_lahir_pasangan", label: "Tanggal lahir", type: "date" },
+  { key: "profesi_pasangan", label: "Pekerjaan", type: "combo", presets: PEKERJAAN, title: true, placeholder: "Ketik pekerjaan" },
   {
     key: "status_pasangan",
     label: "Status",

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { AddButton, EmptyState, FormSection } from "./ui";
 import { HUBUNGAN_PIHAK, deleteRelated, saveRelated } from "./pkData";
+import { withFallback } from "./agunanPemilik";
 
 const SUMBER_ALAMAT = {
   SENDIRI: { value: "SENDIRI", label: "Isi sendiri" },
@@ -43,17 +44,6 @@ function buildFields(isFirst) {
     { key: "alamat_kabupaten", label: "Kabupaten", title: true, visible: sendiri },
   ];
 }
-
-// kolom alamat lama (street, village, ...) dipakai bila kolom baru masih kosong
-export const withFallback = (r) => ({
-  ...r,
-  alamat_jalan: r.alamat_jalan ?? r.street,
-  alamat_rt: r.alamat_rt ?? r.rt,
-  alamat_rw: r.alamat_rw ?? r.rw,
-  alamat_desa_kelurahan: r.alamat_desa_kelurahan ?? r.village,
-  alamat_kecamatan: r.alamat_kecamatan ?? r.district,
-  alamat_kabupaten: r.alamat_kabupaten ?? r.regency,
-});
 
 const sumberOf = (r) => (r.alamat_sama_debitur ? "DEBITUR" : r.alamat_sama_pihak_pertama ? "PERTAMA" : "SENDIRI");
 

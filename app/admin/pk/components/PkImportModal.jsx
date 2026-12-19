@@ -3,17 +3,65 @@
 import { useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, Upload } from "lucide-react";
 import { Dialog, btnGhost, btnPrimary } from "./ui";
-import { MAKS_BARIS_IMPOR, bacaFileExcel, periksaBaris, unduhTemplatePk } from "./pkExcel";
-import { fetchKunciDuplikat, friendlyError, importPkRows } from "./pkData";
+import { bacaBuku, unduhTemplatePk } from "./pkExcel";
+import { MAKS_BARIS_IMPOR, periksaBuku, pkLamaDirujuk } from "./pkExcelPeriksa";
+import { fetchAnakPk, fetchKunciDuplikat, fetchPkUnit, fetchRefsExcel, friendlyError } from "./pkData";
+import { simpanImpor } from "./pkImpor";
 
 const TAMPIL_MAKS = 100;
 
-function Angka({ label, nilai, tone }) {
+const angka = (n) => n.toLocaleString("id-ID");
+
+/** Jumlah tiap sheet: siap, duplikat, dan salah. */
+function TabelRingkas({ ringkas }) {
+  const isi = ringkas.filter((r) => r.siap + r.duplikat + r.salah > 0);
   return (
-    <div className={`min-w-0 rounded-lg px-3 py-2.5 text-center ${tone}`}>
-      <p className="text-lg font-bold">{nilai.toLocaleString("id-ID")}</p>
-      <p className="text-[11px] font-semibold">{label}</p>
+    <div className="overflow-hidden rounded-lg border border-zinc-200">
+      <table className="w-full text-sm">
+        <thead className="bg-zinc-50 text-xs text-zinc-500">
+          <tr>
+            <th className="px-3 py-2 text-left font-semibold">Sheet</th>
+            <th className="px-2 py-2 text-right font-semibold">Siap</th>
+            <th className="px-2 py-2 text-right font-semibold">Belum lengkap</th>
+            <th className="px-2 py-2 text-right font-semibold">Duplikat</th>
+            <th className="px-3 py-2 text-right font-semibold">Dilewati</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-100 tabular-nums">
+          {isi.map((r) => (
+            <tr key={r.id}>
+              <td className="px-3 py-2 font-medium text-zinc-800">{r.nama}</td>
+              <td className={`px-2 py-2 text-right font-bold ${r.siap ? "text-emerald-700" : "text-zinc-400"}`}>{angka(r.siap)}</td>
+              <td className={`px-2 py-2 text-right ${r.kurang ? "text-sky-800" : "text-zinc-400"}`}>{angka(r.kurang)}</td>
+              <td className={`px-2 py-2 text-right ${r.duplikat ? "text-amber-800" : "text-zinc-400"}`}>{angka(r.duplikat)}</td>
+              <td className={`px-3 py-2 text-right ${r.salah ? "font-bold text-red-700" : "text-zinc-400"}`}>{angka(r.salah)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
+  );
+}
+
+function DaftarBaris({ daftar, tinggi, merah }) {
+  return (
+    <>
+      <ul className={`${tinggi} divide-y divide-zinc-100 overflow-y-auto rounded-lg border bg-white ${merah ? "border-red-200" : "border-zinc-200"}`}>
+        {daftar.slice(0, TAMPIL_MAKS).map((m, i) => (
+          <li key={i} className="px-3 py-2 text-xs sm:flex sm:gap-3">
+            <span className="block shrink-0 font-semibold text-zinc-700 sm:w-40">
+              {m.sheet}, baris {m.baris}
+            </span>
+            <span className={`block min-w-0 break-words ${m.jenis === "catatan" ? "text-zinc-600" : m.jenis === "duplikat" ? "text-amber-800" : "text-red-700"}`}>{m.pesan}</span>
+          </li>
+        ))}
+      </ul>
+      {daftar.length > TAMPIL_MAKS ? (
+        <p className="mt-1 text-xs text-zinc-500">
+          Menampilkan {TAMPIL_MAKS} dari {angka(daftar.length)} baris.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -28,6 +76,8 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
 
   const sibuk = fase === "membaca" || fase === "mengimpor";
 
+  const jumlahSiap = hasil ? hasil.ringkas.reduce((n, r) => n + r.siap, 0) : 0;
+
   async function pilihFile(e) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -40,8 +90,15 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
     setNamaFile(file.name);
     setFase("membaca");
     try {
-      const [rows, kunciAda] = await Promise.all([bacaFileExcel(file), fetchKunciDuplikat()]);
-      const out = periksaBaris(rows, { unitId: unit.id, mksOptions, kunciAda });
+      const [isiFile, refs, kunciAda, pkLama] = await Promise.all([
+        file.arrayBuffer(),
+        fetchRefsExcel(mksOptions),
+        fetchKunciDuplikat(),
+        fetchPkUnit(unit.id),
+      ]);
+      const buku = await bacaBuku(isiFile, refs);
+      const anakLama = await fetchAnakPk(pkLamaDirujuk(buku, pkLama, refs));
+      const out = periksaBuku(buku, { unitId: unit.id, refs, kunciAda, pkLama, anakLama });
       if (out.fatal) {
         setError(out.fatal);
         setFase("pilih");
@@ -61,15 +118,16 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
   }
 
   async function mulaiImpor() {
-    if (!hasil?.baris.length) return;
+    if (!jumlahSiap) return;
     setFase("mengimpor");
-    setProgres({ selesai: 0, total: hasil.baris.length });
+    setProgres({ selesai: 0, total: jumlahSiap });
     try {
-      const res = await importPkRows(hasil.baris, (selesai, total) => setProgres({ selesai, total }));
+      const res = await simpanImpor(hasil.siap, (selesai, total) => setProgres({ selesai, total }));
       setAkhir(res);
       setFase("selesai");
-      if (res.sukses > 0) {
-        toast(`${res.sukses.toLocaleString("id-ID")} data PK berhasil diimpor.`);
+      const masuk = Object.values(res.sukses).reduce((n, x) => n + x, 0);
+      if (masuk > 0) {
+        toast(`${angka(masuk)} baris data berhasil diimpor.`);
         onDone();
       }
     } catch (err) {
@@ -77,9 +135,6 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
       setFase("periksa");
     }
   }
-
-  const duplikat = hasil ? hasil.masalah.filter((m) => m.jenis === "duplikat") : [];
-  const salah = hasil ? hasil.masalah.filter((m) => m.jenis === "salah") : [];
 
   const footer =
     fase === "selesai" ? (
@@ -96,8 +151,8 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
             <button type="button" onClick={() => setFase("pilih")} className={btnGhost}>
               Pilih file lain
             </button>
-            <button type="button" onClick={mulaiImpor} disabled={!hasil.baris.length} className={btnPrimary}>
-              Impor {hasil.baris.length.toLocaleString("id-ID")} data
+            <button type="button" onClick={mulaiImpor} disabled={!jumlahSiap} className={btnPrimary}>
+              Impor {angka(jumlahSiap)} baris
             </button>
           </>
         ) : null}
@@ -107,7 +162,7 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
   return (
     <Dialog
       title="Import Excel"
-      subtitle={`Tambah PK untuk ${unit.kode_unit} dari file Excel.`}
+      subtitle={`Tambah PK dan data pendukungnya untuk ${unit.kode_unit}.`}
       onClose={onClose}
       busy={sibuk}
       width="sm:max-w-2xl"
@@ -125,10 +180,10 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
           <>
             <ol className="space-y-2 text-sm text-zinc-600">
               <li>
-                <span className="font-semibold text-zinc-800">1. Unduh template.</span> Sheet Ketentuan berisi aturan tiap kolom.
+                <span className="font-semibold text-zinc-800">1. Unduh template.</span> Sheet Petunjuk berisi aturan tiap kolom.
               </li>
               <li>
-                <span className="font-semibold text-zinc-800">2. Isi data</span> di sheet Data PK, maksimal {MAKS_BARIS_IMPOR} baris.
+                <span className="font-semibold text-zinc-800">2. Isi data</span> di sheet Data PK, maksimal {angka(MAKS_BARIS_IMPOR)} PK. Sheet lain diisi bila datanya ada.
               </li>
               <li>
                 <span className="font-semibold text-zinc-800">3. Pilih file</span>. Data diperiksa dulu sebelum disimpan.
@@ -136,7 +191,7 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
             </ol>
 
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => unduhTemplatePk().catch((e) => setError(friendlyError(e, "Template gagal dibuat.")))} className={btnGhost}>
+              <button type="button" onClick={() => fetchRefsExcel(mksOptions).then(unduhTemplatePk).catch((e) => setError(friendlyError(e, "Template gagal dibuat.")))} className={btnGhost}>
                 <Download size={15} />
                 Unduh template
               </button>
@@ -148,8 +203,8 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
             </div>
 
             <p className="rounded-lg bg-zinc-50 px-3 py-2 text-xs leading-5 text-zinc-600 ring-1 ring-zinc-200">
-              Duplikat adalah data dengan nama debitur, rekening pinjaman, dan nomor PK yang sama. Bila adendumnya berbeda (1 sampai
-              5), data tidak dianggap duplikat. Baris duplikat dan baris yang salah dilewati.
+              Data yang belum lengkap tetap diterima. PK ditolak bila nomor PK dan rekening pinjamannya sudah ada, kecuali adendumnya berbeda.
+              Baris kosong dilewati. Data yang sudah ada di aplikasi tidak diubah.
             </p>
           </>
         ) : null}
@@ -160,33 +215,26 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
               <FileSpreadsheet size={16} aria-hidden="true" />
               <span className="min-w-0 break-all">{namaFile}</span>
             </p>
-            <div className="grid grid-cols-3 gap-2">
-              <Angka label="Siap diimpor" nilai={hasil.baris.length} tone="bg-emerald-50 text-emerald-800" />
-              <Angka label="Duplikat" nilai={duplikat.length} tone="bg-amber-50 text-amber-800" />
-              <Angka label="Salah" nilai={salah.length} tone="bg-red-50 text-red-700" />
-            </div>
+            <TabelRingkas ringkas={hasil.ringkas} />
 
             {hasil.masalah.length ? (
               <div>
                 <h3 className="mb-1.5 text-xs font-bold text-zinc-500">Baris yang dilewati</h3>
-                <ul className="max-h-64 divide-y divide-zinc-100 overflow-y-auto rounded-lg border border-zinc-200 bg-white">
-                  {hasil.masalah.slice(0, TAMPIL_MAKS).map((m) => (
-                    <li key={`${m.baris}-${m.jenis}`} className="flex gap-3 px-3 py-2 text-xs">
-                      <span className="w-14 shrink-0 font-semibold text-zinc-700">Baris {m.baris}</span>
-                      <span className={`min-w-0 break-words ${m.jenis === "duplikat" ? "text-amber-800" : "text-red-700"}`}>{m.pesan}</span>
-                    </li>
-                  ))}
-                </ul>
-                {hasil.masalah.length > TAMPIL_MAKS ? (
-                  <p className="mt-1 text-xs text-zinc-500">Menampilkan {TAMPIL_MAKS} dari {hasil.masalah.length} baris.</p>
-                ) : null}
+                <DaftarBaris daftar={hasil.masalah} tinggi="max-h-64" />
               </div>
             ) : (
               <p className="flex items-center gap-2 text-sm text-emerald-700">
                 <CheckCircle2 size={16} aria-hidden="true" />
-                Semua baris lolos pemeriksaan.
+                Tidak ada baris yang dilewati.
               </p>
             )}
+
+            {hasil.catatan.length ? (
+              <div>
+                <h3 className="mb-1.5 text-xs font-bold text-zinc-500">Tetap diimpor, tetapi belum lengkap</h3>
+                <DaftarBaris daftar={hasil.catatan} tinggi="max-h-48" />
+              </div>
+            ) : null}
           </>
         ) : null}
 
@@ -208,22 +256,27 @@ export default function PkImportModal({ unit, mksOptions, onClose, onDone, toast
           <div className="space-y-3">
             <p className="flex items-center gap-2 text-sm font-semibold text-emerald-700">
               <CheckCircle2 size={17} aria-hidden="true" />
-              {akhir.sukses.toLocaleString("id-ID")} data PK berhasil diimpor.
+              Import selesai.
             </p>
-            {hasil && hasil.masalah.length ? (
-              <p className="text-xs text-zinc-500">{hasil.masalah.length.toLocaleString("id-ID")} baris dilewati karena duplikat atau salah.</p>
+            <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 text-sm">
+              {hasil.ringkas
+                .filter((x) => x.siap > 0)
+                .map((x) => (
+                  <li key={x.id} className="flex justify-between px-3 py-2">
+                    <span className="text-zinc-700">{x.nama}</span>
+                    <span className="font-semibold tabular-nums text-zinc-900">
+                      {angka(akhir.sukses[x.id])} dari {angka(x.siap)} baris
+                    </span>
+                  </li>
+                ))}
+            </ul>
+            {hasil.masalah.length ? (
+              <p className="text-xs text-zinc-500">{angka(hasil.masalah.length)} baris dilewati karena duplikat atau tidak bisa dipakai.</p>
             ) : null}
             {akhir.gagal.length ? (
               <div>
-                <h3 className="mb-1.5 text-xs font-bold text-red-700">Gagal disimpan ({akhir.gagal.length})</h3>
-                <ul className="max-h-48 divide-y divide-zinc-100 overflow-y-auto rounded-lg border border-red-200 bg-white">
-                  {akhir.gagal.map((g) => (
-                    <li key={g.baris} className="flex gap-3 px-3 py-2 text-xs">
-                      <span className="w-14 shrink-0 font-semibold text-zinc-700">Baris {g.baris}</span>
-                      <span className="min-w-0 break-words text-red-700">{g.pesan}</span>
-                    </li>
-                  ))}
-                </ul>
+                <h3 className="mb-1.5 text-xs font-bold text-red-700">Perlu diperiksa ({akhir.gagal.length})</h3>
+                <DaftarBaris daftar={akhir.gagal} tinggi="max-h-48" merah />
               </div>
             ) : null}
           </div>

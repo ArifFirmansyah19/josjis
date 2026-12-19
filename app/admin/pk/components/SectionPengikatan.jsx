@@ -12,7 +12,8 @@ import {
   savePengikatan,
   updatePkAgunan,
 } from "./pkData";
-import { CatatanBanner, agunanTitle, flattenAgunan } from "./SectionAgunan";
+import { CatatanBanner, agunanTitle } from "./SectionAgunan";
+import { flattenAgunan } from "./agunanPemilik";
 
 // hanya agunan Utama yang pengikatannya SKMHT atau APHT
 const perluPengikatan = (r) =>

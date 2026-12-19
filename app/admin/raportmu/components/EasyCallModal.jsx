@@ -25,6 +25,8 @@ const DISPLAY_COLUMNS = [
   { excel: "F", index: 5, header: "acctno" },
   { excel: "Z", index: 25, header: "AGF1" },
   { excel: "G", index: 6, header: "nama" },
+  { excel: "O", index: 14, header: "jenis_produk" },
+  { excel: "I", index: 8, header: "baki_debet" },
   { excel: "Y", index: 24, header: "total_tgg" },
   { excel: "D", index: 3, header: "mbu" },
   { excel: "AE", index: 30, header: "nama_mks" },
@@ -87,12 +89,21 @@ function getYNumber(value) {
   return Math.ceil(number / 1000) * 1000;
 }
 
+// Baki debet di baris data dalam juta (RaportMU maupun Detail Rek); ditampilkan dalam rupiah
+function getBakiDebet(value) {
+  const number = parseNumber(value);
+
+  return number === null ? "" : Math.round(number * 1e6);
+}
+
 function formatCell(value, excelColumn) {
   if (value === null || value === undefined) return "";
 
   if (excelColumn === "F") return String(value);
 
   if (excelColumn === "Y") return formatY(value);
+
+  if (excelColumn === "I") return getBakiDebet(value).toLocaleString("id-ID");
 
   return String(value);
 }
@@ -140,6 +151,8 @@ function buildExcelFile(rows) {
     String(row?.[5] ?? ""),
     String(row?.[25] ?? ""),
     String(row?.[6] ?? ""),
+    String(row?.[14] ?? ""),
+    getBakiDebet(row?.[8]),
     getYNumber(row?.[24]),
     String(row?.[3] ?? ""),
     String(row?.[30] ?? ""),
@@ -152,6 +165,8 @@ function buildExcelFile(rows) {
     "acctno",
     "AGF1",
     "nama",
+    "jenis_produk",
+    "baki_debet",
     "total_tgg",
     "mbu",
     "nama_mks",
@@ -164,6 +179,8 @@ function buildExcelFile(rows) {
     { wch: 18 },
     { wch: 16 },
     { wch: 32 },
+    { wch: 22 },
+    { wch: 16 },
     { wch: 16 },
     { wch: 30 },
     { wch: 30 },

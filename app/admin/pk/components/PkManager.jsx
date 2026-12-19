@@ -16,6 +16,7 @@ import {
   clearListCache,
   fetchPkExport,
   fetchPkList,
+  fetchRefsExcel,
   fetchStatusPreview,
   friendlyError,
   hapusPk,
@@ -233,7 +234,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
 
   async function unduhTemplate() {
     try {
-      await unduhTemplatePk();
+      await unduhTemplatePk(await fetchRefsExcel(mksOptions));
       toast("Template import PK diunduh.");
     } catch (err) {
       toast(friendlyError(err, "Template gagal dibuat."), "error");
@@ -244,13 +245,13 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
     if (!unit?.id) return;
     setExporting(true);
     try {
-      const { pk, agunan } = await fetchPkExport(unit.id);
-      if (pk.length === 0) {
+      const [data, refs] = await Promise.all([fetchPkExport(unit.id), fetchRefsExcel(mksOptions)]);
+      if (data.pk.length === 0) {
         toast("Belum ada data PK untuk diunduh.", "error");
         return;
       }
-      await eksporPkExcel({ pk, agunan, mksNames, unitNama: unit.kode_unit });
-      toast(`${pk.length.toLocaleString("id-ID")} data PK diunduh.`);
+      await eksporPkExcel({ data, refs, unitNama: unit.kode_unit });
+      toast(`${data.pk.length.toLocaleString("id-ID")} data PK diunduh.`);
     } catch (err) {
       toast(friendlyError(err, "Excel gagal dibuat."), "error");
     } finally {

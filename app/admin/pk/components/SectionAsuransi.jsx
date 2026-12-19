@@ -22,7 +22,7 @@ import {
   tanggalAkhirPolis,
   umurSaatPk,
 } from "./pkData";
-import { flattenAgunan } from "./SectionAgunan";
+import { flattenAgunan } from "./agunanPemilik";
 import { JENIS_KREDIT as PLAN_AMFS } from "../../rumus/amfs/amfsHitung";
 import { premiKalkulator as hitungPremiKalkulator } from "./premiKalkulator";
 
