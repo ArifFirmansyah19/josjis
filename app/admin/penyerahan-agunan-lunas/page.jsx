@@ -1894,7 +1894,7 @@ export default function PenyerahanAgunanLunasPage() {
                 type="button"
                 onClick={() => setFileAction(null)}
                 disabled={sharing}
-                className="min-h-10 rounded-xl border border-zinc-200 px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                className="min-h-11 rounded-xl border border-zinc-200 px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
               >
                 Batal
               </button>

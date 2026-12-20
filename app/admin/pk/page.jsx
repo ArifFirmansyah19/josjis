@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useUnit } from "@/components/UnitContext";
-import PkManager from "./components/PkManager";
+import PkManager, { PAGE_SIZE } from "./components/PkManager";
 import {
+  EMPTY_FILTER,
   checkIsAdmin,
   fetchMksOptions,
+  fetchPkList,
   friendlyError,
   peekIsAdmin,
   resolveUnit,
@@ -29,7 +31,11 @@ export default function PkPage() {
     (async () => {
       try {
         const [u, admin] = await Promise.all([
-          resolveUnit(activeUnit),
+          resolveUnit(activeUnit).then((unit) => {
+            // daftar mulai diambil sekarang; PkManager memakai permintaan yang sama
+            if (unit) fetchPkList(unit.id, EMPTY_FILTER, "last", PAGE_SIZE).catch(() => {});
+            return unit;
+          }),
           checkIsAdmin(),
         ]);
         if (!alive) return;
@@ -43,15 +49,16 @@ export default function PkPage() {
           });
           return;
         }
-        const mks = admin ? await fetchMksOptions(u.id) : [];
-        if (!alive) return;
         setState({
           ready: true,
           unit: u,
           isAdmin: admin,
-          mksOptions: mks,
+          mksOptions: [],
           error: "",
         });
+        // nama MKS menyusul, daftar tidak perlu menunggunya
+        const mks = admin ? await fetchMksOptions(u.id) : [];
+        if (alive && mks.length) setState((cur) => (cur.unit?.id === u.id ? { ...cur, mksOptions: mks } : cur));
       } catch (err) {
         if (alive) {
           setState({

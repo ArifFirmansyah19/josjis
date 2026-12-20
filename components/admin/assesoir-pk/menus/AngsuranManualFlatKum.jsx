@@ -934,7 +934,7 @@ export default function AngsuranManualFlatKum() {
         <button
           type="button"
           onClick={reset}
-          className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl border border-zinc-200 px-3 text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
+          className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200 px-3 text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
         >
           <RotateCcw className="h-4 w-4" />
           Kosongkan

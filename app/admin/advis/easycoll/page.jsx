@@ -799,7 +799,7 @@ export default function EasyCollAdvisPage() {
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="flex min-h-[42px] items-center gap-2 rounded-xl border border-gray-300 px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  className="flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50"
                 >
                   <Download size={16} />
                   Download
@@ -808,7 +808,7 @@ export default function EasyCollAdvisPage() {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex min-h-[42px] items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+                  className="flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
                 >
                   <Printer size={16} />
                   Cetak

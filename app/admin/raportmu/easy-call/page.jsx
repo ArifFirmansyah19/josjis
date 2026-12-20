@@ -82,7 +82,7 @@ export default function Page() {
             type="button"
             aria-pressed={sumber === id}
             onClick={() => pilihSumber(id)}
-            className={`min-h-11 rounded-lg px-4 text-sm font-semibold sm:min-h-10 ${sumber === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
+            className={`min-h-11 rounded-lg px-4 text-sm font-semibold sm:min-h-11 ${sumber === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
           >
             {teks}
           </button>
@@ -96,7 +96,7 @@ export default function Page() {
             <p role={simpan.gagal ? "alert" : "status"} className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-sm ${simpan.gagal ? "text-red-700" : "text-emerald-800"}`}>
               {simpan.jalan ? "Menyimpan ke Laporan Upgrade..." : simpan.pesan}
               {simpan.gagal ? (
-                <button type="button" onClick={() => simpanKeLaporan(detail)} className="min-h-10 font-semibold underline">
+                <button type="button" onClick={() => simpanKeLaporan(detail)} className="min-h-11 font-semibold underline">
                   Simpan lagi
                 </button>
               ) : null}
@@ -112,7 +112,7 @@ export default function Page() {
                 type="button"
                 aria-pressed={potensi === id}
                 onClick={() => setPotensi(id)}
-                className={`min-h-11 rounded-lg px-4 text-sm font-semibold sm:min-h-10 ${potensi === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
+                className={`min-h-11 rounded-lg px-4 text-sm font-semibold sm:min-h-11 ${potensi === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
               >
                 {teks} ({jumlah})
               </button>

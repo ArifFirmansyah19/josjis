@@ -1,0 +1,341 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
+import { useUnit } from "@/components/UnitContext";
+import { daftarBooking } from "@/lib/raportmu-lokal";
+import DetailPinjaman, { LABEL_UNIT, angka, juta, rupiah, tanggal } from "./DetailPinjaman";
+
+const PER_HALAMAN = 25;
+const selectCls =
+  "h-11 w-full rounded-lg border border-zinc-300 bg-white px-2.5 text-base text-zinc-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm";
+
+const namaBulan = (bulan) =>
+  new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${bulan}-01T00:00:00Z`));
+
+const jumlahkan = (baris) => ({
+  noa: baris.length,
+  limit: baris.reduce((total, b) => total + b.limit, 0),
+});
+
+function Ringkas({ label, data, tebal }) {
+  return (
+    <div className={`min-w-0 rounded-xl border px-3.5 py-3 ${tebal ? "border-emerald-200 bg-emerald-50" : "border-zinc-200 bg-white"}`}>
+      <p className="text-xs text-zinc-500">{label}</p>
+      <p className="mt-0.5 text-lg font-bold text-zinc-900">{juta(data.limit)}</p>
+      <p className="text-xs text-zinc-600">{data.noa} debitur</p>
+    </div>
+  );
+}
+
+/**
+ * Booking per bulan dari data RaportMU.
+ * pribadi: tampilan akun MKS, tanpa pilihan unit dan SGP. unitTetap: akun Pengawas, hanya unitnya sendiri.
+ * onAdvis: tombol buat advis di detail.
+ */
+export default function DaftarBooking({ raport, pribadi = false, unitTetap = false, onAdvis }) {
+  const { activeUnit } = useUnit();
+  const semua = useMemo(() => daftarBooking(raport), [raport]);
+  const bulanTersedia = useMemo(() => [...new Set(semua.map((b) => b.bulan))].sort().reverse(), [semua]);
+
+  const [bulan, setBulan] = useState(() => bulanTersedia[0] || "");
+  const [unit, setUnit] = useState(pribadi ? "" : activeUnit?.value || "JKK1");
+  // mengikuti unit aktif di bar atas
+  useEffect(() => {
+    if (!pribadi) setUnit(activeUnit.value);
+  }, [activeUnit.value, pribadi]);
+  const [mks, setMks] = useState("");
+  const [produk, setProduk] = useState("");
+  const [cari, setCari] = useState("");
+  const [halaman, setHalaman] = useState(1);
+  const [detail, setDetail] = useState(null);
+
+  useEffect(() => {
+    setBulan((kini) => (kini === "" || bulanTersedia.includes(kini) ? kini : bulanTersedia[0] || ""));
+  }, [bulanTersedia]);
+
+  useEffect(() => {
+    setMks("");
+  }, [unit]);
+
+  useEffect(() => {
+    setHalaman(1);
+  }, [bulan, unit, mks, produk, cari]);
+
+  const sebulan = useMemo(
+    () => semua.filter((b) => (!bulan || b.bulan === bulan) && (!unit || b.unit === unit)),
+    [semua, bulan, unit],
+  );
+  const tampil = useMemo(() => {
+    const kata = cari.trim().toLowerCase();
+    return sebulan.filter(
+      (b) =>
+        (!mks || b.mks === mks) &&
+        (!produk || b.produk === produk) &&
+        (!kata || [b.nama, b.rekening, b.cif, b.aplikasi, b.mks].some((v) => v.toLowerCase().includes(kata))),
+    );
+  }, [sebulan, mks, produk, cari]);
+
+  const daftarMks = useMemo(
+    () => [...new Set(semua.filter((b) => !unit || b.unit === unit).map((b) => b.mks))].filter(Boolean).sort((a, b) => a.localeCompare(b, "id")),
+    [semua, unit],
+  );
+  const rekap = useMemo(() => {
+    const grup = new Map();
+    tampil.forEach((b) => grup.set(b.mks, [...(grup.get(b.mks) || []), b]));
+    return [...grup]
+      .map(([nama, baris]) => ({
+        nama,
+        kum: jumlahkan(baris.filter((b) => b.produk === "KUM")),
+        kur: jumlahkan(baris.filter((b) => b.produk === "KUR")),
+        total: jumlahkan(baris),
+      }))
+      .sort((a, b) => b.total.limit - a.total.limit);
+  }, [tampil]);
+
+  const posisi = bulanTersedia.indexOf(bulan);
+  const totalHalaman = Math.max(1, Math.ceil(tampil.length / PER_HALAMAN));
+  const potong = tampil.slice((halaman - 1) * PER_HALAMAN, halaman * PER_HALAMAN);
+  const judulBulan = bulan ? namaBulan(bulan) : "Semua bulan";
+
+  async function unduh() {
+    const XLSX = await import("xlsx");
+    const isi = tampil.map((b, i) => ({
+      "No.": i + 1,
+      "Tanggal Cair": tanggal(b.tanggal),
+      Unit: LABEL_UNIT[b.unit],
+      MKS: b.mks,
+      Nama: b.nama,
+      "Rekening Pinjaman": b.rekening,
+      Produk: b.produk,
+      "Limit (juta)": b.limit,
+      "Tenor (bulan)": b.tenor,
+      Angsuran: b.angsuran,
+      "Tanggal Angsuran": b.tanggalAngsuran || "",
+      "Rekening AGF": b.rekeningAgf,
+      CIF: b.cif,
+      "Nomor Aplikasi": b.aplikasi,
+      Alamat: b.alamat,
+    }));
+    const sheet = XLSX.utils.json_to_sheet(isi);
+    sheet["!cols"] = [6, 13, 8, 26, 30, 18, 8, 12, 13, 13, 16, 18, 14, 22, 40].map((wch) => ({ wch }));
+    const buku = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(buku, sheet, "Booking");
+    XLSX.writeFile(buku, ["Booking", judulBulan, pribadi ? "" : LABEL_UNIT[unit] || "JKK 1 dan 2", mks, produk].filter(Boolean).join(" ") + ".xlsx");
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* bulan */}
+      <div className="flex items-end gap-2">
+        <button
+          type="button"
+          onClick={() => setBulan(bulanTersedia[posisi + 1])}
+          disabled={posisi < 0 || posisi >= bulanTersedia.length - 1}
+          aria-label="Bulan sebelumnya"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <label className="min-w-0 flex-1 sm:max-w-xs">
+          <span className="mb-1 block text-xs font-semibold text-zinc-600">Bulan booking</span>
+          <select value={bulan} onChange={(event) => setBulan(event.target.value)} className={`${selectCls} font-semibold`}>
+            <option value="">Semua bulan</option>
+            {bulanTersedia.map((b) => (
+              <option key={b} value={b}>
+                {namaBulan(b)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => setBulan(bulanTersedia[posisi - 1])}
+          disabled={posisi <= 0}
+          aria-label="Bulan berikutnya"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+        >
+          <ChevronRight size={18} />
+        </button>
+      </div>
+
+      {/* saringan */}
+      <div className={`grid grid-cols-2 gap-2 ${pribadi ? "lg:grid-cols-[10rem_1fr]" : unitTetap ? "lg:grid-cols-[14rem_10rem_1fr]" : "lg:grid-cols-[10rem_14rem_10rem_1fr]"}`}>
+        {pribadi || unitTetap ? null : (
+          <select value={unit} onChange={(event) => setUnit(event.target.value)} aria-label="Unit" className={selectCls}>
+            <option value="JKK1">JKK 1</option>
+            <option value="JKK2">JKK 2</option>
+            <option value="">JKK 1 dan JKK 2</option>
+          </select>
+        )}
+        <select value={produk} onChange={(event) => setProduk(event.target.value)} aria-label="Produk" className={`${selectCls} ${pribadi ? "col-span-2 lg:col-span-1" : unitTetap ? "col-span-2 lg:order-3 lg:col-span-1" : "lg:order-3"}`}>
+          <option value="">KUM dan KUR</option>
+          <option value="KUM">KUM</option>
+          <option value="KUR">KUR</option>
+        </select>
+        {pribadi ? null : (
+          <select value={mks} onChange={(event) => setMks(event.target.value)} aria-label="SGP/MKS" className={`${selectCls} col-span-2 lg:order-2 lg:col-span-1`}>
+            <option value="">Semua SGP/MKS</option>
+            {daftarMks.map((nama) => (
+              <option key={nama} value={nama}>
+                {nama}
+              </option>
+            ))}
+          </select>
+        )}
+        <div className="relative col-span-2 lg:order-4 lg:col-span-1">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <input
+            type="search"
+            value={cari}
+            onChange={(event) => setCari(event.target.value)}
+            placeholder="Cari nama, rekening, CIF, nomor aplikasi"
+            aria-label="Cari booking"
+            className={`${selectCls} pl-9`}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        <div className="col-span-2 sm:col-span-1">
+          <Ringkas label={`Booking ${judulBulan}`} data={jumlahkan(tampil)} tebal />
+        </div>
+        <Ringkas label="KUM" data={jumlahkan(tampil.filter((b) => b.produk === "KUM"))} />
+        <Ringkas label="KUR" data={jumlahkan(tampil.filter((b) => b.produk === "KUR"))} />
+      </div>
+
+      {bulan && bulan !== bulanTersedia[0] ? (
+        <p className="text-xs text-zinc-500">
+          Bulan yang sudah lewat hanya memuat pinjaman yang masih ada di file ini. Yang sudah lunas tidak terhitung.
+        </p>
+      ) : null}
+
+      {!tampil.length ? (
+        <p className="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center text-sm text-zinc-500">
+          Tidak ada booking yang cocok. Ganti bulan atau kosongkan saringan.
+        </p>
+      ) : (
+        <>
+          {pribadi ? null : (
+            <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+              <h2 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-bold text-zinc-900">Per SGP/MKS</h2>
+              <table className="w-full text-sm tabular-nums">
+                <thead className="text-xs text-zinc-500">
+                  <tr>
+                    <th className="px-4 py-2 text-left font-semibold">MKS</th>
+                    <th className="px-2 py-2 text-right font-semibold">KUM</th>
+                    <th className="px-2 py-2 text-right font-semibold">KUR</th>
+                    <th className="px-4 py-2 text-right font-semibold">Total (jt)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {rekap.map((r) => (
+                    <tr key={r.nama}>
+                      <td className="px-4 py-2.5">
+                        <span className="break-words font-semibold text-zinc-800">{r.nama || "-"}</span>
+                        <span className="block text-xs text-zinc-500">{r.total.noa} debitur</span>
+                      </td>
+                      <td className="px-2 py-2.5 text-right text-zinc-700">{r.kum.noa ? angka(r.kum.limit) : "-"}</td>
+                      <td className="px-2 py-2.5 text-right text-zinc-700">{r.kur.noa ? angka(r.kur.limit) : "-"}</td>
+                      <td className="px-4 py-2.5 text-right font-bold text-zinc-900">{angka(r.total.limit)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+
+          <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-2.5">
+              <h2 className="text-sm font-bold text-zinc-900">Debitur ({tampil.length})</h2>
+              <button
+                type="button"
+                onClick={unduh}
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-800 px-3.5 text-sm font-semibold text-white hover:bg-emerald-900"
+              >
+                <Download size={15} /> Unduh Excel
+              </button>
+            </div>
+
+            <table className="hidden w-full table-fixed text-sm lg:table">
+              <thead className="bg-zinc-50 text-left text-xs font-semibold text-zinc-500">
+                <tr>
+                  <th className="w-28 px-4 py-2.5">Tanggal cair</th>
+                  <th className="px-2 py-2.5">Debitur</th>
+                  <th className="w-20 px-2 py-2.5">Produk</th>
+                  <th className="w-28 px-2 py-2.5 text-right">Limit</th>
+                  <th className="w-32 px-2 py-2.5 text-right">Angsuran</th>
+                  <th className="px-4 py-2.5">MKS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {potong.map((b) => (
+                  <tr key={b.key} className="hover:bg-zinc-50">
+                    <td className="px-4 py-3 tabular-nums text-zinc-700">{tanggal(b.tanggal)}</td>
+                    <td className="px-2 py-3">
+                      <button type="button" onClick={() => setDetail(b)} className="break-words text-left font-semibold text-emerald-800 underline-offset-2 hover:underline">
+                        {b.nama || "-"}
+                      </button>
+                      <span className="block font-mono text-xs text-zinc-500">{b.rekening}</span>
+                    </td>
+                    <td className="px-2 py-3 text-zinc-700">{b.produk}</td>
+                    <td className="px-2 py-3 text-right font-semibold tabular-nums text-zinc-900">{juta(b.limit)}</td>
+                    <td className="px-2 py-3 text-right tabular-nums text-zinc-700">{rupiah(b.angsuran)}</td>
+                    <td className="break-words px-4 py-3 text-zinc-700">
+                      {b.mks}
+                      {!unit && !pribadi ? <span className="block text-xs text-zinc-500">{LABEL_UNIT[b.unit]}</span> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <ul className="divide-y divide-zinc-100 lg:hidden">
+              {potong.map((b) => (
+                <li key={b.key}>
+                  <button type="button" onClick={() => setDetail(b)} className="block w-full px-4 py-3 text-left active:bg-zinc-50">
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="min-w-0 break-words text-sm font-bold text-zinc-900">{b.nama || "-"}</span>
+                      <span className="shrink-0 text-sm font-bold tabular-nums text-zinc-900">{juta(b.limit)}</span>
+                    </span>
+                    <span className="mt-0.5 block text-xs text-zinc-600">
+                      {tanggal(b.tanggal)} · {b.produk} · {b.mks}
+                      {!unit && !pribadi ? ` · ${LABEL_UNIT[b.unit]}` : ""}
+                    </span>
+                    <span className="block font-mono text-xs text-zinc-500">{b.rekening}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            {totalHalaman > 1 ? (
+              <div className="flex items-center justify-between gap-3 border-t border-zinc-200 px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setHalaman(halaman - 1)}
+                  disabled={halaman <= 1}
+                  className="h-11 rounded-lg border border-zinc-300 px-4 text-sm font-semibold text-zinc-700 disabled:opacity-40"
+                >
+                  Sebelumnya
+                </button>
+                <span className="text-xs font-semibold text-zinc-600">
+                  {halaman} / {totalHalaman}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setHalaman(halaman + 1)}
+                  disabled={halaman >= totalHalaman}
+                  className="h-11 rounded-lg border border-zinc-300 px-4 text-sm font-semibold text-zinc-700 disabled:opacity-40"
+                >
+                  Berikutnya
+                </button>
+              </div>
+            ) : null}
+          </section>
+        </>
+      )}
+
+      {detail ? <DetailPinjaman b={detail} onClose={() => setDetail(null)} onAdvis={onAdvis} /> : null}
+    </div>
+  );
+}

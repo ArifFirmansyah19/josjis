@@ -448,7 +448,7 @@ const DraftCard = memo(function DraftCard({
         <button
           type="button"
           onClick={() => onDetail(item)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
         >
           <Eye size={15} />
           Detail
@@ -458,7 +458,7 @@ const DraftCard = memo(function DraftCard({
             {!isPindah(item) && (
               <Link
                 href={`${BAST_PAGE_PATH}?draft=${item.id}`}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100"
               >
                 <Pencil size={15} />
                 Edit di BAST
@@ -467,7 +467,7 @@ const DraftCard = memo(function DraftCard({
             <button
               type="button"
               onClick={() => onProcess(item)}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
             >
               <Send size={15} />
               {isPindah(item) ? "Unggah Foto Bukti" : "Proses Bukti Penyerahan"}
@@ -476,7 +476,7 @@ const DraftCard = memo(function DraftCard({
               type="button"
               onClick={() => onDelete(item)}
               aria-label="Hapus draft"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
             >
               <Trash2 size={15} />
               <span className="hidden sm:inline">Hapus</span>
@@ -1363,7 +1363,7 @@ export default function DraftPenyerahanAgunanLunasPage() {
           <div className="flex flex-wrap gap-2">
             <Link
               href={SERAH_TERIMA_PATH}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
             >
               <ArrowLeft size={16} />
               Penyerahan
@@ -1371,7 +1371,7 @@ export default function DraftPenyerahanAgunanLunasPage() {
             {isAdmin && (
               <Link
                 href={BAST_PAGE_PATH}
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
               >
                 <FileText size={16} />
                 Buat BAST

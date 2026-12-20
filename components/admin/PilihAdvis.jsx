@@ -25,9 +25,10 @@ export function TombolAdvis({ nama, onClick, className = "" }) {
 
 /**
  * Pilihan jenis advis untuk satu debitur.
+ * jenis: daftar pilihan advis; bawaannya milik Admin.
  * data: { nama, norekPinjaman, norekTabungan, tunggakan, bade, badeJuta, mbu }
  */
-export default function PilihAdvis({ data, onClose }) {
+export default function PilihAdvis({ data, onClose, jenis = JENIS_ADVIS }) {
   const router = useRouter();
   if (!data) return null;
 
@@ -35,10 +36,10 @@ export default function PilihAdvis({ data, onClose }) {
   // Advis EC tidak punya isian manual, jadi datanya harus lengkap
   const { kurang } = isi;
 
-  function pilih(jenis) {
+  function pilih(tujuan) {
     simpanTitipanAdvis([isi]);
     onClose();
-    router.push(`${jenis.href}?dari=laporan`);
+    router.push(`${tujuan.href}?dari=laporan`);
   }
 
   return (
@@ -77,12 +78,13 @@ export default function PilihAdvis({ data, onClose }) {
 
         {kurang.length ? (
           <p className="mx-4 mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
-            Data belum ada: {kurang.join(", ")}. Advis EC tidak bisa dibuat. Untuk jenis lain, lengkapi manual di halaman advis.
+            Data belum ada: {kurang.join(", ")}.{" "}
+            {jenis.some((j) => j.id === "ec") ? "Advis EC tidak bisa dibuat. Untuk jenis lain, lengkapi" : "Lengkapi"} manual di halaman advis.
           </p>
         ) : null}
 
         <div className="mt-3 space-y-2 px-4">
-          {JENIS_ADVIS.map((j) => (
+          {jenis.map((j) => (
             <button
               key={j.id}
               type="button"

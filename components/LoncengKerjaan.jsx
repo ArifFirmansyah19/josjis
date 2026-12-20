@@ -5,17 +5,20 @@ import { Bell } from "lucide-react";
 import { useKerjaan } from "@/lib/kerjaan";
 import { useUnit } from "./UnitContext";
 
-/** Jumlah pekerjaan mendesak di unit aktif; diperbarui paling sering tiap 10 menit. */
+/**
+ * Jumlah pekerjaan mendesak di unit aktif; diperbarui paling sering tiap 10 menit.
+ * Ditunda 10 detik: datanya banyak dan di jaringan HP memperlambat halaman yang sedang dibuka.
+ */
 export default function LoncengKerjaan() {
   const { activeUnit } = useUnit();
-  const { data } = useKerjaan(activeUnit.value, 600_000, 2_500);
+  const { data } = useKerjaan(activeUnit.value, 600_000, 10_000);
   const merah = data?.merah || 0;
 
   return (
     <Link
       href="/admin/my-work"
       aria-label={merah ? `My Work, ${merah} pekerjaan mendesak` : "My Work"}
-      className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
     >
       <Bell className="h-5 w-5" />
       {merah ? (

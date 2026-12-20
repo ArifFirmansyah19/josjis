@@ -181,7 +181,7 @@ export function Dialog({ title, subtitle, onClose, busy, footer, children, width
             <X size={18} />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 [overflow-wrap:anywhere] sm:px-5">{children}</div>
         {footer ? (
           <div className="flex flex-col-reverse gap-2 border-t border-zinc-200 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:flex-row sm:justify-end sm:px-5 sm:pb-3">
             {footer}
@@ -189,78 +189,6 @@ export function Dialog({ title, subtitle, onClose, busy, footer, children, width
         ) : null}
       </div>
     </div>
-  );
-}
-
-// "Siti  Aminah " -> "SITI AMINAH"
-const rapikanSpasi = (v) => String(v || "").trim().replace(/\s+/g, " ");
-
-/** Hapus PK: nama debitur harus diketik lengkap dengan huruf besar supaya tidak terhapus tanpa sengaja. */
-export function HapusPkDialog({ pk, busy, onCancel, onConfirm }) {
-  const [ketikan, setKetikan] = useState("");
-  const nama = rapikanSpasi(pk.nama_debitur).toUpperCase() || "HAPUS";
-  const isi = rapikanSpasi(ketikan);
-  const cocok = isi === nama;
-  const hurufKecil = !cocok && isi.toUpperCase() === nama;
-
-  return (
-    <Dialog
-      title="Apakah Anda yakin akan menghapus data ini?"
-      onClose={onCancel}
-      busy={busy}
-      footer={
-        <>
-          <button type="button" onClick={onCancel} disabled={busy} className={btnGhost}>
-            Batal
-          </button>
-          <button type="submit" form="form-hapus-pk" disabled={busy || !cocok} className={btnDanger}>
-            {busy ? "Menghapus..." : "Hapus PK"}
-          </button>
-        </>
-      }
-    >
-      <form
-        id="form-hapus-pk"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (cocok && !busy) onConfirm();
-        }}
-      >
-        <p className="text-sm leading-6 text-zinc-600">
-          PK {pk.nama_debitur}
-          {pk.nomor_pk ? ` (${pk.nomor_pk})` : ""} akan dihapus permanen beserta data pinjaman, agunan, pengikatan,
-          asuransi, dan dokumennya. Nomor suratnya di register surat keluar juga dilepas.{" "}
-          <span className="font-semibold text-red-700">Tindakan ini tidak bisa dibatalkan.</span>
-        </p>
-        <label htmlFor="hapus-pk-nama" className="mt-4 block text-sm text-zinc-700">
-          Untuk konfirmasi, ketik nama debitur lengkap dengan huruf besar:
-          <span className="mt-1 block select-none break-words font-bold text-zinc-900">{nama}</span>
-        </label>
-        <input
-          id="hapus-pk-nama"
-          type="text"
-          value={ketikan}
-          onChange={(e) => setKetikan(e.target.value)}
-          onPaste={(e) => e.preventDefault()}
-          onDrop={(e) => e.preventDefault()}
-          disabled={busy}
-          autoFocus
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          aria-describedby="hapus-pk-ket"
-          className={`${inputCls} mt-2`}
-        />
-        <p id="hapus-pk-ket" aria-live="polite" className={`mt-1.5 min-h-5 text-xs ${cocok ? "text-emerald-700" : "text-zinc-500"}`}>
-          {cocok
-            ? "Nama sudah cocok."
-            : hurufKecil
-              ? "Gunakan huruf besar semua."
-              : "Tombol Hapus PK aktif setelah nama cocok."}
-        </p>
-      </form>
-    </Dialog>
   );
 }
 
@@ -297,7 +225,7 @@ export const btnDanger =
 
 /* ---------- input satu bidang ---------- */
 
-const inputCls =
+export const inputCls =
   "h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-base text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 disabled:bg-zinc-50 sm:h-10 sm:text-sm";
 
 function normalizeOptions(options, current) {
@@ -328,7 +256,7 @@ function ToggleInput({ field, id, value, onChange, disabled }) {
       id={id}
       role="group"
       aria-label={field.label}
-      className="inline-flex h-10 rounded-lg border border-zinc-300 bg-white p-0.5"
+      className="inline-flex rounded-lg border border-zinc-300 bg-white p-0.5"
     >
       {field.toggle.map((o) => {
         const on = Boolean(value) === o.value;
@@ -629,9 +557,19 @@ export function FormSection({
   const [deleting, setDeleting] = useState(false);
   const uid = useRef(`f${Math.random().toString(36).slice(2, 8)}`);
 
-  // data baru dari server -> segarkan tampilan, kecuali sedang mengetik
+  // data baru dari server -> segarkan tampilan. Saat sedang mengetik, hanya kolom yang tadinya
+  // kosong di server (mis. baru diisi sinkron RaportMU) yang ikut terisi, supaya tidak tersimpan kosong lagi.
+  const sumberLama = useRef(source);
   useEffect(() => {
-    if (!editing) setValues(toForm(source, real));
+    const lama = toForm(sumberLama.current, real);
+    const baru = toForm(source, real);
+    sumberLama.current = source;
+    if (!editing) setValues(baru);
+    else
+      setValues((cur) => {
+        const isi = real.filter((f) => lama[f.key] === "" && baru[f.key] !== "" && String(cur[f.key] ?? "").trim() === "");
+        return isi.length ? { ...cur, ...Object.fromEntries(isi.map((f) => [f.key, baru[f.key]])) } : cur;
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source]);
 

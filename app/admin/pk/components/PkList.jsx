@@ -79,7 +79,7 @@ const Row = memo(function Row({ pk, mks, onOpen, isAdmin, onToggleLock, onDelete
           <Badge value={pk.status_pk} />
           <KunciBadge pk={pk} />
         </div>
-        {onKirim ? <KirimPreview pk={pk} status={preview} proses={kirimId === pk.id} onKirim={onKirim} className="mt-1.5 min-h-8 py-1 !px-2 text-left" /> : null}
+        {onKirim ? <KirimPreview pk={pk} status={preview} proses={kirimId === pk.id} onKirim={onKirim} className="mt-1.5 min-h-11 py-1 !px-2 text-left" /> : null}
       </td>
       <td className="px-3 py-3 text-right text-zinc-300">
         {isAdmin ? (

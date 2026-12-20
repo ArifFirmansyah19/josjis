@@ -1322,8 +1322,9 @@ function AgunanLetterBuilder({
     () =>
       items.map((item) => {
         const d = drafts[item.id] || {};
+        // DMS: nomor foldernya saja, tanpa kata "Folder" dan nomor rak
         const noUrut =
-          item.label && item.label !== "-" ? item.label : (item.noUrut ?? "");
+          item.nomorFolder || (item.label && item.label !== "-" ? item.label : (item.noUrut ?? ""));
 
         return {
           id: item.id,

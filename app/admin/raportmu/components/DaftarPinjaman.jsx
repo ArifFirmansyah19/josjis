@@ -32,14 +32,15 @@ const PILIHAN_HARI = [
 /**
  * Daftar pinjaman aktif JKK 1 dan JKK 2 dari file RaportMU.
  * tempo: menambah saringan tanggal jatuh tempo angsuran.
+ * pribadi: tampilan akun MKS, tanpa pilihan unit dan SGP. onAdvis: tombol buat advis di detail.
  */
-export default function DaftarPinjaman({ raport, tempo = false }) {
+export default function DaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) {
   const { activeUnit } = useUnit();
   const semua = useMemo(
     () => daftarPinjaman(raport).map((b) => ({ ...b, tempo: jatuhTempoBerikutnya(b.tanggalAngsuran) })),
     [raport],
   );
-  const [unit, setUnit] = useState(activeUnit.value);
+  const [unit, setUnit] = useState(pribadi ? "" : activeUnit.value);
   const [mks, setMks] = useState("");
   const [produk, setProduk] = useState("");
   const [kol, setKol] = useState("");
@@ -50,7 +51,9 @@ export default function DaftarPinjaman({ raport, tempo = false }) {
   const [detail, setDetail] = useState(null);
 
   // mengikuti unit aktif di bar atas
-  useEffect(() => setUnit(activeUnit.value), [activeUnit.value]);
+  useEffect(() => {
+    if (!pribadi) setUnit(activeUnit.value);
+  }, [activeUnit.value, pribadi]);
   useEffect(() => setMks(""), [unit]);
   useEffect(() => setHalaman(1), [unit, mks, produk, kol, cari, tgl, hari]);
 
@@ -129,24 +132,28 @@ export default function DaftarPinjaman({ raport, tempo = false }) {
     sheet["!cols"] = [6, 8, 26, 30, 18, 8, 6, 12, 12, 13, 16, 13, 18, 14, 14, 13, 16, 40].map((wch) => ({ wch }));
     const buku = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(buku, sheet, judul);
-    const bagian = [judul, tgl ? `tanggal ${tgl}` : PILIHAN_HARI.find(([v]) => v && v === hari)?.[1], LABEL_UNIT[unit] || "JKK 1 dan 2", mks, produk, kol && `Kol ${kol}`];
+    const bagian = [judul, tgl ? `tanggal ${tgl}` : PILIHAN_HARI.find(([v]) => v && v === hari)?.[1], pribadi ? "" : LABEL_UNIT[unit] || "JKK 1 dan 2", mks, produk, kol && `Kol ${kol}`];
     XLSX.writeFile(buku, `${bagian.filter(Boolean).join(" ")}.xlsx`);
   }
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-[9rem_13rem_9rem_8rem_1fr]">
-        <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit" className={selectCls}>
-          <option value="JKK1">JKK 1</option>
-          <option value="JKK2">JKK 2</option>
-          <option value="">JKK 1 dan JKK 2</option>
-        </select>
-        <select value={mks} onChange={(e) => setMks(e.target.value)} aria-label="SGP/MKS" className={selectCls}>
-          <option value="">Semua SGP/MKS</option>
-          {daftarMks.map((n) => (
-            <option key={n}>{n}</option>
-          ))}
-        </select>
+      <div className={`grid grid-cols-2 gap-2 ${pribadi ? "lg:grid-cols-[9rem_8rem_1fr]" : "lg:grid-cols-[9rem_13rem_9rem_8rem_1fr]"}`}>
+        {pribadi ? null : (
+          <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit" className={selectCls}>
+            <option value="JKK1">JKK 1</option>
+            <option value="JKK2">JKK 2</option>
+            <option value="">JKK 1 dan JKK 2</option>
+          </select>
+        )}
+        {pribadi ? null : (
+          <select value={mks} onChange={(e) => setMks(e.target.value)} aria-label="SGP/MKS" className={selectCls}>
+            <option value="">Semua SGP/MKS</option>
+            {daftarMks.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        )}
         <select value={produk} onChange={(e) => setProduk(e.target.value)} aria-label="Produk" className={selectCls}>
           <option value="">KUM dan KUR</option>
           <option>KUM</option>
@@ -238,32 +245,34 @@ export default function DaftarPinjaman({ raport, tempo = false }) {
         </p>
       ) : (
         <>
-          <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
-            <h2 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-bold text-zinc-900">Per SGP/MKS</h2>
-            <table className="w-full text-sm tabular-nums">
-              <thead className="text-xs text-zinc-500">
-                <tr>
-                  <th className="px-4 py-2 text-left font-semibold">SGP/MKS</th>
-                  <th className="px-2 py-2 text-right font-semibold">KUM</th>
-                  <th className="px-2 py-2 text-right font-semibold">KUR</th>
-                  <th className="px-4 py-2 text-right font-semibold">Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {rekap.map((r) => (
-                  <tr key={r.nama}>
-                    <td className="px-4 py-2.5">
-                      <span className="break-words font-semibold text-zinc-800">{r.nama || "-"}</span>
-                      <span className="block text-xs text-zinc-500">Bade {juta(r.total.bade)}</span>
-                    </td>
-                    <td className="px-2 py-2.5 text-right text-zinc-700">{r.kum.noa || "-"}</td>
-                    <td className="px-2 py-2.5 text-right text-zinc-700">{r.kur.noa || "-"}</td>
-                    <td className="px-4 py-2.5 text-right font-bold text-zinc-900">{r.total.noa}</td>
+          {pribadi ? null : (
+            <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+              <h2 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-bold text-zinc-900">Per SGP/MKS</h2>
+              <table className="w-full text-sm tabular-nums">
+                <thead className="text-xs text-zinc-500">
+                  <tr>
+                    <th className="px-4 py-2 text-left font-semibold">SGP/MKS</th>
+                    <th className="px-2 py-2 text-right font-semibold">KUM</th>
+                    <th className="px-2 py-2 text-right font-semibold">KUR</th>
+                    <th className="px-4 py-2 text-right font-semibold">Total</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {rekap.map((r) => (
+                    <tr key={r.nama}>
+                      <td className="px-4 py-2.5">
+                        <span className="break-words font-semibold text-zinc-800">{r.nama || "-"}</span>
+                        <span className="block text-xs text-zinc-500">Bade {juta(r.total.bade)}</span>
+                      </td>
+                      <td className="px-2 py-2.5 text-right text-zinc-700">{r.kum.noa || "-"}</td>
+                      <td className="px-2 py-2.5 text-right text-zinc-700">{r.kur.noa || "-"}</td>
+                      <td className="px-4 py-2.5 text-right font-bold text-zinc-900">{r.total.noa}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
 
           <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
             <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-2.5">
@@ -293,8 +302,8 @@ export default function DaftarPinjaman({ raport, tempo = false }) {
                     </span>
                     <span className="mt-0.5 block text-xs text-zinc-600 lg:mt-0">
                       <span className="block break-words">
-                        {b.mks}
-                        {!unit ? ` · ${LABEL_UNIT[b.unit]}` : ""}
+                        {pribadi ? null : b.mks}
+                        {!unit && !pribadi ? ` · ${LABEL_UNIT[b.unit]}` : ""}
                       </span>
                       <span className="block">
                         {b.produk} · Kol {b.kol || "-"}
@@ -337,7 +346,7 @@ export default function DaftarPinjaman({ raport, tempo = false }) {
         </>
       )}
 
-      {detail ? <DetailPinjaman b={detail} onClose={() => setDetail(null)} /> : null}
+      {detail ? <DetailPinjaman b={detail} onClose={() => setDetail(null)} onAdvis={onAdvis} /> : null}
     </div>
   );
 }

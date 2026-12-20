@@ -260,7 +260,6 @@ export default async function MKSDashboardPage({ searchParams }) {
 
   return (
     <RoleDashboardMks
-      role="MKS"
       nama={namaMks}
       nip={nip}
       unit={unit.nama_unit}

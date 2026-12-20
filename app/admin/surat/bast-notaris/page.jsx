@@ -1423,7 +1423,7 @@ export default function BastNotarisPage() {
             <button
               type="button"
               onClick={() => setNomorMode("template")}
-              className={`min-h-10 rounded-lg border px-4 text-sm font-medium ${
+              className={`min-h-11 rounded-lg border px-4 text-sm font-medium ${
                 nomorMode === "template"
                   ? "border-blue-700 bg-blue-50 text-blue-700"
                   : "border-gray-300 bg-white text-gray-600"
@@ -1435,7 +1435,7 @@ export default function BastNotarisPage() {
             <button
               type="button"
               onClick={() => setNomorMode("manual")}
-              className={`min-h-10 rounded-lg border px-4 text-sm font-medium ${
+              className={`min-h-11 rounded-lg border px-4 text-sm font-medium ${
                 nomorMode === "manual"
                   ? "border-blue-700 bg-blue-50 text-blue-700"
                   : "border-gray-300 bg-white text-gray-600"
@@ -1614,7 +1614,7 @@ export default function BastNotarisPage() {
                 <button
                   type="button"
                   onClick={() => hapusDebitur(item.id)}
-                  className="flex min-h-9 items-center gap-1 rounded-lg px-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                  className="flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-red-600 hover:bg-red-50"
                 >
                   <Trash2 size={15} />
                   Hapus
@@ -1700,7 +1700,7 @@ export default function BastNotarisPage() {
                   <button
                     type="button"
                     onClick={() => tambahAgunan(item.id)}
-                    className="flex min-h-9 items-center gap-1 rounded-lg border border-blue-200 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                    className="flex min-h-11 items-center gap-1 rounded-lg border border-blue-200 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50"
                   >
                     <Plus size={15} />
                     Tambah
@@ -1796,7 +1796,7 @@ export default function BastNotarisPage() {
                                 )
                               }
                               disabled={!item.nama.trim()}
-                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <Copy size={13} />
                               Samakan dengan Nama Debitur

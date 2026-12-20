@@ -1,64 +1,44 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import TabelKol from "@/components/mks/TabelKol";
 import {
   Activity,
   Calculator,
+  CalendarDays,
   ChartColumn,
   Database,
   FileSpreadsheet,
   FileText,
+  Files,
+  Flame,
   FolderOpen,
   Gauge,
   History,
-  LogOut,
   PackageCheck,
   Settings,
   ShieldCheck,
   UserRound,
-  Users,
 } from "lucide-react";
 
 // sama dengan sidebar MKS
 const mksMenus = [
   { label: "Advis", href: "/mks/advis", icon: FileText, color: "indigo" },
   { label: "Database PK", href: "/mks/data-pk", icon: Database, color: "blue" },
+  { label: "RaportMU", href: "/mks/raportmu", icon: FileSpreadsheet, color: "emerald" },
   { label: "Data Agunan Lunas", href: "/mks/agunan-lunas", icon: History, color: "amber" },
-  { label: "Siatomic & Request Order Agunan", href: "/mks/request-order-agunan", icon: PackageCheck, color: "emerald" },
-  { label: "Assesoir PK", href: "/mks/assesoir-pk", icon: ShieldCheck, color: "sky" },
+  { label: "Rencana Pipeline", href: "/mks/pipeline", icon: CalendarDays, color: "indigo" },
+  { label: "Siatomic & Order Agunan Manual", href: "/mks/request-order-agunan", icon: PackageCheck, color: "emerald" },
+  { label: "Siatomic & Order DMS", href: "/mks/order-dms", icon: PackageCheck, color: "emerald" },
+  { label: "Order AII MAGI", href: "/mks/order-asuransi/aii-magi", icon: ShieldCheck, color: "sky" },
+  { label: "Order Kebakaran (AII)", href: "/mks/order-asuransi/kebakaran-aii", icon: Flame, color: "amber" },
+  { label: "Assesoir PK", href: "/mks/assesoir-pk", icon: Files, color: "sky" },
   { label: "Kalkulator AMFS", href: "/mks/kalkulator-amfs", icon: Calculator, color: "violet" },
   { label: "Kalkulator AII MAGI", href: "/mks/kalkulator-aii-magi", icon: Calculator, color: "violet" },
   { label: "Kelola PDF", href: "/mks/kelola-pdf", icon: FolderOpen, color: "slate" },
   { label: "Pengaturan", href: "/mks/pengaturan", icon: Settings, color: "slate" },
-];
-
-const pengawasMenus = [
-  {
-    label: "Pemantauan MKS",
-    href: "/pengawas/pemantauan-mks",
-    icon: Users,
-    color: "blue",
-  },
-  {
-    label: "Aktivitas Unit",
-    href: "/pengawas/aktivitas-unit",
-    icon: Activity,
-    color: "violet",
-  },
-  {
-    label: "Database PK",
-    href: "/pengawas/data-pk",
-    icon: Database,
-    color: "blue",
-  },
-  {
-    label: "Pengaturan Akun",
-    href: "/pengaturan-akun",
-    icon: Settings,
-    color: "slate",
-  },
 ];
 
 const colorClasses = {
@@ -189,7 +169,6 @@ function EmptyState({ icon: Icon, title, description, compact = false }) {
 }
 
 export default function RoleDashboardMks({
-  role,
   nama,
   unit,
   nip = "-",
@@ -200,11 +179,6 @@ export default function RoleDashboardMks({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-
-  const isMKS = role === "MKS";
-  const isPengawas = role === "PENGAWAS";
-
-  const [loggingOut, setLoggingOut] = useState(false);
 
   const today = useMemo(
     () =>
@@ -218,131 +192,20 @@ export default function RoleDashboardMks({
     [],
   );
 
-  const menus = isMKS ? mksMenus : pengawasMenus;
-
-  const handleLogout = async () => {
-    if (loggingOut) return;
-
-    setLoggingOut(true);
-
-    try {
-      const response = await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          Accept: "application/json",
-        },
-      });
-
-      const result = await response.json().catch(() => null);
-
-      if (!response.ok || !result?.success) {
-        console.error("API logout gagal:", {
-          status: response.status,
-          result,
-        });
-
-        alert(
-          result?.error ||
-            `Logout gagal (HTTP ${response.status}). Silakan coba lagi.`,
-        );
-
-        setLoggingOut(false);
-        return;
-      }
-
-      window.location.replace("/");
-    } catch (error) {
-      console.error("Gagal menghubungi API logout:", error);
-
-      alert(
-        "Tidak dapat menghubungi server untuk logout. Periksa koneksi dan coba lagi.",
-      );
-
-      setLoggingOut(false);
-    }
-  };
-
-  if (!isMKS && !isPengawas) {
-    return (
-      <main className="min-h-screen bg-slate-50 p-6">
-        <div className="mx-auto max-w-3xl rounded-2xl border border-amber-200 bg-white p-6">
-          <h1 className="font-bold text-slate-900">Dashboard tidak tersedia</h1>
-
-          <p className="mt-1 text-sm text-slate-600">
-            Role pengguna tidak dikenali.
-          </p>
-        </div>
-      </main>
-    );
-  }
-
   const pkBulan = Number(stats.jumlahPKBulan) || 0;
 
   return (
-    <main className={isMKS ? "w-full min-w-0 text-slate-800" : "min-h-screen bg-slate-50 text-slate-800"}>
-      {/* Header aplikasi: MKS memakai topbar di layout /mks */}
-      {!isMKS && (
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-3 sm:px-6 xl:px-8">
-          <Link
-            href={isMKS ? "/mks/dashboard" : "/pengawas/dashboard"}
-            className="flex min-w-0 items-center gap-2.5"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-800 text-white">
-              <Gauge size={21} />
-            </span>
-
-            <span className="min-w-0">
-              <span className="block text-base font-extrabold tracking-wide text-slate-900">
-                JOSJIS
-              </span>
-
-              <span className="block truncate text-[10px] font-semibold tracking-[0.13em] text-emerald-700">
-                OPERASIONAL MIKRO
-              </span>
-            </span>
-          </Link>
-
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <div className="hidden min-w-0 text-right sm:block">
-              <p className="max-w-[220px] truncate text-xs font-semibold text-slate-800">
-                {nama || (isMKS ? "MKS" : "Pengawas")}
-              </p>
-
-              <p className="max-w-[220px] truncate text-[11px] text-slate-500">
-                {unit || "Unit kerja"}
-              </p>
-            </div>
-
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-800">
-              <UserRound size={18} />
-            </span>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={loggingOut}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-60 sm:px-3"
-            >
-              <LogOut size={15} />
-              <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
-            </button>
-          </div>
-        </div>
-      </header>
-      )}
-
+    <main className="w-full min-w-0 text-slate-800">
       <div className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 xl:px-8">
         {/* Sapaan */}
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">
-              {isMKS ? "Area Kerja MKS" : "Area Kerja Pengawas"}
+              Area Kerja MKS
             </p>
 
             <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-              Selamat datang, {nama || (isMKS ? "MKS" : "Pengawas")}!
+              Selamat datang, {nama || "MKS"}!
             </h1>
           </div>
 
@@ -355,9 +218,9 @@ export default function RoleDashboardMks({
           <Panel
             title="Data MKS"
             icon={UserRound}
-            className="md:col-span-1 xl:col-span-4"
+            className="md:col-span-2 xl:col-span-12"
           >
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               <div className="rounded-lg bg-slate-50 p-2.5">
                 <p className="text-[10px] text-slate-500">Nama MKS</p>
                 <p className="mt-1 break-words text-xs font-semibold text-slate-800">
@@ -388,69 +251,56 @@ export default function RoleDashboardMks({
             </div>
           </Panel>
 
-          {/* Data 2A */}
-          {isMKS && (
-            <Panel
-              title="Data Kol > 1 Hari Ini"
-              icon={FileSpreadsheet}
-              className="md:col-span-1 xl:col-span-8"
-            >
-              <EmptyState
-                icon={FileSpreadsheet}
-                title="Data Kol > 1 belum tersedia"
-                description="Data akan muncul setelah Admin memproses file RaportMU dan menyimpan hasil yang sesuai dengan MKS ini."
-                compact
-              />
-            </Panel>
-          )}
+          {/* Debitur Kol > 1 yang dikelola */}
+          <Panel title="Data Kol > 1" icon={FileSpreadsheet} className="md:col-span-2 xl:col-span-12">
+            <TabelKol />
+          </Panel>
 
           {/* Booking bulan berjalan */}
-          {isMKS && (
-            <Panel
-              title="Booking bulan ini"
-              subtitle={monthOptions.find((o) => o.value === selectedMonth)?.label || "PK yang ditugaskan kepada Anda"}
-              icon={ChartColumn}
-              className="md:col-span-2 xl:col-span-12"
-            >
-              <div className="mb-3 flex justify-end">
-                <label htmlFor="bulan" className="sr-only">
-                  Pilih bulan
-                </label>
-                <select
-                  id="bulan"
-                  value={selectedMonth}
-                  onChange={(e) => router.push(`?bulan=${e.target.value}`)}
-                  className="h-9 max-w-[170px] rounded-full border-0 bg-slate-100 px-3 text-xs font-medium text-slate-700 outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-emerald-600"
-                >
-                  {monthOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          <Panel
+            title="Booking bulan ini"
+            subtitle={monthOptions.find((o) => o.value === selectedMonth)?.label || "PK yang ditugaskan kepada Anda"}
+            icon={ChartColumn}
+            className="md:col-span-2 xl:col-span-12"
+          >
+            <div className="mb-3 flex justify-end">
+              <label htmlFor="bulan" className="sr-only">
+                Pilih bulan
+              </label>
+              <select
+                id="bulan"
+                value={selectedMonth}
+                onChange={(e) => router.push(`?bulan=${e.target.value}`)}
+                className="h-9 max-w-[170px] rounded-full border-0 bg-slate-100 px-3 text-xs font-medium text-slate-700 outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-emerald-600"
+              >
+                {monthOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <AngkaBooking label="Jumlah PK" noa={pkBulan} />
-                <AngkaBooking label="KUM" noa={Number(stats.bulanKUM) || 0} juta={Number(stats.bulanTotalKUM) || 0} />
-                <AngkaBooking label="KUR" noa={Number(stats.bulanKUR) || 0} juta={Number(stats.bulanTotalKUR) || 0} />
-                <AngkaBooking
-                  label="Total booking"
-                  juta={(Number(stats.bulanTotalKUM) || 0) + (Number(stats.bulanTotalKUR) || 0)}
-                  utama
-                />
-              </div>
-            </Panel>
-          )}
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              <AngkaBooking label="Jumlah PK" noa={pkBulan} />
+              <AngkaBooking label="KUM" noa={Number(stats.bulanKUM) || 0} juta={Number(stats.bulanTotalKUM) || 0} />
+              <AngkaBooking label="KUR" noa={Number(stats.bulanKUR) || 0} juta={Number(stats.bulanTotalKUR) || 0} />
+              <AngkaBooking
+                label="Total booking"
+                juta={(Number(stats.bulanTotalKUM) || 0) + (Number(stats.bulanTotalKUR) || 0)}
+                utama
+              />
+            </div>
+          </Panel>
 
           {/* Menu operasional */}
           <Panel
             title="Menu Cepat"
             icon={Gauge}
-            className={`${isMKS ? "xl:col-span-8" : "xl:col-span-12"} md:col-span-2`}
+            className="md:col-span-2 xl:col-span-8"
           >
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-7">
-              {menus.map((item) => (
+              {mksMenus.map((item) => (
                 <MenuTile
                   key={item.href}
                   item={item}
@@ -464,21 +314,19 @@ export default function RoleDashboardMks({
           </Panel>
 
           {/* Log aktivitas */}
-          {isMKS && (
-            <Panel
-              title="Log Activities"
-              subtitle="Riwayat aktivitas akun MKS"
-              icon={Activity}
-              className="md:col-span-2 xl:col-span-4"
-            >
-              <EmptyState
-                icon={History}
-                title="Log aktivitas belum terhubung"
-                description="Aktivitas akan ditampilkan setelah sumber log JOSJIS dihubungkan dan difilter berdasarkan pengguna serta unit yang berhak melihatnya."
-                compact
-              />
-            </Panel>
-          )}
+          <Panel
+            title="Log Activities"
+            subtitle="Riwayat aktivitas akun MKS"
+            icon={Activity}
+            className="md:col-span-2 xl:col-span-4"
+          >
+            <EmptyState
+              icon={History}
+              title="Log aktivitas belum terhubung"
+              description="Aktivitas akan ditampilkan setelah sumber log JOSJIS dihubungkan dan difilter berdasarkan pengguna serta unit yang berhak melihatnya."
+              compact
+            />
+          </Panel>
         </div>
       </div>
     </main>

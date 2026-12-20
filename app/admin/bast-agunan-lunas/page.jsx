@@ -1573,7 +1573,7 @@ export default function BastAgunanLunasPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={DRAFT_PAGE_PATH}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100"
             >
               <FolderOpen size={16} />
               Draft Penyerahan
@@ -2008,7 +2008,7 @@ export default function BastAgunanLunasPage() {
                             type="button"
                             onClick={() => setSumberAlamat(person, sumber === k ? "" : k)}
                             className={cx(
-                              "inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold",
+                              "inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold",
                               sumber === k
                                 ? "border-blue-600 bg-blue-50 text-blue-800"
                                 : "border-zinc-200 bg-white text-zinc-700 hover:border-blue-300",

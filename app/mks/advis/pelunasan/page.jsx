@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
-import { namaFileAdvis } from "@/lib/advis-titipan";
+import { bacaTitipanAdvis, namaFileAdvis } from "@/lib/advis-titipan";
 
 /* =========================================================
    FORMAT NOMINAL
@@ -246,7 +246,19 @@ export default function AdvisPelunasanPage() {
   const [error, setError] = useState("");
   const [previewUrl, setPreviewUrl] = useState("");
 
+  // debitur dari tombol Advis di menu RaportMU
+  const [titipan, setTitipan] = useState(null);
+
   const iframeRef = useRef(null);
+
+  useEffect(() => {
+    const data = bacaTitipanAdvis()?.[0];
+    if (!data) return;
+    setTitipan(data);
+    setNama(toTitleCase(data.nama));
+    setNorekPinjaman(data.norekPinjaman);
+    setNorekTabungan(data.norekTabungan);
+  }, []);
 
   const terbilang = useMemo(() => terbilangNominal(nominal), [nominal]);
 
@@ -356,6 +368,7 @@ export default function AdvisPelunasanPage() {
     setNominal("");
     setTanggal(tanggalHariIni());
     setError("");
+    setTitipan(null);
 
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -460,6 +473,13 @@ export default function AdvisPelunasanPage() {
                 />
               </div>
 
+              {titipan ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                  Isi sesuai perhitungan pelunasan. Sebagai acuan: bade {titipan.bade}, tunggakan Rp{" "}
+                  {titipan.nominal ? titipan.nominal.toLocaleString("id-ID") : "-"}.
+                </p>
+              ) : null}
+
               <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-600">
                   Terbilang Otomatis
@@ -553,7 +573,7 @@ export default function AdvisPelunasanPage() {
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:flex-none"
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:flex-none"
                 >
                   <Download size={16} />
                   Download
@@ -562,7 +582,7 @@ export default function AdvisPelunasanPage() {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
                 >
                   <Printer size={16} />
                   Cetak

@@ -573,7 +573,7 @@ export default function AdvisPelunasanPage() {
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:flex-none"
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:flex-none"
                 >
                   <Download size={16} />
                   Download
@@ -582,7 +582,7 @@ export default function AdvisPelunasanPage() {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 sm:flex-none"
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 sm:flex-none"
                 >
                   <Printer size={16} />
                   Cetak

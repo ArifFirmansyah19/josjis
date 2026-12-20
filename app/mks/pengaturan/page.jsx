@@ -5,6 +5,6 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function MksPengaturanPage() {
-  const { unit, namaMks, email } = await ambilKonteksMks();
-  return <PengaturanMks nama={namaMks} unitNama={unit.nama_unit || unit.kode_unit} email={email} />;
+  const { unit, email } = await ambilKonteksMks();
+  return <PengaturanMks unitNama={unit.nama_unit || unit.kode_unit} email={email} />;
 }

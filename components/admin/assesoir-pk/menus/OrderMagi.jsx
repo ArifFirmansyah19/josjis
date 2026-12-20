@@ -1,23 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Search,
-  RefreshCw,
-  FileDown,
-  Copy,
-  Check,
-  UserRound,
-  CalendarDays,
-  Wallet,
-  ArrowLeft,
-  Building2,
   AlertCircle,
+  Building2,
+  Copy,
+  Database,
+  FileDown,
 } from "lucide-react";
-import { jsPDF } from "jspdf";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
-import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
+import { UNIT_KODE_BY_UUID, UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
+import { PERTANYAAN_KESEHATAN, buatPdfMagi } from "./magiPdf";
+import PkPickerModal from "./PkPickerModal";
+import PratinjauMagi from "./PratinjauMagi";
 
 const todayLocal = () => {
   const d = new Date();
@@ -46,7 +42,7 @@ const EMPTY = {
   telepon: "",
   handphone: "",
   email: "",
-  profesi: "PNS/BUMN",
+  profesi: "",
   profesiLainnya: "",
   jabatan: "",
   jabatanLainnya: "",
@@ -55,15 +51,29 @@ const EMPTY = {
   limitKredit: "",
   petugasId: "",
   petugasNama: "",
-  kesehatan1: "",
-  kesehatan2: "",
-  kesehatan3: "",
+  tempatTtd: "Kuamang Kuning",
+  tanggalTtd: todayLocal(),
+  // terisi "Tidak"; diganti bila jawaban calon tertanggung berbeda
+  kesehatan1: "TIDAK",
+  kesehatan2: "TIDAK",
+  kesehatan3: "TIDAK",
 };
-const HEALTH_QUESTIONS = [
-  "Apakah Anda pernah merasakan gejala apa pun, terdiagnosis, menjalani pemeriksaan, dan/atau berniat menjalani pemeriksaan gangguan jantung, paru-paru, peredaran darah, tekanan darah tinggi, stroke, diabetes, ginjal, liver, kelainan saraf, infeksi HIV atau AIDS, hepatitis B atau C, kanker, melanoma, tumor, atau pertumbuhan jaringan abnormal?",
-  "Dalam 5 tahun terakhir, apakah Anda pernah mendapat pengobatan atau perawatan atau dioperasi atau dirawat inap di rumah sakit selama lebih dari 7 (tujuh) hari berturut-turut?",
-  "Dalam 5 tahun terakhir, apakah Anda pernah mendapatkan hasil tes kesehatan yang tidak normal, atau Anda sedang menunggu hasil pemeriksaan tersebut? Tes kesehatan misalnya tes darah, tes urine, USG, biopsi, dll.",
-];
+const JABATAN = ["Petani", "Wiraswasta", "Pemilik Toko"];
+const KOLOM_PK =
+  "id, unit_id, nama_debitur, nomor_ktp, tempat_lahir, tanggal_lahir, jenis_kelamin, profesi, nomor_handphone, " +
+  "nomor_aplikasi, alamat_jalan, rt, rw, alamat_desa_kelurahan, alamat_kecamatan, alamat_kabupaten, nomor_pk, tanggal_pk, " +
+  "jenis_pengajuan_kredit, addendum_ke, limit_kredit, jangka_waktu, mks:mks_id(pegawai_id)";
+
+// pekerjaan di Data PK -> kotak Jenis Profesi di formulir
+const jenisProfesi = (profesi) => {
+  const p = String(profesi || "").toLowerCase();
+  if (!p) return "";
+  if (/\b(pns|asn|bumn|bumd|pppk|guru)\b/.test(p)) return "PNS/BUMN";
+  if (/\b(tni|polri|polisi)\b/.test(p)) return "TNI/Polri";
+  if (/swasta|wirausaha|dagang|toko/.test(p)) return "Swasta/Wiraswasta";
+  if (/dokter|pengacara|notaris|akuntan|bidan|perawat/.test(p)) return "Profesional";
+  return "Lainnya";
+};
 const titleCase = (v) =>
   String(v || "")
     .toLocaleLowerCase("id-ID")
@@ -121,12 +131,9 @@ const unitName = (code) =>
 const branchCode = (code) => (code === "JKK2" ? "11081B" : "11081A");
 const addressText = (f) => {
   const parts = [];
-  if (f.jalan.trim())
-    parts.push(
-      /^jalan\b/i.test(f.jalan.trim())
-        ? titleCase(f.jalan.trim())
-        : `Jalan ${titleCase(f.jalan.trim())}`,
-    );
+  // "Jl. Poros" -> "Jalan Poros"; dusun, gang, dan sejenisnya tidak diberi kata Jalan
+  const jalan = titleCase(f.jalan.trim().replace(/^(jalan|jln|jl)\b\.?\s*/i, ""));
+  if (jalan) parts.push(/^(dusun|dsn|kampung|kp|perum|blok|gang|gg|lorong)\b/i.test(jalan) ? jalan : `Jalan ${jalan}`);
   if (f.rt || f.rw) parts.push(`RT ${f.rt || "-"}/RW ${f.rw || "-"}`);
   if (f.desa) parts.push(`Desa ${titleCase(f.desa)}`);
   if (f.kecamatan) parts.push(`Kecamatan ${titleCase(f.kecamatan)}`);
@@ -152,7 +159,7 @@ const routeStatus = (f) => {
   if (
     age !== "" &&
     age <= 50 &&
-    String(f.jenisKredit || "KUR").toUpperCase() === "KUR" &&
+    ["KUR", "KUM"].includes(String(f.jenisKredit || "KUR").toUpperCase()) &&
     String(f.limitKredit ?? "").trim() !== "" &&
     limit <= 300000000
   )
@@ -191,244 +198,38 @@ function makeWhatsAppText(f) {
   ].join("\n");
 }
 
-function drawMagiPdf(f) {
-  const doc = new jsPDF({
-    orientation: "portrait",
-    unit: "mm",
-    format: "a4",
-    compress: true,
-  });
-  const W = 210,
-    L = 5,
-    R = 5,
-    inner = W - L - R;
-  const blue = [180, 197, 231];
-  let y = 9;
-  const font = (size = 7.5, style = "normal") => {
-    doc.setFont("helvetica", style);
-    doc.setFontSize(size);
-    doc.setTextColor(0, 0, 0);
+// isian form -> teks siap cetak di formulir PDF
+const keFormulir = (f) => {
+  const tgl = (v) => (v ? dateDMY(v).split("/") : []);
+  const tenor = Number(f.tenorBulan) || 0;
+  return {
+    cabang: unitName(f.unitCode),
+    kode: branchCode(f.unitCode),
+    aplikasi: String(f.nomorAplikasi || "").toUpperCase(),
+    nama: titleCase(f.nama),
+    nik: f.nik,
+    kelamin: f.jenisKelamin,
+    tempatLahir: titleCase(f.tempatLahir),
+    lahir: tgl(f.tanggalLahir),
+    usia: ageAt(f.tanggalLahir, f.tanggalMulai),
+    alamat: f.jalan || f.desa ? addressText(f) : "",
+    kantor: [titleCase(f.namaKantor), titleCase(f.alamatKantor)].filter(Boolean).join(" / "),
+    telepon: f.telepon,
+    handphone: f.handphone,
+    email: f.email,
+    profesi: f.profesi,
+    profesiLainnya: titleCase(f.profesiLainnya),
+    jabatan: titleCase(f.jabatan === "Lainnya" ? f.jabatanLainnya : f.jabatan),
+    jenisKredit: String(f.jenisKredit || "").toUpperCase(),
+    tenor: tenor > 0 ? [String(Math.floor(tenor / 12)), String(tenor % 12)] : [],
+    kredit: digits(f.limitKredit) ? rupiah(f.limitKredit) : "",
+    mulai: tgl(f.tanggalMulai),
+    kesehatan: [f.kesehatan1, f.kesehatan2, f.kesehatan3],
+    tempatTtd: titleCase(f.tempatTtd),
+    tanggalTtd: dateLong(f.tanggalTtd),
+    petugas: titleCase(f.petugasNama),
   };
-  const txt = (value, x, yy, size = 7.5, style = "normal", opts = {}) => {
-    font(size, style);
-    doc.text(String(value ?? ""), x, yy, opts);
-  };
-  const rule = (x1, yy, x2, width = 0.18) => {
-    doc.setLineWidth(width);
-    doc.setDrawColor(40, 40, 40);
-    doc.line(x1, yy, x2, yy);
-  };
-  const wrap = (
-    value,
-    x,
-    yy,
-    maxW,
-    size = 7.2,
-    lineH = 3.2,
-    style = "normal",
-  ) => {
-    font(size, style);
-    const lines = doc.splitTextToSize(String(value || ""), maxW);
-    lines.forEach((t, i) => doc.text(t, x, yy + i * lineH));
-    return yy + lines.length * lineH;
-  };
-  const checkbox = (x, yy, checked = false, w = 3, h = 3) => {
-    doc.setDrawColor(0, 0, 0);
-    doc.setLineWidth(0.25);
-    doc.rect(x, yy - h + 0.5, w, h);
-    if (checked) {
-      // Tanda centang berbentuk huruf V yang tegas, bukan simbol font.
-      doc.setLineWidth(0.65);
-      doc.line(x + 0.55, yy - 1.35, x + 1.25, yy - 0.55);
-      doc.line(x + 1.25, yy - 0.55, x + w - 0.35, yy - h + 0.25);
-    }
-  };
-  const section = (label) => {
-    doc.setFillColor(...blue);
-    doc.setDrawColor(0, 0, 0);
-    doc.setLineWidth(0.2);
-    doc.rect(L, y - 3.2, inner, 6.3, "FD");
-    txt(label, L + 2, y + 0.8, 8.1, "bold");
-    y += 7.3;
-  };
-  const field = (label, value, opts = {}) => {
-    const { labelX = 7, valueX = 56, maxW = 145, size = 7.2, gap = 4.2 } = opts;
-    txt(label, labelX, y, size);
-    txt(":", valueX - 3, y, size);
-    const end = wrap(value || "", valueX, y, maxW, size, 3.1);
-    y = Math.max(y + gap, end + 1.1);
-  };
-  // Bingkai halaman dan kepala formulir mengikuti bentuk asli MAGI.docx.
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.25);
-  doc.rect(4, 4, 202, 236);
-  txt("CABANG KOTA :", 7, y, 7.5, "bold");
-  rule(27, y + 0.7, 64, 0.25);
-  txt(unitName(f.unitCode), 28, y, 7.3, "bold");
-  y += 5;
-  txt("KODE CABANG :", 7, y, 7.5, "bold");
-  rule(27, y + 0.7, 64, 0.25);
-  txt(branchCode(f.unitCode), 28, y, 7.3, "bold");
-  txt(
-    `NO APLIKASI : ${String(f.nomorAplikasi || "").toUpperCase()}`,
-    158,
-    y,
-    7.1,
-    "bold",
-    { align: "left" },
-  );
-  y += 7;
-  txt("SURAT PERMINTAAN DAN PERNYATAAN KESEHATAN", 7, y, 11, "bold");
-  y += 4.2;
-  txt("ASURANSI KUMPULAN KEMATIAN BERJANGKA", 7, y, 8.2, "bold");
-  y += 5.8;
-
-  section("I. DATA PRIBADI (Lampirkan Fotokopi KTP / Paspor)");
-  field("1. Nama Lengkap (sesuai kartu identitas)", titleCase(f.nama), {
-    maxW: 145,
-  });
-  txt("2. No. KTP / Paspor", 7, y);
-  txt(":", 53, y);
-  txt(f.nik, 56, y);
-  txt("Jenis Kelamin", 142, y);
-  checkbox(169, y + 1, f.jenisKelamin === "L", 3, 3);
-  txt("L", 173, y);
-  checkbox(181, y + 1, f.jenisKelamin === "P", 3, 3);
-  txt("P", 185, y);
-  y += 5;
-  txt("3. Tempat/Tgl lahir", 7, y);
-  txt(":", 53, y);
-  txt(`${titleCase(f.tempatLahir)}, ${dateDMY(f.tanggalLahir)}`, 56, y);
-  txt("Usia", 158, y);
-  txt(":", 181, y);
-  txt(`${ageAt(f.tanggalLahir, f.tanggalMulai)} tahun`, 184, y);
-  y += 5;
-  field("4. Alamat Rumah", addressText(f), { maxW: 145, gap: 5 });
-  field(
-    "5. Nama / Alamat Kantor",
-    [titleCase(f.namaKantor), titleCase(f.alamatKantor)]
-      .filter(Boolean)
-      .join(" / "),
-    { maxW: 145 },
-  );
-  // Baris 6 dipertahankan persis mengikuti posisi dua kolom pada template MAGI.docx.
-  // Kolom kiri: No. Telp. Kolom kanan: No. handphone dan Alamat email.
-  txt("6. No. Telp", 7, y);
-  txt(":", 53, y);
-  if (f.telepon) txt(f.telepon, 56, y, 7);
-  else rule(55, y + 1.2, 95.5, 0.18);
-  txt("No. handphone", 96, y, 7);
-  if (f.handphone) txt(f.handphone, 124, y, 7);
-  else rule(106, y + 1.2, 147, 0.18);
-  txt("Alamat email :", 147, y, 7);
-  if (f.email) txt(f.email, 169, y, 6.5);
-  y += 5;
-  txt("7. Jenis Profesi", 7, y);
-  txt(":", 53, y);
-  const professions = [
-    "PNS/BUMN",
-    "Swasta/Wiraswasta",
-    "Lainnya",
-    "TNI/Polri",
-    "Profesional",
-  ];
-  const pos = [
-    [58, y],
-    [99, y],
-    [153, y],
-    [58, y + 5],
-    [99, y + 5],
-  ];
-  professions.forEach((p, i) => {
-    checkbox(pos[i][0], pos[i][1], f.profesi === p, 3, 3);
-    txt(
-      `${p}${p === "Lainnya" && f.profesi === p ? `: ${titleCase(f.profesiLainnya)}` : ""}`,
-      pos[i][0] + 4,
-      pos[i][1],
-      6.8,
-    );
-  });
-  y += 11;
-  field(
-    "8. Jabatan",
-    titleCase(f.jabatan === "Lainnya" ? f.jabatanLainnya : f.jabatan),
-    { maxW: 145 },
-  );
-
-  section("II. DATA PERTANGGUNGAN");
-  field("1. Jenis Kredit", String(f.jenisKredit || "KUR").toUpperCase(), {
-    maxW: 60,
-  });
-  txt("2. Jangka Waktu", 7, y);
-  txt(":", 53, y);
-  txt(tenorText(f.tenorBulan), 56, y);
-  txt("Jumlah Kredit Awal : Rp.", 131, y, 7.1);
-  txt(rupiah(f.limitKredit), 169, y, 7.1, "bold");
-  y += 5;
-  field("3. Tanggal Mulai Pertanggungan", dateDMY(f.tanggalMulai), {
-    maxW: 65,
-  });
-  field(
-    "4. Uang Pertanggungan",
-    "Sesuai dengan nilai Sisa Pinjaman Pokok pada saat Tertanggung mengalami risiko meninggal dunia.",
-    { maxW: 145, gap: 5 },
-  );
-
-  section("III. PERTANYAAN KESEHATAN (Wajib diisi oleh Tertanggung)");
-  txt("Ya", 153, y, 7.2, "bold");
-  txt("Tidak", 184, y, 7.2, "bold");
-  y += 4;
-  HEALTH_QUESTIONS.forEach((q, i) => {
-    const end = wrap(`${i + 1}. ${q}`, 11, y, 130, 6.8, 3.0);
-    checkbox(154, y + 2, f[`kesehatan${i + 1}`] === "YA", 11, 6);
-    checkbox(184, y + 2, f[`kesehatan${i + 1}`] === "TIDAK", 11, 6);
-    y = Math.max(end + 1.3, y + 8.5);
-  });
-  y += 1;
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.2);
-  doc.rect(8, y - 2.2, 130, 10);
-  wrap(
-    "Asuransi hanya akan memproses jika semua jawaban dari pernyataan kesehatan jawabannya adalah “TIDAK”",
-    10,
-    y + 1.2,
-    126,
-    6.8,
-    3.0,
-    "bold",
-  );
-  y += 12;
-
-  section("IV. PERNYATAAN");
-  y =
-    wrap(
-      "Saya telah membaca, mengerti, menjawab dan mengisi pertanyaan-pertanyaan tersebut di atas dengan sebenar-benarnya, lengkap dan sesuai dengan keadaan yang sebenarnya. Saya mengetahui bahwa jika terdapat sesuatu hal yang tidak sesuai dengan keadaan yang sebenarnya, maka PT AXA Insurance Indonesia berhak membatalkan pertanggungan atau menolak membayar uang pertanggungan.",
-      7,
-      y,
-      194,
-      6.5,
-      2.8,
-    ) + 4;
-  txt(
-    `Ditandatangani di Kuamang Kuning, ${dateLong(todayLocal())}`,
-    110,
-    y,
-    6.8,
-  );
-  y += 7;
-  txt("Petugas/Pegawai", 25, y, 7.1);
-  txt("Calon Tertanggung", 151, y, 7.1);
-  y += 24;
-  txt(titleCase(f.petugasNama), 25, y, 7.1, "bold");
-  txt(titleCase(f.nama), 151, y, 7.1, "bold");
-  txt(
-    "Catatan: Setiap koreksi penulisan atau pengisian wajib ditandatangani",
-    7,
-    235,
-    6.2,
-  );
-  return doc;
-}
+};
 
 function Input({
   label,
@@ -491,18 +292,15 @@ function Panel({ title, children, note }) {
   );
 }
 
-// Admin: menu Order Asuransi Manual > Order AII MAGI. MKS: lewat Assesoir PK (onBack terisi).
-export default function OrderMagi({ onBack }) {
+// Menu Order Asuransi Manual > Order AII MAGI. mksId diisi untuk akun MKS.
+export default function OrderMagi({ mksId = null }) {
   const { activeUnit, terkunci } = useUnit();
-  const [mode, setMode] = useState("manual");
+  const [pilihPk, setPilihPk] = useState(false);
   const [form, setForm] = useState({
     ...EMPTY,
     unitCode: activeUnit?.value || "JKK1",
   });
-  const [pkRows, setPkRows] = useState([]);
-  const [pkSearch, setPkSearch] = useState("");
-  const [loadingPk, setLoadingPk] = useState(false);
-  const [selectedPkId, setSelectedPkId] = useState("");
+  const [pdf, setPdf] = useState({ blob: null, galat: "" });
   const [officers, setOfficers] = useState([]);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -513,51 +311,22 @@ export default function OrderMagi({ onBack }) {
   const endDate = addMonths(form.tanggalMulai, form.tenorBulan);
   const isEligible = eligible(form);
   const whatsappText = useMemo(() => makeWhatsAppText(form), [form]);
-  const visiblePk = useMemo(() => {
-    const q = pkSearch.trim().toLowerCase();
-    return pkRows.filter((pk) =>
-      [
-        pk.nama_debitur,
-        pk.cif,
-        pk.nomor_ktp,
-        pk.nomor_aplikasi,
-        pk.nomor_pk,
-      ].some((v) =>
-        String(v || "")
-          .toLowerCase()
-          .includes(q),
-      ),
-    );
-  }, [pkRows, pkSearch]);
   const set = (key, value) => setForm((old) => ({ ...old, [key]: value }));
 
-  const loadPk = useCallback(async () => {
-    if (!unitId) {
-      setError("Unit belum terhubung dengan UUID database.");
-      return;
-    }
-    setLoadingPk(true);
-    setError("");
-    try {
-      const { data, error: queryError } = await supabase
-        .from("pk")
-        .select("*, pk_agunan (*)")
-        .eq("unit_id", unitId)
-        .order("tanggal_pk", { ascending: false })
-        .limit(200);
-      if (queryError) throw queryError;
-      setPkRows(data || []);
-    } catch (e) {
-      console.error(e);
-      setError(e.message || "Database PK gagal dimuat.");
-    } finally {
-      setLoadingPk(false);
-    }
-  }, [unitId]);
-
+  // formulir digambar ulang sebentar setelah berhenti mengetik
   useEffect(() => {
-    loadPk();
-  }, [loadPk]);
+    let aktif = true;
+    const t = window.setTimeout(() => {
+      buatPdfMagi(keFormulir(form))
+        .then((blob) => aktif && setPdf({ blob, galat: "" }))
+        .catch((err) => aktif && setPdf({ blob: null, galat: err?.message || "Pratinjau gagal dibuat." }));
+    }, 350);
+    return () => {
+      aktif = false;
+      window.clearTimeout(t);
+    };
+  }, [form]);
+
   useEffect(() => {
     let alive = true;
     async function loadStaff() {
@@ -579,6 +348,12 @@ export default function OrderMagi({ onBack }) {
         return;
       }
       setOfficers(data || []);
+      // PK dari unit lain dipilih sebelum daftar pegawainya sampai
+      setForm((old) => {
+        const p = (data || []).find((x) => x.id === old.pegawaiPk);
+        if (p) return old.petugasId === p.id ? old : { ...old, petugasId: p.id, petugasNama: p.nama };
+        return old.petugasId && !(data || []).some((x) => x.id === old.petugasId) ? { ...old, petugasId: "", petugasNama: "" } : old;
+      });
     }
     loadStaff();
     return () => {
@@ -586,92 +361,93 @@ export default function OrderMagi({ onBack }) {
     };
   }, [unitId]);
 
+  // dimulai dari form kosong, supaya data debitur sebelumnya tidak tertinggal
   function selectPk(pk) {
-    setSelectedPkId(pk.id);
-    const profile = pk.data_debitur || pk.debitur || {};
-    const addr = pk.alamat_debitur || profile.alamat || {};
-    const dob = pk.tanggal_lahir || pk.tgl_lahir || profile.tanggal_lahir || "";
-    const appNo = String(pk.nomor_aplikasi || "").toUpperCase();
+    const profesi = titleCase(pk.profesi);
+    const jenis = jenisProfesi(profesi);
+    const petugas = officers.find((x) => x.id === pk.mks?.pegawai_id);
+    setPilihPk(false);
+    setError("");
     setForm((old) => ({
-      ...old,
-      unitCode: activeUnit?.value || old.unitCode,
-      nomorAplikasi: appNo,
-      nama: titleCase(pk.nama_debitur || profile.nama || old.nama),
-      nik: pk.nomor_ktp || pk.nik || profile.nik || old.nik,
-      tempatLahir: pk.tempat_lahir || profile.tempat_lahir || old.tempatLahir,
-      tanggalLahir: dob,
-      jenisKelamin: String(
-        pk.jenis_kelamin || profile.jenis_kelamin || old.jenisKelamin,
-      )
-        .toUpperCase()
-        .startsWith("P")
-        ? "P"
-        : "L",
-      jenisKredit: String(
-        pk.jenis_pengajuan_kredit || old.jenisKredit || "KUR",
-      ).toUpperCase(),
-      jalan: pk.alamat_jalan || addr.jalan || old.jalan,
-      rt: pk.rt || addr.rt || old.rt,
-      rw: pk.rw || addr.rw || old.rw,
-      desa: pk.alamat_desa_kelurahan || pk.desa || addr.desa || old.desa,
-      kecamatan: pk.alamat_kecamatan || pk.kecamatan || addr.kecamatan || old.kecamatan,
-      kabupaten: pk.alamat_kabupaten || pk.kabupaten || addr.kabupaten || old.kabupaten,
-      provinsi: pk.provinsi || addr.provinsi || old.provinsi,
-      namaKantor: pk.nama_kantor || old.namaKantor,
-      alamatKantor: pk.alamat_kantor || old.alamatKantor,
-      telepon: pk.no_telepon || pk.telepon || old.telepon,
-      handphone: pk.nomor_handphone || pk.no_hp || pk.nomor_hp || old.handphone,
-      email: pk.email || old.email,
-      jabatan: pk.jabatan || pk.pekerjaan || pk.profesi || old.jabatan,
-      tenorBulan: String(
-        pk.jangka_waktu_bulan ||
-          pk.tenor_bulan ||
-          pk.jangka_waktu ||
-          old.tenorBulan,
-      ),
-      tanggalMulai: pk.tanggal_pk || old.tanggalMulai,
-      limitKredit: String(pk.limit_kredit || old.limitKredit),
+      ...EMPTY,
+      unitCode: UNIT_KODE_BY_UUID[pk.unit_id] || old.unitCode,
+      nomorAplikasi: String(pk.nomor_aplikasi || "").toUpperCase(),
+      nama: titleCase(pk.nama_debitur),
+      nik: pk.nomor_ktp || "",
+      tempatLahir: titleCase(pk.tempat_lahir),
+      tanggalLahir: pk.tanggal_lahir || "",
+      jenisKelamin: /^p/i.test(pk.jenis_kelamin || "") ? "P" : "L",
+      jenisKredit: String(pk.jenis_pengajuan_kredit || "KUR").toUpperCase(),
+      jalan: pk.alamat_jalan || "",
+      rt: pk.rt || "",
+      rw: pk.rw || "",
+      desa: pk.alamat_desa_kelurahan || "",
+      kecamatan: pk.alamat_kecamatan || "",
+      kabupaten: pk.alamat_kabupaten || "",
+      handphone: pk.nomor_handphone || "",
+      profesi: jenis,
+      profesiLainnya: jenis === "Lainnya" ? profesi : "",
+      jabatan: !profesi || JABATAN.includes(profesi) ? profesi : "Lainnya",
+      jabatanLainnya: JABATAN.includes(profesi) ? "" : profesi,
+      tenorBulan: pk.jangka_waktu ? String(pk.jangka_waktu) : "",
+      tanggalMulai: pk.tanggal_pk || todayLocal(),
+      limitKredit: pk.limit_kredit ? String(Math.round(pk.limit_kredit)) : "",
+      pegawaiPk: pk.mks?.pegawai_id || "",
+      petugasId: petugas?.id || old.petugasId,
+      petugasNama: petugas?.nama || old.petugasNama,
     }));
-    setSuccess(
-      `Data PK ${pk.nama_debitur || "debitur"} berhasil dimuat. Periksa kembali data yang belum tersedia.`,
-    );
+    const kosong = [
+      [!pk.nomor_ktp, "NIK"],
+      [!pk.nomor_aplikasi, "nomor aplikasi"],
+      [!pk.limit_kredit, "limit"],
+      [!pk.jangka_waktu, "jangka waktu"],
+      [!pk.tanggal_pk, "tanggal PK"],
+      [!pk.jenis_kelamin, "jenis kelamin"],
+    ].flatMap(([ya, nama]) => (ya ? [nama] : []));
+    setSuccess(`Data ${titleCase(pk.nama_debitur)} terisi.${kosong.length ? ` Belum ada di Data PK: ${kosong.join(", ")}.` : ""}`);
   }
 
   function validate() {
-    const required = [
-      "nomorAplikasi",
-      "nama",
-      "nik",
-      "tempatLahir",
-      "tanggalLahir",
-      "jalan",
-      "desa",
-      "kecamatan",
-      "kabupaten",
-      "provinsi",
-      "jabatan",
-      "tenorBulan",
-      "tanggalMulai",
-      "limitKredit",
-      "petugasNama",
-    ];
-    const missing = required.filter((k) => !String(form[k] || "").trim());
+    const required = {
+      nomorAplikasi: "nomor aplikasi",
+      nama: "nama",
+      nik: "NIK",
+      tempatLahir: "tempat lahir",
+      tanggalLahir: "tanggal lahir",
+      jalan: "jalan",
+      desa: "desa",
+      kecamatan: "kecamatan",
+      kabupaten: "kabupaten",
+      provinsi: "provinsi",
+      profesi: "jenis profesi",
+      jabatan: "jabatan",
+      tenorBulan: "jangka waktu",
+      tanggalMulai: "tanggal mulai",
+      limitKredit: "limit kredit",
+      petugasNama: "nama MKS",
+      tempatTtd: "tempat tanda tangan",
+      tanggalTtd: "tanggal tanda tangan",
+    };
+    const missing = Object.keys(required)
+      .filter((k) => !String(form[k] || "").trim())
+      .map((k) => required[k]);
+    if (form.profesi === "Lainnya" && !form.profesiLainnya.trim()) missing.push("profesi lainnya");
+    if (form.jabatan === "Lainnya" && !form.jabatanLainnya.trim()) missing.push("jabatan lainnya");
     [1, 2, 3].forEach((i) => {
       if (!form[`kesehatan${i}`]) missing.push(`jawaban kesehatan ${i}`);
     });
-    if (age === "") missing.push("tanggal lahir valid");
-    if (Number(form.tenorBulan) <= 0) missing.push("jangka waktu");
-    return missing;
+    if (form.tanggalLahir && age === "") missing.push("tanggal lahir yang benar");
+    return [...new Set(missing)];
   }
 
-  function generatePdf() {
+  async function generatePdf() {
     setError("");
     setSuccess("");
     if (!isEligible) {
       setError(
         routeStatus(form) === "AMFS"
           ? "Usia calon tertanggung lebih dari 50 tahun pada tanggal mulai pertanggungan. Proses diarahkan ke AMFS, berapa pun limit pinjamannya."
-          : "Tidak memenuhi kriteria MAGI. MAGI berlaku untuk fasilitas KUR dengan limit Rp0 sampai dengan Rp300.000.000 dan usia maksimal 50 tahun.",
+          : "Tidak memenuhi kriteria MAGI. MAGI berlaku untuk KUR dan KUM dengan limit Rp0 sampai dengan Rp300.000.000 dan usia maksimal 50 tahun.",
       );
       return;
     }
@@ -686,21 +462,17 @@ export default function OrderMagi({ onBack }) {
       )
     ) {
       setError(
-        "Jawaban kesehatan harus ditinjau. Template MAGI menyatakan asuransi hanya memproses apabila seluruh jawaban adalah TIDAK; jangan mengubah jawaban agar memenuhi syarat.",
+        "Ada jawaban kesehatan Ya. Asuransi hanya memproses bila semua jawabannya Tidak, jadi formulir ini tidak bisa diorder lewat MAGI.",
       );
       return;
     }
     try {
-      const doc = drawMagiPdf(form);
+      const pdfBlob = await buatPdfMagi(keFormulir(form));
       const filename = `MAGI-${
         String(form.nama)
           .trim()
           .replace(/[^a-z0-9]+/gi, "-") || "Debitur"
       }.pdf`;
-      const pdfBlob = doc.output("blob");
-      if (!(pdfBlob instanceof Blob) || pdfBlob.size === 0) {
-        throw new Error("File PDF kosong atau gagal dibentuk oleh jsPDF.");
-      }
 
       // Picu unduhan langsung dari interaksi tombol agar lebih kompatibel
       // dibanding mengandalkan doc.save() pada seluruh browser.
@@ -743,9 +515,9 @@ export default function OrderMagi({ onBack }) {
         <div>
           <div className="flex items-center gap-2 text-sm text-zinc-500">
             <Building2 size={15} />
-            <span>{onBack ? "Assesoir PK" : "Order Asuransi Manual"}</span>
+            <span>Order Asuransi Manual</span>
             <span>/</span>
-            <span className="text-zinc-800">{onBack ? "Order Magi" : "Order AII MAGI"}</span>
+            <span className="text-zinc-800">Order AII MAGI</span>
           </div>
           <h1 className="mt-1 text-2xl font-bold text-zinc-900">Order MAGI</h1>
         </div>
@@ -753,92 +525,30 @@ export default function OrderMagi({ onBack }) {
           {unitName(form.unitCode)} · {branchCode(form.unitCode)}
         </div>
       </div>
-      <div className="rounded-xl border border-zinc-200 bg-white p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-semibold">Sumber Data</h3>
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setMode("manual")}
-              className={`rounded-lg px-3 py-2 text-sm ${mode === "manual" ? "bg-zinc-900 text-white" : "border border-zinc-200"}`}
-            >
-              Input Manual
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("pk");
-                loadPk();
-              }}
-              className={`rounded-lg px-3 py-2 text-sm ${mode === "pk" ? "bg-zinc-900 text-white" : "border border-zinc-200"}`}
-            >
-              Database PK
-            </button>
-          </div>
-        </div>
-        {mode === "pk" && (
-          <div className="space-y-3">
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Search
-                  size={16}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-                />
-                <input
-                  value={pkSearch}
-                  onChange={(e) => setPkSearch(e.target.value)}
-                  placeholder="Cari nama, CIF, NIK, nomor aplikasi, atau nomor PK"
-                  className="w-full rounded-lg border border-zinc-200 py-2.5 pl-9 pr-3 text-sm"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={loadPk}
-                className="rounded-lg border border-zinc-200 px-3"
-              >
-                <RefreshCw size={16} />
-              </button>
-            </div>
-            {loadingPk ? (
-              <p className="py-5 text-center text-sm text-zinc-500">
-                Memuat data PK...
-              </p>
-            ) : (
-              <div className="max-h-72 overflow-auto rounded-lg border border-zinc-100">
-                {visiblePk.map((pk) => (
-                  <button
-                    type="button"
-                    key={pk.id}
-                    onClick={() => selectPk(pk)}
-                    className={`flex w-full items-center justify-between gap-3 border-b border-zinc-100 p-3 text-left last:border-0 hover:bg-zinc-50 ${selectedPkId === pk.id ? "bg-zinc-50" : ""}`}
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold">
-                        {pk.nama_debitur || "Tanpa nama"}
-                      </span>
-                      <span className="mt-1 block text-xs text-zinc-500">
-                        {pk.jenis_pengajuan_kredit || "-"} ·{" "}
-                        {pk.nomor_pk || pk.nomor_aplikasi || "-"} ·{" "}
-                        {dateDMY(pk.tanggal_pk)}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-sm font-medium">
-                      Rp {rupiah(pk.limit_kredit)}
-                    </span>
-                  </button>
-                ))}
-                {!visiblePk.length && (
-                  <p className="p-5 text-center text-sm text-zinc-500">
-                    Tidak ada data PK.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+      <div className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-emerald-950">
+          <b className="block">Isi cepat dari Data PK</b>
+          Pilih debitur, lalu formulirnya terisi. Bisa juga diisi manual di bawah.
+        </p>
+        <button
+          type="button"
+          onClick={() => setPilihPk(true)}
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#174C40] px-4 text-sm font-semibold text-white hover:bg-[#123d33]"
+        >
+          <Database size={16} /> Ambil dari database
+        </button>
       </div>
+      {pilihPk ? (
+        <PkPickerModal
+          unitUuid={unitId}
+          mksId={mksId}
+          judul="Pilih debitur untuk Order MAGI"
+          kolom={KOLOM_PK}
+          infoBaris={(pk) => `Limit Rp ${rupiah(Math.round(pk.limit_kredit || 0))}`}
+          onPick={selectPk}
+          onClose={() => setPilihPk(false)}
+        />
+      ) : null}
       {error && (
         <div
           role="alert"
@@ -985,13 +695,11 @@ export default function OrderMagi({ onBack }) {
           label="Jenis Profesi"
           value={form.profesi}
           onChange={(v) => set("profesi", v)}
+          required
           options={[
-            "PNS/BUMN",
-            "TNI/Polri",
-            "Swasta/Wiraswasta",
-            "Profesional",
-            "Lainnya",
-          ].map((v) => ({ value: v, label: v }))}
+            { value: "", label: "Pilih jenis profesi" },
+            ...["PNS/BUMN", "TNI/Polri", "Swasta/Wiraswasta", "Profesional", "Lainnya"].map((v) => ({ value: v, label: v })),
+          ]}
         />
         {form.profesi === "Lainnya" && (
           <Input
@@ -1007,9 +715,7 @@ export default function OrderMagi({ onBack }) {
           onChange={(v) => set("jabatan", v)}
           options={[
             { value: "", label: "Pilih jabatan" },
-            { value: "Petani", label: "Petani" },
-            { value: "Wiraswasta", label: "Wiraswasta" },
-            { value: "Pemilik Toko", label: "Pemilik Toko" },
+            ...JABATAN.map((v) => ({ value: v, label: v })),
             { value: "Lainnya", label: "Lainnya (isi sendiri)" },
           ]}
         />
@@ -1068,7 +774,7 @@ export default function OrderMagi({ onBack }) {
           </div>
         </div>
       </Panel>
-      <Panel title="Petugas / Pegawai">
+      <Panel title="Petugas dan Tanda Tangan">
         <Select
           label="Nama MKS"
           value={form.petugasId}
@@ -1093,12 +799,14 @@ export default function OrderMagi({ onBack }) {
             })),
           ]}
         />
+        <Input label="Tempat tanda tangan" value={form.tempatTtd} onChange={(v) => set("tempatTtd", v)} required />
+        <Input label="Tanggal tanda tangan" type="date" value={form.tanggalTtd} onChange={(v) => set("tanggalTtd", v)} required />
       </Panel>
       <Panel
         title="Pertanyaan Kesehatan"
-        note="Pilih jawaban yang benar sesuai keadaan calon tertanggung. Jangan mengisi jawaban yang tidak sesuai kondisi sebenarnya."
+        note="Terisi otomatis Tidak. Tanyakan ke calon tertanggung sebelum tanda tangan, dan ganti bila jawabannya Ya."
       >
-        {HEALTH_QUESTIONS.map((q, i) => (
+        {PERTANYAAN_KESEHATAN.map((q, i) => (
           <div
             key={i}
             className="sm:col-span-2 rounded-lg border border-zinc-100 p-3"
@@ -1108,7 +816,7 @@ export default function OrderMagi({ onBack }) {
             </p>
             <div className="mt-2 flex gap-5">
               {["YA", "TIDAK"].map((v) => (
-                <label key={v} className="flex items-center gap-2 text-sm">
+                <label key={v} className="flex min-h-11 items-center gap-2 pr-3 text-sm">
                   <input
                     type="radio"
                     name={`health-${i}`}
@@ -1122,9 +830,10 @@ export default function OrderMagi({ onBack }) {
           </div>
         ))}
       </Panel>
+      <PratinjauMagi blob={pdf.blob} galat={pdf.galat} />
       <div className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h3 className="font-semibold">Kelayakan MAGI</h3>
+          <h3 className="font-semibold">Unduh dan Kirim</h3>
           <span
             className={`rounded-full px-3 py-1 text-xs font-semibold ${isEligible ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}
           >
@@ -1132,7 +841,7 @@ export default function OrderMagi({ onBack }) {
           </span>
         </div>
         <p className="text-sm text-zinc-600">
-          MAGI: fasilitas KUR, limit Rp0 sampai dengan Rp300.000.000, dan usia
+          Syarat MAGI: KUR atau KUM, limit sampai Rp300.000.000, dan usia
           maksimal 50 tahun pada tanggal mulai pertanggungan.
         </p>
         {!isEligible && (
@@ -1142,6 +851,9 @@ export default function OrderMagi({ onBack }) {
               : "Belum memenuhi kriteria MAGI. Periksa jenis fasilitas dan limit kredit."}
           </p>
         )}
+        {error || success ? (
+          <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${error ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{error || success}</p>
+        ) : null}
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
@@ -1150,7 +862,7 @@ export default function OrderMagi({ onBack }) {
             className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <FileDown size={16} />
-            Unduh PDF MAGI
+            Unduh PDF
           </button>
           <button
             type="button"
@@ -1158,18 +870,18 @@ export default function OrderMagi({ onBack }) {
             className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 px-4 py-2.5 text-sm font-semibold hover:bg-zinc-50"
           >
             <Copy size={16} />
-            {copied ? "Tersalin" : "Salin Teks WhatsApp"}
+            {copied ? "Tersalin" : "Salin teks order"}
           </button>
         </div>
         <div className="mt-4">
           <label className="mb-1 block text-xs font-medium text-zinc-600">
-            Pratinjau teks WhatsApp
+            Teks order siap kirim
           </label>
           <textarea
             readOnly
             value={whatsappText}
             rows={15}
-            className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs leading-5"
+            className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm leading-6"
           />
         </div>
       </div>

@@ -62,3 +62,93 @@ body {
   outline: 2px solid #047857;
   outline-offset: 2px;
 }
+
+/* ===== Target sentuh: semua tombol dan tautan minimal 44px =====
+   Di lapisan base, jadi min-h-12, min-h-14, dan seterusnya tetap berlaku. */
+@layer base {
+  :where(a[href]) {
+    display: inline-block;
+  }
+  button,
+  a[href],
+  summary,
+  [role="button"],
+  [role="tab"],
+  label:has(> input[type="file"]) {
+    min-height: 44px;
+    align-content: center;
+  }
+  /* tombol ikon yang lebarnya dikunci tetap persegi */
+  :is(button, a[href]):is(.w-6, .w-7, .w-8, .w-9, .w-10) {
+    min-width: 44px;
+  }
+}
+
+/* ===== Animasi =====
+   Perpindahan halaman, pop-up, dan toast ada di components/Gerak.jsx. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, [role="button"]):not(:disabled):active {
+    scale: 0.97;
+  }
+
+  .gerak-naik,
+  .gerak-berurut > * {
+    animation: gerakNaik 0.6s cubic-bezier(0.22, 1, 0.36, 1) var(--tunda, 0ms) backwards;
+  }
+  .gerak-berurut > :nth-child(2) {
+    --tunda: 70ms;
+  }
+  .gerak-berurut > :nth-child(3) {
+    --tunda: 140ms;
+  }
+  .gerak-berurut > :nth-child(4) {
+    --tunda: 210ms;
+  }
+  .gerak-berurut > :nth-child(5) {
+    --tunda: 280ms;
+  }
+  .gerak-bar {
+    transform-origin: left;
+    animation: gerakBar 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.6s backwards;
+  }
+  .gerak-melayang {
+    animation: gerakMelayang 5s ease-in-out infinite alternate;
+  }
+  .gerak-goyang {
+    animation: gerakGoyang 0.35s ease-in-out;
+  }
+  .gerak-submenu {
+    animation: gerakSubmenu 0.2s ease-out;
+  }
+}
+
+@keyframes gerakNaik {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+  }
+}
+@keyframes gerakBar {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes gerakMelayang {
+  to {
+    translate: 0 -8px;
+  }
+}
+@keyframes gerakGoyang {
+  25% {
+    translate: -6px 0;
+  }
+  75% {
+    translate: 6px 0;
+  }
+}
+@keyframes gerakSubmenu {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}

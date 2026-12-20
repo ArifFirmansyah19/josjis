@@ -486,9 +486,25 @@ export function unitCandidates(unit) {
     .filter(Boolean);
 }
 
+// unit hampir tidak pernah berubah, jadi diingat 7 hari di browser supaya tidak ditanyakan tiap buka halaman
+const KUNCI_UNIT = "josjis_unit_id_1";
+function bacaUnitTersimpan() {
+  try {
+    const isi = JSON.parse(window.localStorage.getItem(KUNCI_UNIT) || "[]");
+    return Array.isArray(isi) ? isi.filter((u) => u?.id && u.kode_unit && Date.now() - u.at < 7 * 86400000) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function resolveUnit(unit) {
   const candidates = unitCandidates(unit);
   for (const c of candidates) if (unitCache.has(c)) return unitCache.get(c);
+  const ingat = bacaUnitTersimpan().find((u) => candidates.includes(u.kode_unit));
+  if (ingat) {
+    candidates.forEach((c) => unitCache.set(c, ingat));
+    return ingat;
+  }
   if (!candidates.length) return null;
   const { data, error } = await supabase
     .from("unit")
@@ -497,7 +513,14 @@ export async function resolveUnit(unit) {
     .limit(1);
   if (error) throw error;
   const row = data?.[0] || null;
-  if (row) candidates.forEach((c) => unitCache.set(c, row));
+  if (row) {
+    candidates.forEach((c) => unitCache.set(c, row));
+    try {
+      window.localStorage.setItem(KUNCI_UNIT, JSON.stringify([...bacaUnitTersimpan().filter((u) => u.id !== row.id), { ...row, at: Date.now() }]));
+    } catch {
+      // tanpa penyimpanan browser: ditanyakan lagi lain kali
+    }
+  }
   return row;
 }
 
@@ -514,6 +537,7 @@ export function peekIsAdmin() {
 
 export function clearListCache() {
   listCache.clear();
+  lupakanDetail();
 }
 
 /* ---------- daftar PK ---------- */
@@ -572,40 +596,43 @@ export function peekPkList(unitId, filters, page, size) {
   return hit ? hit.data : null;
 }
 
-// Urutan daftar: tanggal PK terlama di halaman 1, terbaru di halaman terakhir.
-// page = "last" -> hitung dulu jumlah data lalu ambil halaman terakhir.
-export async function fetchPkList(unitId, filters, page, size, { force = false } = {}) {
+// Urutan daftar: tanggal PK terlama di halaman 1, terbaru di baris terbawah halaman terakhir.
+// PK yang belum bertanggal ditaruh paling awal supaya tidak menggeser yang terbaru.
+// page = "last" -> diambil dari belakang, jadi jumlah data dan isinya cukup satu permintaan.
+const listJalan = new Map(); // permintaan yang sama tidak dikirim dua kali
+
+export function fetchPkList(unitId, filters, page, size, { force = false } = {}) {
   const key = listKey(unitId, filters, page, size);
   const hit = listCache.get(key);
-  if (hit && !force && Date.now() - hit.at < TTL) return hit.data;
+  if (hit && !force && Date.now() - hit.at < TTL) return Promise.resolve(hit.data);
+  if (!force && listJalan.has(key)) return listJalan.get(key);
+  const janji = ambilDaftarPk(unitId, filters, page, size, key).finally(() => listJalan.get(key) === janji && listJalan.delete(key));
+  listJalan.set(key, janji);
+  return janji;
+}
 
-  let realPage = page;
-  if (page === "last") {
-    const { count, error: countError } = await applyListFilters(
-      supabase.from("pk").select("id", { count: "exact", head: true }),
-      unitId,
-      filters,
-    );
-    if (countError) throw countError;
-    realPage = Math.max(1, Math.ceil((count ?? 0) / size));
-  }
-
-  const from = (realPage - 1) * size;
+async function ambilDaftarPk(unitId, filters, page, size, key) {
+  const akhir = page === "last";
+  const from = akhir ? 0 : (page - 1) * size;
   const { data, error, count } = await applyListFilters(
     supabase.from("pk").select(LIST_COLUMNS, { count: "exact" }),
     unitId,
     filters,
   )
-    .order("tanggal_pk", { ascending: true, nullsFirst: false })
-    .order("created_at", { ascending: true })
-    .order("id", { ascending: true })
+    .order("tanggal_pk", { ascending: !akhir, nullsFirst: !akhir })
+    .order("created_at", { ascending: !akhir })
+    .order("id", { ascending: !akhir })
     .range(from, from + size - 1);
   if (error) throw error;
 
-  const result = { rows: data || [], total: count ?? 0, page: realPage };
+  const total = count ?? 0;
+  const realPage = akhir ? Math.max(1, Math.ceil(total / size)) : page;
+  // halaman terakhir hanya berisi sisa pembagian, dibalik ke urutan daftar
+  const rows = akhir ? (data || []).slice(0, total % size || size).reverse() : data || [];
+  const result = { rows, total, page: realPage };
   const now = Date.now();
   listCache.set(key, { at: now, data: result });
-  if (page === "last") listCache.set(listKey(unitId, filters, realPage, size), { at: now, data: result });
+  if (akhir) listCache.set(listKey(unitId, filters, realPage, size), { at: now, data: result });
   return result;
 }
 
@@ -639,6 +666,19 @@ export async function fetchMksOptions(unitId) {
   return list;
 }
 
+const petaNotaris = (n) => ({
+  value: n.id,
+  label: n.kabupaten ? `${n.nama_notaris} - ${n.kabupaten}` : n.nama_notaris,
+  nama: n.nama_notaris,
+  rekening: n.nomor_rekening || "",
+});
+const petaAsuradur = (a) => ({
+  value: a.id,
+  label: a.nama_asuradur,
+  rekening: a.nomor_rekening_giro || "",
+  jenis: a.jenis_asuransi || "",
+});
+
 export async function fetchNotaris() {
   if (lookupCache.notaris) return lookupCache.notaris;
   const { data, error } = await supabase
@@ -646,12 +686,7 @@ export async function fetchNotaris() {
     .select("id, nama_notaris, kabupaten, nomor_rekening")
     .order("nama_notaris");
   if (error) return [];
-  lookupCache.notaris = (data || []).map((n) => ({
-    value: n.id,
-    label: n.kabupaten ? `${n.nama_notaris} - ${n.kabupaten}` : n.nama_notaris,
-    nama: n.nama_notaris,
-    rekening: n.nomor_rekening || "",
-  }));
+  lookupCache.notaris = (data || []).map(petaNotaris);
   return lookupCache.notaris;
 }
 
@@ -663,12 +698,7 @@ export async function fetchAsuradur() {
     .select("id, nama_asuradur, nomor_rekening_giro, jenis_asuransi")
     .order("nama_asuradur");
   if (error) return [];
-  lookupCache.asuradur = (data || []).map((a) => ({
-    value: a.id,
-    label: a.nama_asuradur,
-    rekening: a.nomor_rekening_giro || "",
-    jenis: a.jenis_asuransi || "",
-  }));
+  lookupCache.asuradur = (data || []).map(petaAsuradur);
   return lookupCache.asuradur;
 }
 
@@ -696,103 +726,85 @@ export async function fetchMasterDokumen() {
 
 export const ALL_PARTS = ["pk", "related", "agunan", "asuransi", "dokumen"];
 
+/*
+ * Detail diambil dalam satu permintaan (fungsi pk_detail_lengkap) dan disiapkan lebih dulu
+ * untuk PK yang tampil di daftar, supaya langsung terbuka walau jaringan lambat.
+ */
+const DETAIL_SEGAR = 60_000; // lebih lama dari ini ditampilkan dulu, lalu disegarkan sebelum bisa diubah
+const detailCache = new Map(); // id -> { at, data }
+const detailJalan = new Map(); // id -> janji yang sedang berjalan
+let versiDetail = 0; // naik tiap ada perubahan, supaya jawaban lama tidak disimpan
+
+export function lupakanDetail(pkId) {
+  versiDetail += 1;
+  detailJalan.clear();
+  if (pkId) detailCache.delete(pkId);
+  else detailCache.clear();
+}
+
+// Utama lebih dulu, lalu Moral Obligasi; yang diisi lebih dulu tetap di depan
+const urutkanAgunan = (list) =>
+  list
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => (x.a.peran_agunan === "UTAMA" ? 0 : 1) - (y.a.peran_agunan === "UTAMA" ? 0 : 1) || x.i - y.i)
+    .map((x) => x.a);
+
+async function ambilDetail(ids) {
+  const versi = versiDetail;
+  const perluRef = !lookupCache.notaris || !lookupCache.asuradur || !lookupCache.dokumen;
+  const { data, error } = await supabase.rpc("pk_detail_lengkap", { p_ids: ids, p_ref: perluRef });
+  if (error) throw error;
+  if (data?.ref) {
+    lookupCache.notaris = data.ref.notaris.map(petaNotaris);
+    lookupCache.asuradur = data.ref.asuradur.map(petaAsuradur);
+    lookupCache.dokumen = data.ref.dokumen;
+  }
+  const hasil = {};
+  ids.forEach((id) => {
+    const d = data?.pk?.[id];
+    hasil[id] = d ? { ...d, agunan: urutkanAgunan(d.agunan) } : { pk: null, related: [], agunan: [], asuransi: [], dokumen: [] };
+    if (d && versi === versiDetail) detailCache.set(id, { at: Date.now(), data: hasil[id] });
+  });
+  return hasil;
+}
+
+/** Ambil detail beberapa PK di latar belakang; yang masih segar atau sedang diambil dilewati. */
+export function siapkanDetail(ids) {
+  const perlu = ids.filter((id) => !detailJalan.has(id) && Date.now() - (detailCache.get(id)?.at || 0) > DETAIL_SEGAR);
+  if (!perlu.length) return;
+  const janji = ambilDetail(perlu);
+  perlu.forEach((id) => {
+    const milik = janji.then((hasil) => hasil[id]);
+    milik.catch(() => {}); // gagal di latar: dicoba lagi saat dibuka
+    detailJalan.set(id, milik);
+    milik.then(() => {}, () => {}).then(() => detailJalan.get(id) === milik && detailJalan.delete(id));
+  });
+}
+
+/** Detail yang sudah disiapkan: { data, segar }, atau null. */
+export function intipDetail(pkId) {
+  const ada = detailCache.get(pkId);
+  return ada ? { data: ada.data, segar: Date.now() - ada.at <= DETAIL_SEGAR } : null;
+}
+
+/** Detail untuk panel yang baru dibuka: ikut permintaan latar yang sedang berjalan bila ada. */
+export async function bukaDetail(pkId) {
+  const jalan = detailJalan.get(pkId);
+  if (jalan) {
+    try {
+      return await jalan;
+    } catch {
+      // permintaan latar gagal: ambil sendiri
+    }
+  }
+  return (await ambilDetail([pkId]))[pkId];
+}
+
+/** Isi terbaru sebagian data satu PK, selalu dari server. */
 export async function fetchPkDetail(pkId, parts = ALL_PARTS) {
-  const want = new Set(parts);
-  const out = {};
-  const jobs = [];
-
-  if (want.has("pk")) {
-    jobs.push(
-      supabase
-        .from("pk")
-        .select("*")
-        .eq("id", pkId)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error) throw error;
-          out.pk = data;
-        }),
-    );
-  }
-  if (want.has("related")) {
-    jobs.push(
-      supabase
-        .from("pk_related_party")
-        .select("*")
-        .eq("pk_id", pkId)
-        .order("created_at")
-        .then(({ data, error }) => {
-          if (error) throw error;
-          out.related = data || [];
-        }),
-    );
-  }
-  if (want.has("asuransi")) {
-    jobs.push(
-      supabase
-        .from("pk_asuransi")
-        .select("*")
-        .eq("pk_id", pkId)
-        .then(({ data, error }) => {
-          if (error) throw error;
-          out.asuransi = data || [];
-        }),
-    );
-  }
-  if (want.has("dokumen")) {
-    jobs.push(
-      supabase
-        .from("pk_dokumen")
-        .select("id, pk_id, document_id, status, rejection_note, expired_at")
-        .eq("pk_id", pkId)
-        .then(({ data, error }) => {
-          if (error) throw error;
-          out.dokumen = data || [];
-        }),
-    );
-  }
-  if (want.has("agunan")) {
-    jobs.push(
-      (async () => {
-        const { data, error } = await supabase
-          .from("pk_agunan")
-          .select("*, master:agunan_id(*)")
-          .eq("pk_id", pkId)
-          .order("created_at");
-        if (error) throw error;
-        // Utama lebih dulu, lalu Moral Obligasi; yang diisi lebih dulu tetap di depan
-        const list = (data || [])
-          .map((a, i) => ({ a, i }))
-          .sort((x, y) => {
-            const rx = x.a.peran_agunan === "UTAMA" ? 0 : 1;
-            const ry = y.a.peran_agunan === "UTAMA" ? 0 : 1;
-            return rx - ry || x.i - y.i;
-          })
-          .map((x) => x.a);
-        const ids = list.map((a) => a.id);
-        let ikat = [];
-        let migrasi = [];
-        if (ids.length) {
-          const [r1, r2] = await Promise.all([
-            supabase.from("agunan_pengikatan").select("*").in("pk_agunan_id", ids),
-            supabase.from("pk_agunan_migrasi").select("*").in("agunan_id", ids).order("created_at"),
-          ]);
-          if (r1.error) throw r1.error;
-          if (r2.error) throw r2.error;
-          ikat = r1.data || [];
-          migrasi = r2.data || [];
-        }
-        out.agunan = list.map((a) => ({
-          ...a,
-          pengikatan: ikat.find((x) => x.pk_agunan_id === a.id) || null,
-          migrasi: migrasi.filter((m) => m.agunan_id === a.id),
-        }));
-      })(),
-    );
-  }
-
-  await Promise.all(jobs);
-  return out;
+  lupakanDetail(pkId);
+  const semua = (await ambilDetail([pkId]))[pkId];
+  return Object.fromEntries(parts.map((p) => [p, semua[p]]));
 }
 
 /* ---------- simpan ---------- */
@@ -906,9 +918,24 @@ export async function kunciPk(pkId, kunci) {
   if (error) throw error;
 }
 
-export async function hapusPk(pkId) {
-  const { error } = await supabase.rpc("hapus_pk", { p_pk_id: pkId });
+// proses di menu lain yang memakai PK ini: { ikut, tetap, isi }
+export async function cekHapusPk(pkId) {
+  const { data, error } = await supabase.rpc("cek_hapus_pk", { p_pk_id: pkId });
   if (error) throw error;
+  return data;
+}
+
+// hapus PK beserta semua proses yang terhubung; mengembalikan catatan tambahan untuk pesan (boleh kosong)
+export async function hapusPk(pkId) {
+  const res = await fetch("/api/admin/pk/hapus", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pkId }),
+  });
+  const hasil = await res.json().catch(() => null);
+  if (!res.ok || !hasil?.success) throw new Error(hasil?.error || "Server tidak merespons. Muat ulang daftar PK untuk memastikan.");
+  return hasil.berkasGagal ? ` ${hasil.berkasGagal} foto atau dokumennya belum terhapus dari penyimpanan.` : "";
 }
 
 // ambil semua baris (per 1000) untuk ekspor

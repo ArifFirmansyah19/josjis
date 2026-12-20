@@ -824,7 +824,7 @@ function PreviewSkm({ form }) {
             type="button"
             aria-pressed={jenis === key}
             onClick={() => setJenis(key)}
-            className={`min-h-10 flex-1 rounded-lg px-3 text-sm font-medium transition ${
+            className={`min-h-11 flex-1 rounded-lg px-3 text-sm font-medium transition ${
               jenis === key
                 ? "bg-white text-zinc-900 shadow-sm"
                 : "text-zinc-600 hover:text-zinc-900"

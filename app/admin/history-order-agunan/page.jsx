@@ -1386,7 +1386,7 @@ export default function HistoryOrderAgunanPage() {
                         type="button"
                         disabled={busy}
                         onClick={() => setDiproses(visibleItems)}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#003d79] px-3.5 text-xs font-bold text-white hover:bg-[#002b57] disabled:opacity-60"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#003d79] px-3.5 text-xs font-bold text-white hover:bg-[#002b57] disabled:opacity-60"
                       >
                         <Building2 className="w-4 h-4" /> Proses data di cabang
                       </button>

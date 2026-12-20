@@ -13,7 +13,6 @@ import {
   Building2,
   Calculator,
   CalendarDays,
-  ChevronDown,
   ChevronRight,
   ClipboardCheck,
   ClipboardList,
@@ -41,6 +40,7 @@ import {
   TrendingDown,
   TrendingUp,
   Upload,
+  UserSearch,
   Users,
   Wallet,
   X,
@@ -192,6 +192,7 @@ const menuSections = [
       { label: "Booking", href: "/admin/raportmu/booking", icon: CalendarDays },
       { label: "Jatuh Tempo", href: "/admin/raportmu/jatuh-tempo", icon: Clock3 },
       { label: "Pinjaman Aktif", href: "/admin/raportmu/aktif", icon: Users },
+      { label: "Pantau Pinjaman SGP", href: "/admin/raportmu/pantau", icon: UserSearch },
       { label: "Rekap Produktivitas Mikro", href: "/admin/raportmu/rekap", icon: BarChart3 },
     ],
   },
@@ -209,6 +210,11 @@ const menuSections = [
         label: "Laporan Upgrade",
         href: "/admin/laporan-upgrade",
         icon: TrendingUp,
+      },
+      {
+        label: "Laporan Pipeline",
+        href: "/admin/laporan-pipeline",
+        icon: CalendarDays,
       },
       {
         label: "Update JAPS",
@@ -394,8 +400,8 @@ export default function Sidebar({ open = false, onClose }) {
       {/* Sidebar */}
       <aside
         aria-label="Navigasi utama"
-        className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-[280px] max-w-[85vw] flex-col border-r border-slate-200 bg-white transition-transform duration-300 ease-in-out lg:sticky lg:top-0 lg:z-30 lg:h-screen lg:w-[260px] lg:max-w-none lg:translate-x-0 ${
-          open ? "translate-x-0" : "-translate-x-full"
+        className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-[280px] max-w-[85vw] flex-col border-r border-slate-200 bg-white transition-[translate,visibility] duration-300 ease-out lg:sticky lg:top-0 lg:z-30 lg:h-screen lg:w-[260px] lg:max-w-none lg:translate-x-0 ${
+          open ? "translate-x-0" : "-translate-x-full max-lg:invisible"
         }`}
       >
         {/* Header */}
@@ -423,7 +429,7 @@ export default function Sidebar({ open = false, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Tutup sidebar"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 lg:hidden"
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 lg:hidden"
           >
             <X size={19} />
           </button>
@@ -454,7 +460,7 @@ export default function Sidebar({ open = false, onClose }) {
                     type="button"
                     onClick={() => toggleSection(section.id)}
                     aria-expanded={expanded}
-                    className={`group flex min-h-[43px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 ${
+                    className={`group flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 ${
                       hasActiveItem
                         ? "bg-[#174C40]/[0.07] text-[#174C40]"
                         : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
@@ -474,21 +480,16 @@ export default function Sidebar({ open = false, onClose }) {
                       {section.label}
                     </span>
 
-                    {expanded ? (
-                      <ChevronDown
-                        size={16}
-                        className="shrink-0 text-slate-400"
-                      />
-                    ) : (
-                      <ChevronRight
-                        size={16}
-                        className="shrink-0 text-slate-400"
-                      />
-                    )}
+                    <ChevronRight
+                      size={16}
+                      className={`shrink-0 text-slate-400 transition-transform duration-200 ${
+                        expanded ? "rotate-90" : ""
+                      }`}
+                    />
                   </button>
 
                   {expanded && (
-                    <div className="ml-[21px] mt-1 space-y-1 border-l border-slate-200 py-1 pl-3">
+                    <div className="gerak-submenu ml-[21px] mt-1 space-y-1 border-l border-slate-200 py-1 pl-3">
                       {section.items.map((item) => (
                         <SidebarLink
                           key={item.href}
@@ -526,7 +527,7 @@ export default function Sidebar({ open = false, onClose }) {
           <button
             type="button"
             onClick={handleLogout}
-            className="flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+            className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500 transition hover:bg-red-50 hover:text-red-600"
           >
             <LogOut size={18} strokeWidth={1.9} />
             <span>Keluar</span>
@@ -549,7 +550,7 @@ function SidebarLink({ item, active, nested = false, onNavigate }) {
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
-      className={`group relative flex min-h-[40px] items-center gap-3 rounded-xl px-3 py-2 transition-colors duration-150 ${
+      className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 transition-colors duration-150 ${
         nested ? "text-[12px]" : "text-[13px]"
       } ${
         active

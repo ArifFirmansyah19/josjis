@@ -13,7 +13,7 @@ const tanggalPanjang = (iso) =>
 
 /** Pemilih file RaportMU; setelah dibaca menjadi satu baris ringkas. */
 export default function FileRaport() {
-  const { raport, siap, memuat, galat, unggah } = useRaport();
+  const { raport, siap, memuat, galat, aktif, unggah } = useRaport();
   const inputRef = useRef(null);
   const [seret, setSeret] = useState(false);
   const pilih = () => inputRef.current?.click();
@@ -78,6 +78,12 @@ export default function FileRaport() {
           </span>
         </button>
       )}
+
+      {aktif && !aktif.tersimpan ? (
+        <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {aktif.galat || `Pantau Pinjaman SGP tetap memakai data ${tanggalPanjang(aktif.posisi)} karena lebih baru dari file ini.`}
+        </p>
+      ) : null}
 
       {galat ? (
         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

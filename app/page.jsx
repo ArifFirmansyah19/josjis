@@ -68,7 +68,7 @@ export default function Home() {
         {/* Hero */}
         <section className="grid flex-1 items-center gap-12 py-14 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:py-16">
           {/* Left content */}
-          <div className="relative z-10">
+          <div className="gerak-berurut relative z-10">
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/80 px-4 py-2 text-xs font-bold tracking-wide text-blue-800 shadow-sm">
               <ShieldCheck size={16} />
               SISTEM INFORMASI TERINTEGRASI
@@ -148,7 +148,7 @@ export default function Home() {
           </div>
 
           {/* Right visual panel */}
-          <div className="relative mx-auto w-full max-w-xl lg:max-w-none">
+          <div className="gerak-naik relative mx-auto w-full max-w-xl lg:max-w-none" style={{ "--tunda": "180ms" }}>
             {/* Decorative circles */}
             <div className="absolute -right-4 -top-7 h-32 w-32 rounded-full border border-blue-200/70" />
             <div className="absolute -bottom-5 -left-5 h-24 w-24 rounded-full border border-sky-300/70" />
@@ -184,7 +184,7 @@ export default function Home() {
                   <div className="relative flex w-full max-w-sm items-center justify-center">
                     <div className="absolute left-1 top-4 h-32 w-24 rotate-[-12deg] rounded-2xl border border-white/20 bg-blue-300/10 sm:left-5 sm:h-36 sm:w-28" />
 
-                    <div className="relative w-52 rounded-2xl border border-white/20 bg-white/[0.13] p-4 shadow-2xl backdrop-blur-md sm:w-60 sm:p-5">
+                    <div className="gerak-melayang relative w-52 rounded-2xl border border-white/20 bg-white/[0.13] p-4 shadow-2xl backdrop-blur-md sm:w-60 sm:p-5">
                       <div className="flex items-center gap-3 border-b border-white/15 pb-4">
                         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-blue-800">
                           <Files size={21} />
@@ -202,7 +202,7 @@ export default function Home() {
                       <div className="mt-4 space-y-3">
                         <div className="flex items-center gap-3">
                           <div className="h-2 flex-1 rounded-full bg-white/20">
-                            <div className="h-2 w-[82%] rounded-full bg-sky-300" />
+                            <div className="gerak-bar h-2 w-[82%] rounded-full bg-sky-300" />
                           </div>
                           <span className="text-[10px] text-blue-100">
                             Data
@@ -211,7 +211,7 @@ export default function Home() {
 
                         <div className="flex items-center gap-3">
                           <div className="h-2 flex-1 rounded-full bg-white/20">
-                            <div className="h-2 w-[65%] rounded-full bg-blue-200" />
+                            <div className="gerak-bar h-2 w-[65%] rounded-full bg-blue-200" />
                           </div>
                           <span className="text-[10px] text-blue-100">
                             Arsip
@@ -220,7 +220,7 @@ export default function Home() {
 
                         <div className="flex items-center gap-3">
                           <div className="h-2 flex-1 rounded-full bg-white/20">
-                            <div className="h-2 w-[73%] rounded-full bg-cyan-200" />
+                            <div className="gerak-bar h-2 w-[73%] rounded-full bg-cyan-200" />
                           </div>
                           <span className="text-[10px] text-blue-100">
                             Proses
@@ -270,7 +270,7 @@ export default function Home() {
                   <Link
                     href="/login"
                     aria-label="Masuk ke sistem JOSJIS"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-blue-800 transition hover:bg-blue-100"
+                    className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-blue-800 transition hover:bg-blue-100"
                   >
                     <ChevronRight size={19} />
                   </Link>

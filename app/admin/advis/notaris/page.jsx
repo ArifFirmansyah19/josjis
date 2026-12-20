@@ -890,7 +890,7 @@ export default function AdvisNotarisPage() {
                               key={jenis}
                               type="button"
                               onClick={() => addPKToForm(pk, jenis)}
-                              className="flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                              className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                             >
                               <Plus size={15} />
                               Tambah {jenis}
@@ -1226,7 +1226,7 @@ export default function AdvisNotarisPage() {
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:flex-none"
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:flex-none"
                 >
                   <Download size={16} />
                   Download
@@ -1235,7 +1235,7 @@ export default function AdvisNotarisPage() {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 sm:flex-none"
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 sm:flex-none"
                 >
                   <Printer size={16} />
                   Cetak

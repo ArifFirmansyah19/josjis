@@ -52,6 +52,7 @@ export function RaportProvider({ children }) {
   const [siap, setSiap] = useState(false); // sudah memeriksa data tersimpan
   const [memuat, setMemuat] = useState(false);
   const [galat, setGalat] = useState("");
+  const [aktif, setAktif] = useState(null); // hasil simpan ke database saat unggahan terakhir
   const idRef = useRef("");
 
   const ambilTerkini = useCallback(async () => {
@@ -81,6 +82,7 @@ export function RaportProvider({ children }) {
     if (!file) return;
     setMemuat(true);
     setGalat("");
+    setAktif(null);
     try {
       const isi = { id: await idFile(file), ...(await bacaRaport(file)) };
       const hasil = await panggil(`${API}?id=${isi.id}`, {
@@ -91,6 +93,7 @@ export function RaportProvider({ children }) {
       idRef.current = isi.id;
       setRaport({ ...isi, waktu: hasil.file.waktu });
       setProses(hasil.file.proses);
+      setAktif(hasil.aktif || null);
       ingat(isi);
     } catch (err) {
       setGalat(err?.message || "File gagal diunggah.");
@@ -115,8 +118,8 @@ export function RaportProvider({ children }) {
   }, []);
 
   const nilai = useMemo(
-    () => ({ raport, proses, siap, memuat, galat, unggah, tandai, bolehLagi, ambilTerkini }),
-    [raport, proses, siap, memuat, galat, unggah, tandai, bolehLagi, ambilTerkini],
+    () => ({ raport, proses, siap, memuat, galat, aktif, unggah, tandai, bolehLagi, ambilTerkini }),
+    [raport, proses, siap, memuat, galat, aktif, unggah, tandai, bolehLagi, ambilTerkini],
   );
   return <RaportContext.Provider value={nilai}>{children}</RaportContext.Provider>;
 }

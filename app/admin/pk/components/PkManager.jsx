@@ -1,15 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, FileSpreadsheet, Plus, RefreshCw, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, GitMerge, Plus, RefreshCw, Upload } from "lucide-react";
 
 import { useCariUrl } from "@/lib/cari-url";
+import Halaman from "./Halaman";
+import HapusPkDialog from "./HapusPkDialog";
 import PkDetail from "./PkDetail";
 import PkFilterBar from "./PkFilterBar";
 import PkImportModal from "./PkImportModal";
 import PkList from "./PkList";
 import PkTambahModal from "./PkTambahModal";
-import { HapusPkDialog, btnGhost, btnPrimary, useToast } from "./ui";
+import SinkronRaportmu from "./SinkronRaportmu";
+import { btnGhost, btnPrimary, useToast } from "./ui";
 import { eksporPkExcel, unduhTemplatePk } from "./pkExcel";
 import {
   EMPTY_FILTER,
@@ -23,9 +26,10 @@ import {
   kirimPreviewMigrasi,
   kunciPk,
   peekPkList,
+  siapkanDetail,
 } from "./pkData";
 
-const PAGE_SIZE = 10;
+export const PAGE_SIZE = 10;
 
 /**
  * Daftar dan pengelolaan PK, dipakai Admin dan MKS.
@@ -49,12 +53,15 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
   const [openRow, setOpenRow] = useState(null);
   const [showTambah, setShowTambah] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showSinkron, setShowSinkron] = useState(false);
   const [hapusTarget, setHapusTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [kirimId, setKirimId] = useState(null);
   const [preview, setPreview] = useState({}); // PK yang sudah ada di Preview Migrasi
   const reqRef = useRef(0);
+  // tanggal PK bisa berubah di detail, jadi urutan daftar dimuat ulang saat detail ditutup
+  const perluMuat = useRef(""); // "" | "ubah" | "baru"
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
 
@@ -149,6 +156,11 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
     muatPreview();
   }, [muatPreview]);
 
+  // detail PK yang tampil diambil lebih dulu dalam satu permintaan, supaya langsung terbuka saat diklik
+  useEffect(() => {
+    if (idTampil && !openRow) siapkanDetail(idTampil.split(","));
+  }, [idTampil, openRow]);
+
   /* ----- aksi ----- */
   const setFilter = useCallback((key, value) => {
     setPage(null);
@@ -167,18 +179,26 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
 
   const onListChange = useCallback((row) => {
     clearListCache();
+    perluMuat.current ||= "ubah";
     setData((cur) => ({
       ...cur,
       rows: cur.rows.map((r) => (r.id === row.id ? { ...r, ...row } : r)),
     }));
   }, []);
 
-  const closeDetail = useCallback(() => setOpenRow(null), []);
+  const closeDetail = useCallback(() => {
+    setOpenRow(null);
+    const alasan = perluMuat.current;
+    perluMuat.current = "";
+    if (alasan === "baru" && page !== null) setPage(null);
+    else if (alasan) load(true);
+  }, [page, load]);
 
   function onCreated(row) {
     clearListCache();
     setShowTambah(false);
     setOpenRow(row);
+    perluMuat.current = "baru";
     if (page === null) load(true);
     else setPage(null);
   }
@@ -221,8 +241,8 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
     if (!hapusTarget) return;
     setDeleting(true);
     try {
-      await hapusPk(hapusTarget.id);
-      toast(`PK ${hapusTarget.nama_debitur} dihapus.`);
+      const catatan = await hapusPk(hapusTarget.id);
+      toast(`PK ${hapusTarget.nama_debitur} dihapus.${catatan}`);
       afterDelete(hapusTarget);
       setHapusTarget(null);
     } catch (err) {
@@ -283,7 +303,7 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <button
             type="button"
             onClick={() => {
@@ -313,6 +333,15 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
               Import Excel
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => setShowSinkron(true)}
+            disabled={!unit}
+            className={`${btnGhost} col-span-2 whitespace-nowrap !px-2 !text-xs sm:col-span-1 sm:!px-4 sm:!text-sm`}
+          >
+            <GitMerge size={15} />
+            Sinkronkan dengan RaportMU
+          </button>
           {unit ? (
             <button type="button" onClick={() => setShowTambah(true)} disabled={!unit} className={`${btnPrimary} order-first col-span-2 !h-11 sm:order-none sm:col-span-1 sm:!h-10`}>
               <Plus size={16} />
@@ -352,31 +381,11 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
         />
 
         {data.total > 0 ? (
-          <div className="flex flex-col gap-2.5 border-t border-zinc-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-center text-xs text-zinc-500 sm:text-left">
+          <div className="flex flex-col gap-2.5 border-t border-zinc-200 px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
+            <p className="text-center text-xs text-zinc-500 xl:text-left">
               {from}–{to} dari {data.total.toLocaleString("id-ID")} PK
             </p>
-            <div className="flex w-full items-center gap-2 sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setPage(Math.max(1, curPage - 1))}
-                disabled={curPage <= 1 || loading}
-                className={`${btnGhost} !h-11 flex-1 !px-3 sm:!h-9 sm:flex-none`}
-              >
-                Sebelumnya
-              </button>
-              <span className="shrink-0 px-1 text-center text-xs font-semibold text-zinc-600 sm:min-w-24">
-                {curPage} / {totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPage(Math.min(totalPages, curPage + 1))}
-                disabled={curPage >= totalPages || loading}
-                className={`${btnGhost} !h-11 flex-1 !px-3 sm:!h-9 sm:flex-none`}
-              >
-                Berikutnya
-              </button>
-            </div>
+            <Halaman aktif={curPage} total={totalPages} onPindah={setPage} disabled={loading} />
           </div>
         ) : null}
       </div>
@@ -394,6 +403,18 @@ export default function PkManager({ unit, isAdmin = false, mksOptions = [], mksI
           onKirim={isAdmin ? kirimMigrasi : null}
           kirimId={kirimId}
           preview={preview[openRow.id]}
+          toast={toast}
+        />
+      ) : null}
+
+      {showSinkron && unit ? (
+        <SinkronRaportmu
+          unitId={unit.id}
+          onClose={() => setShowSinkron(false)}
+          onSelesai={() => {
+            clearListCache();
+            return load(true);
+          }}
           toast={toast}
         />
       ) : null}

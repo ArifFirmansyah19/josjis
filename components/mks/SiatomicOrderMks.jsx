@@ -8,6 +8,7 @@ import { LapisKembali } from "@/lib/kembali";
 
 /*
  * Siatomic & request order agunan untuk MKS.
+ * jenis "MANUAL": agunan biasa (nomor notasi). jenis "DMS": agunan yang dimigrasi lewat DMS (nomor folder dan rak).
  * - Melihat seluruh data Siatomic unitnya, termasuk yang dikunci MKS lain (tanpa detail order mereka).
  * - Memilih agunan, memberi alasan (wajib), melampirkan foto SS rekening pinjaman di BDS (opsional), lalu mengunci.
  * - Data langsung masuk ke halaman Siatomic & Order Agunan admin. Surat hanya dibuat Admin.
@@ -17,7 +18,7 @@ const PER_HAL = 20;
 const BUCKET = "siatomic-bukti";
 const KETERANGAN = ["TOP UP", "LUNAS", "MIGRASI ULANG", "MIGRASI ULANG SAPU BERSIH"];
 const KOLOM =
-  "id, no_urut, label, debitur, rekening_pinjaman, agunan_utama, moral_obligation, status_dokumen, mbu, status, locked_by_user_id, locked_by_name, locked_at";
+  "id, no_urut, label, debitur, rekening_pinjaman, agunan_utama, moral_obligation, status_dokumen, mbu, status, locked_by_user_id, locked_by_name, locked_at, jenis_migrasi, nomor_folder, nomor_rak";
 const FILTER = [
   ["SEMUA", "Semua"],
   ["AVAILABLE", "Tersedia"],
@@ -31,7 +32,7 @@ const tgl = (iso) =>
   iso
     ? new Date(iso).toLocaleString("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })
     : "";
-const nomorTampil = (r) => (ada(r.label) ? r.label : "belum diisi");
+const nomorTampil = (r) => (r.jenis_migrasi === "DMS" && ada(r.nomor_folder) ? r.nomor_folder : ada(r.label) ? r.label : "belum diisi");
 
 // foto -> JPEG ringan (maks. sisi 1800px)
 async function kompres(file) {
@@ -148,6 +149,8 @@ function Lembar({ judul, sub, onTutup, children, kaki }) {
 
 function InfoAgunan({ r }) {
   const baris = [
+    ["Nomor folder", r.nomor_folder],
+    ["Nomor rak", r.nomor_rak],
     ["Rekening pinjaman", r.rekening_pinjaman],
     ["Agunan utama", r.agunan_utama],
     ["Moral obligasi", r.moral_obligation],
@@ -445,7 +448,7 @@ function SheetTerkunci({ r, onTutup }) {
 
 /* ---------------- halaman ---------------- */
 
-export default function SiatomicOrderMks({ unitId, namaMks }) {
+export default function SiatomicOrderMks({ unitId, namaMks, jenis = "MANUAL" }) {
   const [saya, setSaya] = useState(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("SEMUA");
@@ -483,7 +486,7 @@ export default function SiatomicOrderMks({ unitId, namaMks }) {
   useEffect(() => {
     if (!saya) return;
     const hitung = (f) => {
-      let x = supabase.from("siatomic_data").select("id", { count: "exact", head: true }).eq("unit_id", unitId);
+      let x = supabase.from("siatomic_data").select("id", { count: "exact", head: true }).eq("unit_id", unitId).eq("jenis_migrasi", jenis);
       return f(x);
     };
     Promise.all([
@@ -491,7 +494,7 @@ export default function SiatomicOrderMks({ unitId, namaMks }) {
       hitung((x) => x.eq("status", "LOCKED")),
       hitung((x) => x.eq("status", "LOCKED").eq("locked_by_user_id", saya)),
     ]).then(([a, b, c]) => setJumlah({ tersedia: a.count || 0, terkunci: b.count || 0, saya: c.count || 0 }));
-  }, [saya, unitId, muatUlang]);
+  }, [saya, unitId, jenis, muatUlang]);
 
   useEffect(() => {
     if (!saya) return;
@@ -503,6 +506,7 @@ export default function SiatomicOrderMks({ unitId, namaMks }) {
         .from("siatomic_data")
         .select(`${KOLOM}, unit_id`, { count: "exact" })
         .eq("unit_id", unitId)
+        .eq("jenis_migrasi", jenis)
         .order("status", { ascending: true })
         .order("no_urut", { ascending: true, nullsFirst: false })
         .range((hal - 1) * PER_HAL, hal * PER_HAL - 1);
@@ -521,7 +525,7 @@ export default function SiatomicOrderMks({ unitId, namaMks }) {
       setLoading(false);
     }, 250);
     return () => window.clearTimeout(t);
-  }, [q, filter, hal, saya, unitId, muatUlang]);
+  }, [q, filter, hal, saya, unitId, jenis, muatUlang]);
 
   const halMaks = Math.max(1, Math.ceil(total / PER_HAL));
   const dari = total ? (hal - 1) * PER_HAL + 1 : 0;
@@ -539,7 +543,7 @@ export default function SiatomicOrderMks({ unitId, namaMks }) {
         <ArrowLeft size={16} />
         Kembali ke dashboard
       </Link>
-      <h1 className="mt-2 text-xl font-bold tracking-tight text-[#1c2321]">Siatomic &amp; order agunan</h1>
+      <h1 className="mt-2 text-xl font-bold tracking-tight text-[#1c2321]">{jenis === "DMS" ? "Siatomic & Order DMS" : "Siatomic & Order Agunan Manual"}</h1>
 
       <div className="mt-3 grid grid-cols-3 gap-2">
         {[

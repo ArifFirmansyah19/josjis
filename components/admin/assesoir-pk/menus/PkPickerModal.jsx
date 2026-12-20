@@ -123,6 +123,7 @@ export default function PkPickerModal({
             `nomor_pk.ilike.${pola}`,
             `rekening_kredit.ilike.${pola}`,
             `cif.ilike.${pola}`,
+            `nomor_aplikasi.ilike.${pola}`,
           ].join(","),
         );
       }
@@ -235,7 +236,7 @@ export default function PkPickerModal({
                   type="button"
                   aria-pressed={unitDipilih === u.uuid}
                   onClick={() => setUnitDipilih(u.uuid)}
-                  className={`min-h-10 rounded-lg px-4 text-sm font-medium transition ${
+                  className={`min-h-11 rounded-lg px-4 text-sm font-medium transition ${
                     unitDipilih === u.uuid
                       ? "bg-white text-zinc-900 shadow-sm"
                       : "text-zinc-600 hover:text-zinc-900"
@@ -260,7 +261,7 @@ export default function PkPickerModal({
                 ref={inputRef}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari nama debitur, NIK, CIF, nomor PK..."
+                placeholder="Cari nama, NIK, CIF, nomor PK atau aplikasi"
                 className="min-h-12 w-full rounded-xl border border-zinc-200 py-3 pl-10 pr-4 text-[15px] outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
               />
             </div>

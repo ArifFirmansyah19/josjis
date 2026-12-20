@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarDays, ChevronRight, Clock3, Phone, TrendingDown, Users } from "lucide-react";
+import { CalendarDays, ChevronRight, Clock3, Phone, TrendingDown, UserSearch, Users } from "lucide-react";
 import FileRaport from "./components/FileRaport";
 import { useRaport } from "./components/RaportProvider";
 import TombolProses from "./components/TombolProses";
@@ -12,6 +12,7 @@ const MENU = [
   { href: "/admin/raportmu/booking", nama: "Booking", icon: CalendarDays },
   { href: "/admin/raportmu/jatuh-tempo", nama: "Jatuh Tempo", icon: Clock3 },
   { href: "/admin/raportmu/aktif", nama: "Pinjaman Aktif", icon: Users },
+  { href: "/admin/raportmu/pantau", nama: "Pantau Pinjaman SGP", icon: UserSearch },
 ];
 
 export default function RaportMuPage() {

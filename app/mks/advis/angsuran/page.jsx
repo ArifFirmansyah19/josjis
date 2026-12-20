@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
-import { namaFileAdvis } from "@/lib/advis-titipan";
+import { bacaTitipanAdvis, namaFileAdvis } from "@/lib/advis-titipan";
 import { supabase } from "@/lib/supabase";
 
 /* =========================================================
@@ -343,6 +343,21 @@ export default function AdvisAngsuranPage() {
   const [dataTerpilih, setDataTerpilih] = useState([]);
 
   const nextId = useRef(2);
+
+  // debitur dari tombol Advis di menu RaportMU
+  useEffect(() => {
+    const titipan = bacaTitipanAdvis();
+    if (!titipan) return;
+    setDataList(
+      titipan.map((item) => ({
+        ...buatDataKosong(nextId.current++),
+        nama: toTitleCase(item.nama),
+        norekPinjaman: item.norekPinjaman,
+        norekTabungan: item.norekTabungan,
+        nominal: formatNominal(item.nominal),
+      })),
+    );
+  }, []);
 
   /* =======================================================
      AMBIL DATA 2A DARI SUPABASE
@@ -857,7 +872,7 @@ export default function AdvisAngsuranPage() {
                 type="button"
                 onClick={muatData2A}
                 disabled={loading2A}
-                className="flex min-h-[40px] items-center gap-2 rounded-lg border border-gray-300 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                className="flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
               >
                 {loading2A ? (
                   <Loader2 size={15} className="animate-spin" />
@@ -1059,7 +1074,7 @@ export default function AdvisAngsuranPage() {
                   type="button"
                   onClick={() => hapusData(item.id)}
                   disabled={loading}
-                  className="flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                  className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
                 >
                   <Trash2 size={15} />
                   Hapus
@@ -1242,7 +1257,7 @@ export default function AdvisAngsuranPage() {
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:flex-none"
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:flex-none"
                 >
                   <Download size={16} />
                   Download
@@ -1251,7 +1266,7 @@ export default function AdvisAngsuranPage() {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
                 >
                   <Printer size={16} />
                   Cetak

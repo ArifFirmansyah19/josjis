@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
 
 export const LABEL_UNIT = { JKK1: "JKK 1", JKK2: "JKK 2" };
@@ -9,7 +9,8 @@ export const juta = (n) => `Rp ${angka(n)} jt`;
 export const rupiah = (n) => `Rp ${angka(Math.round(n))}`;
 export const tanggal = (iso) => iso.split("-").reverse().join("/");
 
-export default function DetailPinjaman({ b, onClose }) {
+/** onAdvis(b): bila diisi, tombol Buat advis tampil di bawah data. */
+export default function DetailPinjaman({ b, onClose, onAdvis }) {
   return (
     <div className="fixed inset-0 z-[200] flex items-end justify-center bg-zinc-950/50 sm:items-center sm:p-4" onMouseDown={onClose}>
       <LapisKembali tutup={onClose} />
@@ -44,7 +45,7 @@ export default function DetailPinjaman({ b, onClose }) {
             ["Tunggakan", b.tunggakan ? `${rupiah(b.tunggakan)}${b.hariTunggak ? ` (${b.hariTunggak} hari)` : ""}` : "Tidak ada"],
             ["Bayar terakhir", b.bayarTerakhir ? tanggal(b.bayarTerakhir) : ""],
             ["Rekening pinjaman", b.rekening],
-            ["Rekening AGF", b.rekeningAgf],
+            ["Rekening tabungan (AGF)", b.rekeningAgf],
             ["Saldo AGF", b.saldoAgf === null ? "" : `${rupiah(b.saldoAgf)}${b.kecukupan ? ` (${b.kecukupan})` : ""}`],
             ["CIF", b.cif],
             ["Nomor aplikasi", b.aplikasi],
@@ -57,6 +58,17 @@ export default function DetailPinjaman({ b, onClose }) {
             </div>
           ))}
         </dl>
+        {onAdvis ? (
+          <div className="sticky bottom-0 border-t border-zinc-200 bg-white px-4 py-3">
+            <button
+              type="button"
+              onClick={() => onAdvis(b)}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#174C40] text-sm font-semibold text-white hover:bg-[#123d33]"
+            >
+              <FileText size={16} /> Buat advis
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

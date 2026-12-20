@@ -1179,7 +1179,7 @@ export default function PengantarRoyaPage() {
               type="button"
               onClick={() => setTab(k)}
               className={cx(
-                "min-h-10 rounded-lg",
+                "min-h-11 rounded-lg",
                 tab === k ? "bg-white shadow-sm" : "text-zinc-600",
               )}
             >
@@ -1263,7 +1263,7 @@ export default function PengantarRoyaPage() {
                 <button
                   type="button"
                   onClick={tambahAgunan}
-                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-blue-50 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-100"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-blue-50 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-100"
                 >
                   <Plus size={16} />
                   Tambah Agunan
@@ -1282,7 +1282,7 @@ export default function PengantarRoyaPage() {
                           <button
                             type="button"
                             onClick={() => sesuaikanDenganAgunanPertama(item.id)}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                           >
                             <Copy size={14} />
                             Samakan dengan Agunan 1
@@ -1292,7 +1292,7 @@ export default function PengantarRoyaPage() {
                           <button
                             type="button"
                             onClick={() => hapusAgunan(item.id)}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 px-2.5 text-xs font-medium text-red-600 hover:bg-red-50"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-200 px-2.5 text-xs font-medium text-red-600 hover:bg-red-50"
                           >
                             <Trash2 size={14} />
                             Hapus

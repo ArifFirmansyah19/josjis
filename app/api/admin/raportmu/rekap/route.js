@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { BUCKET_FOTO as BUCKET, izinAdmin } from "@/lib/akun-sesi";
+import { BUCKET_FOTO as BUCKET, izinAdmin, izinAdminPengawas } from "@/lib/akun-sesi";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
@@ -46,10 +46,10 @@ async function pindahkanLama() {
   }
 }
 
-// ?bulan=2026-11, atau tanpa bulan untuk rekap terbaru
+// ?bulan=2026-11, atau tanpa bulan untuk rekap terbaru. Pengawas hanya menerima unitnya sendiri.
 export async function GET(request) {
   try {
-    const tolak = await izinAdmin(request);
+    const { tolak, kodeUnit } = await izinAdminPengawas(request);
     if (tolak) return tolak;
     await pindahkanLama().catch((err) => console.error("Pindah rekap lama:", err));
     const berkas = await daftarBerkas();
@@ -60,6 +60,7 @@ export async function GET(request) {
       const { data, error } = await kotak().download(`${FOLDER}/${berkas[bulan][0]}`);
       if (error) throw error;
       rekap = JSON.parse(await data.text());
+      if (kodeUnit) rekap = { ...rekap, unit: rekap.unit.filter((u) => u.kode === kodeUnit) };
     }
     return NextResponse.json({ success: true, tersedia, rekap }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {

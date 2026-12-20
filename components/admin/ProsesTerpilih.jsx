@@ -19,6 +19,7 @@ const rp = (n) => `Rp ${Math.round(n || 0).toLocaleString("id-ID")}`;
  * opsiStatus (boleh kosong bila status diatur langsung di tabel): [{ label, options: [{ value, label }] }]
  * cekStatus(value, daftar) -> pesan kesalahan atau ""
  * simpanStatus(value, keys) -> Promise (melempar error bila gagal)
+ * tanpaAdvis: hanya ubah status (akun Pengawas)
  */
 export default function ProsesTerpilih({
   items,
@@ -29,6 +30,7 @@ export default function ProsesTerpilih({
   onAdvisDibuat,
   labelTombol = "Proses",
   teksHapus = "Status yang sudah disimpan tidak berubah.",
+  tanpaAdvis = false,
 }) {
   const [buka, setBuka] = useState(false);
   const [pesan, setPesan] = useState("");
@@ -69,6 +71,7 @@ export default function ProsesTerpilih({
           cekStatus={cekStatus}
           simpanStatus={simpanStatus}
           onAdvisDibuat={onAdvisDibuat}
+          tanpaAdvis={tanpaAdvis}
           onClose={() => setBuka(false)}
           onSelesai={(teks) => {
             setBuka(false);
@@ -87,7 +90,7 @@ export default function ProsesTerpilih({
   );
 }
 
-function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDibuat, onClose, onSelesai }) {
+function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDibuat, tanpaAdvis, onClose, onSelesai }) {
   const router = useRouter();
   const [status, setStatus] = useState("");
   const [advis, setAdvis] = useState("");
@@ -155,7 +158,7 @@ function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDib
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3.5">
           <div>
             <h3 className="text-base font-bold text-zinc-900">Proses {items.length} debitur</h3>
-            <p className="mt-0.5 text-xs text-zinc-500">{opsiStatus.length ? "Pilih status, advis, atau keduanya." : "Pilih jenis advis."}</p>
+            <p className="mt-0.5 text-xs text-zinc-500">{tanpaAdvis ? "Pilih jenis update." : opsiStatus.length ? "Pilih status, advis, atau keduanya." : "Pilih jenis advis."}</p>
           </div>
           <button type="button" onClick={tutup} disabled={proses} aria-label="Tutup" className="-mr-1 rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700">
             <X size={18} />
@@ -170,7 +173,7 @@ function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDib
               type="button"
               onClick={() => setIkut(new Set(semuaIkut ? [] : semua.map((i) => i.key)))}
               disabled={proses}
-              className="min-h-8 px-1 text-xs font-semibold text-emerald-800"
+              className="min-h-11 px-1 text-xs font-semibold text-emerald-800"
             >
               {semuaIkut ? "Lepas semua" : "Ikutkan semua"}
             </button>
@@ -226,6 +229,7 @@ function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDib
           </label>
           ) : null}
 
+          {tanpaAdvis ? null : (
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold text-zinc-800">Buat advis</legend>
             <div className="space-y-2">
@@ -255,6 +259,7 @@ function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDib
               })}
             </div>
           </fieldset>
+          )}
 
           {gagal ? (
             <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

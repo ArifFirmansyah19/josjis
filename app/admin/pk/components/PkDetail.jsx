@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Lock, LockOpen, Trash2, X } from "lucide-react";
-import { Badge, HapusPkDialog, Skeleton, btnGhost } from "./ui";
+import { AlertCircle, GitMerge, Lock, LockOpen, Trash2, X } from "lucide-react";
+import { Badge, Skeleton, btnGhost } from "./ui";
 import {
+  bukaDetail,
   fetchAsuradur,
   fetchMasterDokumen,
   fetchNotaris,
   fetchPkDetail,
+  intipDetail,
+  lupakanDetail,
   friendlyError,
   hapusPk,
   kunciPk,
@@ -17,6 +20,7 @@ import {
   setBayarSistem,
   statusBayarSetelahGantiJenis,
 } from "./pkData";
+import HapusPkDialog from "./HapusPkDialog";
 import KirimPreview from "./KirimPreview";
 import SectionDebitur from "./SectionDebitur";
 import SectionPinjaman from "./SectionPinjaman";
@@ -29,6 +33,7 @@ import SectionPembayaran from "./SectionPembayaran";
 import SectionMigrasi from "./SectionMigrasi";
 import SectionDokumen from "./SectionDokumen";
 import SectionBlokir from "./SectionBlokir";
+import SinkronRaportmu from "./SinkronRaportmu";
 import { sinkronPremiKalkulator } from "./premiKalkulator";
 import { useKembali } from "@/lib/kembali";
 
@@ -39,9 +44,11 @@ const DONE = new Set(["ADA", "DIVERIFIKASI"]);
  * tab yang aktif yang dirender, jadi panel tetap ringan.
  */
 export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, onListChange, onDeleted, onKirim, kirimId, preview, toast }) {
-  const [data, setData] = useState({ pk: initial || null });
+  // sudah disiapkan saat daftar tampil: langsung penuh, dan bisa diubah bila masih segar
+  const [siap] = useState(() => intipDetail(pkId));
+  const [data, setData] = useState(() => (siap ? { ...siap.data, full: siap.segar } : { pk: initial || null }));
   const [refs, setRefs] = useState({ notaris: [], master: [], asuradur: [] });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!siap);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("debitur");
   useKembali(onClose);
@@ -53,6 +60,7 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
     if (el && el.scrollIntoView) el.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
   }, [tab]);
   const [hapus, setHapus] = useState(false);
+  const [sinkron, setSinkron] = useState(false);
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
 
@@ -69,16 +77,17 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
     };
   }, [onClose]);
 
+  // isinya bisa berubah selama dibuka, jadi salinannya tidak dipakai lagi setelah ditutup
+  useEffect(() => () => lupakanDetail(pkId), [pkId]);
+
   const load = useCallback(async () => {
-    setLoading(true);
+    const disiapkan = intipDetail(pkId);
+    if (!disiapkan) setLoading(true);
     setError("");
     try {
-      const [detail, notaris, master, asuradur] = await Promise.all([
-        fetchPkDetail(pkId),
-        fetchNotaris(),
-        fetchMasterDokumen(),
-        fetchAsuradur(),
-      ]);
+      const detail = disiapkan?.segar ? disiapkan.data : await bukaDetail(pkId);
+      // pilihan notaris dan lainnya ikut terbawa bersama detail, jadi ini tidak menambah permintaan
+      const [notaris, master, asuradur] = await Promise.all([fetchNotaris(), fetchMasterDokumen(), fetchAsuradur()]);
       if (!alive.current) return;
       setData({ ...detail, full: true });
       setRefs({ notaris, master, asuradur });
@@ -223,8 +232,8 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
   async function konfirmasiHapus() {
     setBusy(true);
     try {
-      await hapusPk(pk.id);
-      toast(`PK ${pk.nama_debitur} dihapus.`);
+      const catatan = await hapusPk(pk.id);
+      toast(`PK ${pk.nama_debitur} dihapus.${catatan}`);
       onDeleted?.(pk);
       onClose();
     } catch (err) {
@@ -309,24 +318,37 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
             </button>
           </div>
 
-          {isAdmin && pk ? (
+          {canEdit && pk ? (
             <div className="mt-3 grid grid-cols-2 gap-2 px-4 sm:flex sm:flex-wrap sm:items-center sm:px-6">
               {onKirim ? (
                 <KirimPreview pk={pk} status={preview} proses={kirimId === pk.id} onKirim={onKirim} className="col-span-2 h-11 sm:h-9" />
               ) : null}
-              <button type="button" onClick={toggleKunci} disabled={busy} className={`${btnGhost} !h-10 !px-3 !text-xs sm:!h-9`}>
-                {dikunci ? <LockOpen size={14} /> : <Lock size={14} />}
-                {dikunci ? "Buka kunci data" : "Kunci data"}
-              </button>
               <button
                 type="button"
-                onClick={() => setHapus(true)}
-                disabled={busy}
-                className={`${btnGhost} !h-10 !px-3 !text-xs !text-red-600 hover:!bg-red-50 sm:!h-9`}
+                onClick={() => setSinkron(true)}
+                disabled={busy || !editable}
+                className={`${btnGhost} col-span-2 !h-10 !px-3 !text-xs sm:!h-9`}
               >
-                <Trash2 size={14} />
-                Hapus PK
+                <GitMerge size={14} />
+                Sinkronkan dengan RaportMU
               </button>
+              {isAdmin ? (
+                <>
+                  <button type="button" onClick={toggleKunci} disabled={busy} className={`${btnGhost} !h-10 !px-3 !text-xs sm:!h-9`}>
+                    {dikunci ? <LockOpen size={14} /> : <Lock size={14} />}
+                    {dikunci ? "Buka kunci data" : "Kunci data"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHapus(true)}
+                    disabled={busy}
+                    className={`${btnGhost} !h-10 !px-3 !text-xs !text-red-600 hover:!bg-red-50 sm:!h-9`}
+                  >
+                    <Trash2 size={14} />
+                    Hapus PK
+                  </button>
+                </>
+              ) : null}
             </div>
           ) : null}
 
@@ -390,6 +412,18 @@ export default function PkDetail({ pkId, initial, isAdmin, mksOptions, onClose, 
           {body()}
         </div>
       </aside>
+
+      {sinkron && pk ? (
+        <SinkronRaportmu
+          pk={pk}
+          onClose={() => setSinkron(false)}
+          onSelesai={async () => {
+            const { pk: baru } = await fetchPkDetail(pk.id, ["pk"]);
+            if (baru && alive.current) onPkChange(baru);
+          }}
+          toast={toast}
+        />
+      ) : null}
 
       {hapus && pk ? (
         <HapusPkDialog

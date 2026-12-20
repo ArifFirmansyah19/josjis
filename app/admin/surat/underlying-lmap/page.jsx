@@ -618,14 +618,14 @@ function Editor({ unit, awal, pengawas, onClose, onSaved, toast }) {
 
       {tab === "data" ? (
         <div className="space-y-4">
-          <div className="grid gap-3 rounded-xl border border-zinc-200 p-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-zinc-200 p-3 sm:grid-cols-2 lg:grid-cols-4">
             <label>
               <span className="mb-1 block text-xs font-semibold text-zinc-600">Tanggal surat</span>
               <input type="date" value={draft.tanggal || ""} onChange={(e) => setDraft((d) => ({ ...d, tanggal: e.target.value }))} className={inputCls} />
             </label>
             <div className="lg:col-span-1">
               <span className="mb-1 block text-xs font-semibold text-zinc-600">Nomor surat</span>
-              <p className="flex h-10 items-center rounded-lg bg-zinc-50 px-2.5 font-mono text-sm text-zinc-800">
+              <p className="flex min-h-11 items-center break-all rounded-lg bg-zinc-50 px-2.5 py-1 font-mono text-sm text-zinc-800">
                 {draft.nomor_urut ? nomorSurat(draft) : "Belum ada nomor"}
               </p>
             </div>

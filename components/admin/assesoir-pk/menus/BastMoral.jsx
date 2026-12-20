@@ -1729,7 +1729,7 @@ export default function BastMoral({ onBack, mksId = null }) {
                     setNomorDariPk(false);
                   }}
                   className={cx(
-                    "min-h-10 flex-1 rounded-lg px-3 text-sm font-medium transition sm:flex-none",
+                    "min-h-11 flex-1 rounded-lg px-3 text-sm font-medium transition sm:flex-none",
                     nomorManual === nilai
                       ? "bg-white text-zinc-900 shadow-sm"
                       : "text-zinc-600 hover:text-zinc-900",
@@ -1806,7 +1806,7 @@ export default function BastMoral({ onBack, mksId = null }) {
                             key={c.key}
                             type="button"
                             onClick={() => tambahDariKandidat(c)}
-                            className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-left text-xs text-zinc-700 hover:bg-blue-50"
+                            className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-left text-xs text-zinc-700 hover:bg-blue-50"
                           >
                             <Plus size={13} className="shrink-0 text-blue-700" />
                             <span className="min-w-0">

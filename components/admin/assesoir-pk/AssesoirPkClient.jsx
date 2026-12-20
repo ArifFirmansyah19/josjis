@@ -9,7 +9,6 @@ import {
   FileImage,
   FileSignature,
   ShieldCheck,
-  Building2,
   ChevronRight,
   Calculator,
 } from "lucide-react";
@@ -33,7 +32,6 @@ const Gcg = dynamic(() => import("./menus/Gcg"), { loading: Memuat });
 const DelegasiOts = dynamic(() => import("./menus/DelegasiOts"), { loading: Memuat });
 const KolaseFotoOts = dynamic(() => import("./menus/KolaseFotoOts"), { loading: Memuat });
 const KolaseFotoPk = dynamic(() => import("./menus/KolaseFotoPk"), { loading: Memuat });
-const OrderMagi = dynamic(() => import("./menus/OrderMagi"), { loading: Memuat });
 const AngsuranManualFlatKum = dynamic(() => import("./menus/AngsuranManualFlatKum"), { loading: Memuat });
 const SuratBedaTtd = dynamic(() => import("@/app/admin/surat/pernyataan-beda-ttd/BedaTtd"), { loading: Memuat });
 const SuratPemilikAgunan = dynamic(() => import("@/app/admin/surat/keterangan-pemilik-agunan/PemilikAgunan"), { loading: Memuat });
@@ -49,7 +47,6 @@ const MENU_COMPONENTS = {
   "delegasi-ots": DelegasiOts,
   "kolase-foto-ots": KolaseFotoOts,
   "kolase-foto-pk": KolaseFotoPk,
-  "order-magi": OrderMagi,
   "angsuran-manual-flat-kum": AngsuranManualFlatKum,
 };
 
@@ -116,13 +113,6 @@ const MENUS = [
     icon: FileImage,
   },
   {
-    id: "order-magi",
-    name: "Order Magi",
-    category: "Order",
-    icon: Building2,
-    khususMks: true, // Admin: Order Asuransi Manual > Order AII MAGI
-  },
-  {
     id: "angsuran-manual-flat-kum",
     name: "Angsuran Manual Flat KUM",
     category: "Perhitungan",
@@ -146,7 +136,7 @@ export default function AssesoirPkClient({ mksId = null }) {
         <button
           type="button"
           onClick={() => setSelected(null)}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg py-2 pr-3 text-sm font-medium text-zinc-600 transition hover:text-zinc-950"
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg py-2 pr-3 text-sm font-medium text-zinc-600 transition hover:text-zinc-950"
         >
           <ArrowLeft size={17} />
           Kembali ke Assesoir PK

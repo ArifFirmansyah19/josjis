@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, LogOut, UserRound } from "lucide-react";
+import { Loader2, LogOut } from "lucide-react";
 import GantiPassword from "@/components/akun/GantiPassword";
+import KartuAkun from "@/components/akun/KartuAkun";
 
-/* Pengaturan akun MKS: data akun dan ganti password (wajib memasukkan password lama). */
+/* Pengaturan akun MKS dan Pengawas: foto profil, data akun, dan ganti password (wajib memasukkan password lama). */
 
-export default function PengaturanMks({ nama, unitNama, email }) {
+export default function PengaturanMks({ unitNama, email }) {
   const [keluar, setKeluar] = useState(false);
 
   async function logout() {
@@ -31,18 +32,11 @@ export default function PengaturanMks({ nama, unitNama, email }) {
     <div className="mx-auto w-full max-w-2xl space-y-4 px-3 py-5 sm:px-6">
       <div>
         <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Pengaturan</h1>
-        <p className="mt-0.5 text-xs text-zinc-500">Data akun dan keamanan.</p>
+        <p className="mt-0.5 text-xs text-zinc-500">Foto profil, data akun, dan password.</p>
       </div>
 
-      <section className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4">
-        <p className="flex items-center gap-2 text-sm font-bold text-zinc-800">
-          <UserRound size={16} /> Akun
-        </p>
-        <dl className="grid grid-cols-[110px_1fr] gap-y-2 text-sm">
-          <dt className="text-zinc-500">Nama</dt>
-          <dd className="font-semibold text-zinc-900">{nama}</dd>
-          <dt className="text-zinc-500">Peran</dt>
-          <dd className="text-zinc-900">MKS</dd>
+      <KartuAkun>
+        <dl className="mt-4 grid grid-cols-[110px_1fr] gap-y-2 border-t border-zinc-100 pt-4 text-sm">
           <dt className="text-zinc-500">Unit</dt>
           <dd className="text-zinc-900">{unitNama}</dd>
           {email ? (
@@ -52,8 +46,8 @@ export default function PengaturanMks({ nama, unitNama, email }) {
             </>
           ) : null}
         </dl>
-        <p className="text-[11px] text-zinc-500">Perubahan nama atau unit dilakukan oleh Admin.</p>
-      </section>
+        <p className="mt-3 text-xs text-zinc-500">Perubahan nama atau unit dilakukan oleh Admin.</p>
+      </KartuAkun>
 
       <GantiPassword />
 

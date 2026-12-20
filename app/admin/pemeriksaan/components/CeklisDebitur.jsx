@@ -38,7 +38,7 @@ function Item({ nomor, dokumen, status, keterangan, onCentang, onKeterangan }) {
         role="checkbox"
         aria-checked={ada}
         onClick={onCentang}
-        className="flex min-h-9 w-full items-center gap-3 text-left"
+        className="flex min-h-11 w-full items-center gap-3 text-left"
       >
         {ada ? (
           <CheckSquare className="h-6 w-6 shrink-0 text-emerald-600" />

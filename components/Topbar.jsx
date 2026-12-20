@@ -39,7 +39,7 @@ export default function Topbar({ onMenuClick }) {
         <button
           type="button"
           onClick={onMenuClick}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 lg:hidden"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 lg:hidden"
           aria-label="Buka menu"
         >
           <Menu className="h-5 w-5" />
@@ -59,7 +59,7 @@ export default function Topbar({ onMenuClick }) {
           <button
             type="button"
             onClick={() => setSearchOpen((previous) => !previous)}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 md:hidden"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 md:hidden"
             aria-label={searchOpen ? "Tutup pencarian" : "Buka pencarian"}
             aria-expanded={searchOpen}
           >

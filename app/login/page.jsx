@@ -90,7 +90,7 @@ export default function LoginPage() {
         <div className="absolute inset-0 bg-[linear-gradient(rgba(148,163,184,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.06)_1px,transparent_1px)] bg-[size:32px_32px]" />
       </div>
 
-      <div className="relative grid w-full max-w-5xl overflow-hidden rounded-3xl border border-white bg-white shadow-2xl shadow-slate-300/50 lg:grid-cols-2">
+      <div className="relative grid w-full max-w-5xl gerak-naik overflow-hidden rounded-3xl border border-white bg-white shadow-2xl shadow-slate-300/50 lg:grid-cols-2">
         {/* Panel identitas */}
         <section className="relative hidden min-h-[620px] flex-col justify-between overflow-hidden bg-gradient-to-br from-slate-950 via-blue-950 to-blue-800 p-10 text-white lg:flex xl:p-12">
           <div className="absolute -right-24 top-24 h-72 w-72 rounded-full border border-white/10" />
@@ -247,7 +247,7 @@ export default function LoginPage() {
                   }
                   onClick={() => setShowPassword((current) => !current)}
                   disabled={loading}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700 disabled:opacity-60"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700 disabled:opacity-60"
                 >
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
@@ -257,7 +257,7 @@ export default function LoginPage() {
             {errorMessage && (
               <div
                 role="alert"
-                className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700"
+                className="gerak-goyang flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700"
               >
                 <AlertCircle size={18} className="mt-0.5 shrink-0" />
                 <p>{errorMessage}</p>
