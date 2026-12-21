@@ -607,6 +607,8 @@ function LaporanUpgradePage({ pengawas = false }) {
   const [agfRows, setAgfRows] = useState([]);
   const [kurangRows, setKurangRows] = useState([]);
   const [mksFilter, setMksFilter] = useState("SEMUA");
+  // SEMUA | SUDAH | BELUM | DIPERIKSA: untuk mengecek pilihan yang sudah / belum diisi
+  const [statusFilter, setStatusFilter] = useState("SEMUA");
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState("DUA_A");
   const [loading, setLoading] = useState(true);
@@ -935,16 +937,29 @@ function LaporanUpgradePage({ pengawas = false }) {
   );
   const summaryPotensi = useMemo(() => getSummary(potensiRows, selections), [potensiRows, selections]);
 
+  const rowsTab = useMemo(
+    () => (tab === "DUA_A" ? filteredTwoA : filteredEasyCall.filter((row) => row.potensi === (tab === "POTENSI"))),
+    [tab, filteredTwoA, filteredEasyCall],
+  );
+
+  const statusBaris = useCallback(
+    (row) => {
+      const selection = getSelection(row, selections);
+      if (selection.perlu_diperiksa) return "DIPERIKSA";
+      return selection.kategori ? "SUDAH" : "BELUM";
+    },
+    [selections],
+  );
+
   // yang terceklis selalu di atas, urutan lainnya tetap
   const currentRows = useMemo(() => {
-    const daftar =
-      tab === "DUA_A" ? filteredTwoA : filteredEasyCall.filter((row) => row.potensi === (tab === "POTENSI"));
+    const daftar = statusFilter === "SEMUA" ? rowsTab : rowsTab.filter((row) => statusBaris(row) === statusFilter);
     const ceklis = tab === "DUA_A" ? ceklis2A : ceklisEc;
     return [
       ...daftar.filter((row) => ceklis.has(row.ceklis)),
       ...daftar.filter((row) => !ceklis.has(row.ceklis)),
     ];
-  }, [tab, filteredTwoA, filteredEasyCall, ceklis2A, ceklisEc]);
+  }, [tab, rowsTab, statusFilter, statusBaris, ceklis2A, ceklisEc]);
 
   const detailRow = useMemo(
     () => allRows.find((row) => row.key === detailRowKey) || null,
@@ -1173,19 +1188,10 @@ function LaporanUpgradePage({ pengawas = false }) {
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
-  const selectedCount = currentRows.filter((row) => {
-    const selection = getSelection(row, selections);
-    return Boolean(selection.kategori) && !selection.perlu_diperiksa;
-  }).length;
-
-  const reviewCount = currentRows.filter(
-    (row) => getSelection(row, selections).perlu_diperiksa,
-  ).length;
-
-  const pendingCount = Math.max(
-    0,
-    currentRows.length - selectedCount - reviewCount,
-  );
+  // dihitung dari semua data di tab ini, sebelum saringan status
+  const selectedCount = rowsTab.filter((row) => statusBaris(row) === "SUDAH").length;
+  const reviewCount = rowsTab.filter((row) => statusBaris(row) === "DIPERIKSA").length;
+  const pendingCount = Math.max(0, rowsTab.length - selectedCount - reviewCount);
 
   return (
     <main className="mx-auto w-full max-w-[1600px] min-w-0 space-y-5 px-3 pb-24 sm:px-5 lg:px-7">
@@ -1366,15 +1372,32 @@ function LaporanUpgradePage({ pengawas = false }) {
             </button>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs">
-            <span className="font-semibold text-zinc-700">
-              {formatNumber(currentRows.length)} data ditemukan
-            </span>
-            <span className="text-zinc-500">
-              {formatNumber(selectedCount)} di-update ·{" "}
-              {formatNumber(pendingCount)} belum dipilih ·{" "}
-              {formatNumber(reviewCount)} diperiksa
-            </span>
+          <div className="mt-4 border-t border-zinc-100 pt-3">
+            <p className="mb-2 text-xs font-semibold text-zinc-600">Tampilkan</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Saring status update">
+              {[
+                ["SEMUA", "Semua", rowsTab.length, "bg-zinc-800 text-white"],
+                ["SUDAH", "Sudah update", selectedCount, "bg-emerald-700 text-white"],
+                ["BELUM", "Belum update", pendingCount, "bg-amber-600 text-white"],
+                ["DIPERIKSA", "Perlu diperiksa", reviewCount, "bg-red-700 text-white"],
+              ].map(([nilai, label, jumlah, aktif]) => (
+                <button
+                  key={nilai}
+                  type="button"
+                  onClick={() => setStatusFilter(nilai)}
+                  aria-pressed={statusFilter === nilai}
+                  className={[
+                    "min-h-11 rounded-xl px-3 text-sm font-semibold transition",
+                    statusFilter === nilai ? `${aktif} shadow-sm` : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50",
+                  ].join(" ")}
+                >
+                  {label} ({formatNumber(jumlah)})
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-xs font-semibold text-zinc-700">
+              {formatNumber(currentRows.length)} data ditampilkan
+            </p>
           </div>
         </div>
 
@@ -1390,7 +1413,9 @@ function LaporanUpgradePage({ pengawas = false }) {
               Data tidak ditemukan
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              {tab === "DUA_A"
+              {rowsTab.length && statusFilter !== "SEMUA"
+                ? "Tidak ada data dengan status ini di tab ini."
+                : tab === "DUA_A"
                 ? `Belum ada data Kol > 1 tersimpan untuk unit ini. ${pengawas ? "Data muncul setelah Admin menyimpannya." : "Simpan dulu lewat RaportMU."}`
                 : easyCallRows.length
                   ? "Tidak ada untuk unit ini."
