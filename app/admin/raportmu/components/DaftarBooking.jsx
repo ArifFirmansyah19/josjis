@@ -296,7 +296,18 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
         <>
           {pribadi ? null : (
             <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
-              <h2 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-bold text-zinc-900">Per SGP/MKS</h2>
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-1.5">
+                <h2 className="py-1 text-sm font-bold text-zinc-900">Per SGP/MKS</h2>
+                {aturTarget && unit && bulan ? (
+                  <button
+                    type="button"
+                    onClick={() => setAtur(true)}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+                  >
+                    <Target size={15} /> Target tiap SGP
+                  </button>
+                ) : null}
+              </div>
               <table className="w-full text-sm tabular-nums">
                 <thead className="text-xs text-zinc-500">
                   <tr>
@@ -331,7 +342,32 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
                     </tr>
                   ))}
                 </tbody>
+                {bulan && rekapLengkap.length > 1 ? (
+                  <tfoot className="border-t-2 border-zinc-200 bg-zinc-50">
+                    {(() => {
+                      const totalTarget = rekapLengkap.reduce((n, r) => n + (targetSgp(r.nama) || 0), 0);
+                      const totalReal = rekapLengkap.reduce((n, r) => n + (realSgp[`${unitSgp(r.nama)}|${r.nama}`] || 0), 0);
+                      return (
+                        <tr>
+                          <td className="px-4 py-2.5 font-bold text-zinc-900">Jumlah SGP</td>
+                          <td className="hidden px-2 py-2.5 text-right font-semibold text-zinc-700 sm:table-cell">{angka(rekapLengkap.reduce((n, r) => n + r.kum.limit, 0))}</td>
+                          <td className="hidden px-2 py-2.5 text-right font-semibold text-zinc-700 sm:table-cell">{angka(rekapLengkap.reduce((n, r) => n + r.kur.limit, 0))}</td>
+                          <td className="px-2 py-2.5 text-right font-bold text-zinc-900">{angka(rekapLengkap.reduce((n, r) => n + r.total.limit, 0))}</td>
+                          <td className="px-2 py-2.5 text-right font-semibold text-zinc-700">{totalTarget ? angka(totalTarget) : "-"}</td>
+                          <td className={`px-4 py-2.5 text-right font-bold ${totalTarget ? (totalReal >= totalTarget ? "text-emerald-700" : "text-amber-700") : "text-zinc-500"}`}>
+                            {persen(totalReal, totalTarget)}
+                          </td>
+                        </tr>
+                      );
+                    })()}
+                  </tfoot>
+                ) : null}
               </table>
+              {bulan && !Object.keys(isiTarget).some((k) => !k.endsWith("|")) ? (
+                <p className="border-t border-zinc-100 px-4 py-2 text-xs text-zinc-600">
+                  Target tiap SGP belum diatur{aturTarget && unit ? ". Tekan Target tiap SGP untuk mengisinya." : "."}
+                </p>
+              ) : null}
               {bulan && (produk || cari.trim()) ? (
                 <p className="border-t border-zinc-100 px-4 py-2 text-xs text-zinc-600">Capaian dihitung dari semua booking KUM dan KUR bulan ini, tidak ikut saringan.</p>
               ) : null}

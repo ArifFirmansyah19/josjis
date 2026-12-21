@@ -21,6 +21,7 @@ const rp = (n) => `Rp ${Math.round(n || 0).toLocaleString("id-ID")}`;
  * simpanStatus(value, keys) -> Promise (melempar error bila gagal)
  * tanpaAdvis: hanya ubah status (akun Pengawas)
  * jenisAdvis: daftar jenis advis (bawaan milik Admin; akun MKS memakai JENIS_ADVIS_MKS)
+ * aksiLain: { label, judul, onClick } tombol tambahan di bar (mis. Buka blokir)
  */
 export default function ProsesTerpilih({
   items,
@@ -33,6 +34,7 @@ export default function ProsesTerpilih({
   teksHapus = "Status yang sudah disimpan tidak berubah.",
   tanpaAdvis = false,
   jenisAdvis = JENIS_ADVIS,
+  aksiLain = null,
 }) {
   const [buka, setBuka] = useState(false);
   const [pesan, setPesan] = useState("");
@@ -56,11 +58,29 @@ export default function ProsesTerpilih({
           <button
             type="button"
             onClick={() => window.confirm(`Hapus ceklis ${items.length} debitur? ${teksHapus}`) && onKosongkan()}
-            className="h-11 rounded-lg px-2.5 text-sm font-semibold text-emerald-50 hover:bg-emerald-800"
+            className="h-11 shrink-0 rounded-lg px-2.5 text-sm font-semibold text-emerald-50 hover:bg-emerald-800"
           >
-            Hapus ceklis
+            {aksiLain ? (
+              <>
+                <X size={18} className="sm:hidden" aria-hidden="true" />
+                <span className="sr-only sm:not-sr-only">Hapus ceklis</span>
+              </>
+            ) : (
+              "Hapus ceklis"
+            )}
           </button>
-          <button type="button" onClick={() => setBuka(true)} className="h-11 rounded-lg bg-white px-5 text-sm font-bold text-emerald-900 hover:bg-emerald-50">
+          {aksiLain ? (
+            <button
+              type="button"
+              onClick={aksiLain.onClick}
+              title={aksiLain.judul}
+              aria-label={aksiLain.judul}
+              className="h-11 shrink-0 rounded-lg border border-emerald-300/60 px-3 text-sm font-bold text-white hover:bg-emerald-800"
+            >
+              {aksiLain.label}
+            </button>
+          ) : null}
+          <button type="button" onClick={() => setBuka(true)} className={`h-11 shrink-0 rounded-lg bg-white text-sm font-bold text-emerald-900 hover:bg-emerald-50 ${aksiLain ? "px-3 sm:px-5" : "px-5"}`}>
             {labelTombol}
           </button>
         </div>

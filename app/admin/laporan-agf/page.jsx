@@ -33,17 +33,25 @@ import PilihAdvis, { TombolAdvis } from "@/components/admin/PilihAdvis";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
 import { useCeklis } from "@/lib/ceklis";
 import { daftarUnit, labelUnit } from "@/lib/unit";
+import { BATAS_EASYCALL, simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
+import { CATEGORY_LABEL } from "@/lib/upgrade-kategori";
 
 const PAGE_SIZE = 15;
 const KOLOM_DB =
-  "id, unit_id, rekening_pinjaman, cif, nama_debitur, bade, total_tunggakan, tunggakan_bulat, tanggal_jatuh_tempo, kol, produk, jenis_kredit, rek_agf, mks, status, status_diubah_at";
+  "id, unit_id, rekening_pinjaman, cif, nama_debitur, bade, total_tunggakan, tunggakan_bulat, tanggal_jatuh_tempo, kol, produk, jenis_kredit, rek_agf, mks, status, kategori_upgrade, status_diubah_at";
 
 const UNIT_PENDEK = new Proxy({}, { get: (_, kode) => (kode ? labelUnit(kode) : undefined) });
 
 const STATUS = {
   BELUM_UPGRADE: "Belum upgrade",
   PENDEBETAN_AGF: "Pendebetan AGF",
+  EASYCALL: "Easy Call",
+  UPGRADE_LAIN: "Sudah upgrade",
 };
+const sudahUpgrade = (r) => r.status !== "BELUM_UPGRADE";
+// tunggakan sampai Rp200.000 boleh Easy Call, jadi jenis upgradenya dipilih dulu
+const bisaEasyCall = (r) => Number(r.tunggakan_bulat || 0) <= BATAS_EASYCALL;
+const KATEGORI_STATUS = { PENDEBETAN_AGF: "DEBET_AGF", EASYCALL: "EASYCALL", BELUM_UPGRADE: null };
 
 const hariIni = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 
@@ -136,26 +144,61 @@ function Modal({ title, subtitle, onClose, busy, footer, children, wide }) {
   );
 }
 
-function Stat({ label, value, note, tone = "" }) {
+function Stat({ label, value, note, tone = "", className = "" }) {
   return (
-    <div className={`min-w-0 rounded-xl border px-3.5 py-3 ${tone || "border-zinc-200 bg-white"}`}>
+    <div className={`min-w-0 rounded-xl border px-3.5 py-3 ${tone || "border-zinc-200 bg-white"} ${className}`}>
       <p className="text-xs text-zinc-500">{label}</p>
-      <p className="mt-0.5 truncate text-lg font-bold text-zinc-900">{value}</p>
+      <p className="mt-0.5 break-words text-base font-bold tabular-nums text-zinc-900 sm:text-lg">{value}</p>
       {note ? <p className="mt-0.5 truncate text-xs text-zinc-500">{note}</p> : null}
     </div>
   );
 }
 
-function StatusBadge({ status }) {
-  const agf = status === "PENDEBETAN_AGF";
+function StatusBadge({ status, kategori }) {
+  const warna =
+    status === "PENDEBETAN_AGF"
+      ? "bg-emerald-100 text-emerald-800"
+      : status === "EASYCALL"
+        ? "bg-sky-100 text-sky-800"
+        : status === "UPGRADE_LAIN"
+          ? "bg-violet-100 text-violet-800"
+          : "bg-zinc-100 text-zinc-600";
   return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-        agf ? "bg-emerald-100 text-emerald-800" : "bg-zinc-100 text-zinc-600"
-      }`}
-    >
-      {STATUS[status] || status}
+    <span className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${warna}`}>
+      {status === "UPGRADE_LAIN" && CATEGORY_LABEL[kategori] ? CATEGORY_LABEL[kategori] : STATUS[status] || status}
     </span>
+  );
+}
+
+/** Pilih jenis upgrade untuk debitur yang tunggakannya sampai Rp200.000. */
+function PilihJenisUpgrade({ pilih, onPilih, onClose, busy }) {
+  const { baris } = pilih;
+  const kecil = baris.filter(bisaEasyCall);
+  const satu = baris.length === 1;
+  return (
+    <Modal
+      title="Pilih jenis upgrade"
+      subtitle={satu ? baris[0].nama_debitur || baris[0].rekening_pinjaman : `${baris.length} debitur`}
+      onClose={onClose}
+      busy={busy}
+    >
+      <p className="text-sm leading-relaxed text-zinc-700">
+        {satu
+          ? `Tunggakan ${rupiahBulat(baris[0].tunggakan_bulat)}, masih bisa Easy Call.`
+          : `${kecil.length} dari ${baris.length} debitur bertunggakan sampai Rp 200.000 dan bisa Easy Call.`}
+      </p>
+      <div className="mt-4 grid gap-2">
+        <button type="button" disabled={busy} onClick={() => onPilih("EASYCALL")} className={`${btnPrimary} !h-12 w-full !bg-sky-700 hover:!bg-sky-800`}>
+          {satu ? "Easy Call" : `Easy Call untuk ${kecil.length} debitur itu`}
+        </button>
+        <button type="button" disabled={busy} onClick={() => onPilih("PENDEBETAN_AGF")} className={`${btnPrimary} !h-12 w-full`}>
+          {satu ? "Pendebetan AGF" : "Semua Pendebetan AGF"}
+        </button>
+        {!satu && kecil.length < baris.length ? (
+          <p className="text-xs text-zinc-500">Debitur lain dengan tunggakan di atas Rp 200.000 tetap Pendebetan AGF.</p>
+        ) : null}
+      </div>
+    </Modal>
   );
 }
 
@@ -315,7 +358,7 @@ function LaporanAgfPage() {
     });
     hasil = [...hasil].sort((a, b) => {
       // yang terceklis selalu di atas, mulai halaman 1
-      const ceklis = (b.status === "PENDEBETAN_AGF") - (a.status === "PENDEBETAN_AGF");
+      const ceklis = sudahUpgrade(b) - sudahUpgrade(a);
       if (ceklis) return ceklis;
       if (urut === "nama") return String(a.nama_debitur || "").localeCompare(String(b.nama_debitur || ""), "id");
       if (urut === "jt") return String(a.tanggal_jatuh_tempo || "9999").localeCompare(String(b.tanggal_jatuh_tempo || "9999"));
@@ -341,30 +384,67 @@ function LaporanAgfPage() {
       kum: jumlah(agf.filter((r) => r.jenis_kredit === "KUM")),
       kur: jumlah(agf.filter((r) => r.jenis_kredit === "KUR")),
       lain: agf.filter((r) => r.jenis_kredit === "LAINNYA").length,
+      easycall: jumlah(rows.filter((r) => r.status === "EASYCALL")),
+      upgradeLain: rows.filter((r) => r.status === "UPGRADE_LAIN").length,
     };
   }, [rows]);
 
-  const semuaTercentang = potong.length > 0 && potong.every((r) => r.status === "PENDEBETAN_AGF");
+  const semuaTercentang = potong.length > 0 && potong.every(sudahUpgrade);
 
   /* ----- ubah status ----- */
+  /**
+   * Ubah status. Upgrade ikut tersimpan di Laporan Upgrade (Kol > 1, Easy Call, Potensi DG) dan AGF Kurang
+   * untuk nomor rekening yang sama.
+   */
   async function setStatus(ids, status) {
     if (!ids.length) return true;
-    const lama = new Map(rows.filter((r) => ids.includes(r.id)).map((r) => [r.id, r.status]));
-    setRows((cur) => cur.map((r) => (lama.has(r.id) ? { ...r, status } : r)));
-    const { error: e } = await supabase.from("laporan_agf").update({ status }).in("id", ids);
-    if (e) {
-      setRows((cur) => cur.map((r) => (lama.has(r.id) ? { ...r, status: lama.get(r.id) } : r)));
+    const ikut = rows.filter((r) => ids.includes(r.id));
+    const lama = new Map(ikut.map((r) => [r.id, { status: r.status, kategori_upgrade: r.kategori_upgrade }]));
+    setRows((cur) => cur.map((r) => (lama.has(r.id) ? { ...r, status, kategori_upgrade: null } : r)));
+    try {
+      try {
+        await simpanUpgradeTerpadu({ unitId: unit.id, rekening: ikut.map((r) => r.rekening_pinjaman), kategori: KATEGORI_STATUS[status] });
+      } catch (e) {
+        // database belum diperbarui: simpan di AGF Cukup saja
+        if (e?.code !== "PGRST202" && !/upgrade_terpadu/.test(e?.message || "")) throw e;
+        const { error: e2 } = await supabase.from("laporan_agf").update({ status }).in("id", ids);
+        if (e2) throw e2;
+      }
+    } catch (e) {
+      setRows((cur) => cur.map((r) => (lama.has(r.id) ? { ...r, ...lama.get(r.id) } : r)));
       toast(pesanError(e, "Status gagal diubah."), "error");
       return false;
     }
     return true;
   }
 
+  // debitur bertunggakan sampai Rp200.000 menunggu pilihan Easy Call / Pendebetan AGF
+  const [pilihJenis, setPilihJenis] = useState(null); // { baris }
+  const [simpanJenis, setSimpanJenis] = useState(false);
+  async function tandaiUpgrade(baris) {
+    const belum = baris.filter((r) => !sudahUpgrade(r));
+    if (!belum.length) return;
+    if (belum.some(bisaEasyCall)) {
+      setPilihJenis({ baris: belum });
+      return;
+    }
+    await setStatus(belum.map((r) => r.id), "PENDEBETAN_AGF");
+  }
+  async function pilihUpgrade(jenis) {
+    const { baris } = pilihJenis;
+    setSimpanJenis(true);
+    const ec = jenis === "EASYCALL" ? baris.filter(bisaEasyCall) : [];
+    const debet = baris.filter((r) => !ec.includes(r));
+    const ok = (await setStatus(ec.map((r) => r.id), "EASYCALL")) && (await setStatus(debet.map((r) => r.id), "PENDEBETAN_AGF"));
+    setSimpanJenis(false);
+    if (ok) setPilihJenis(null);
+  }
+
   useEffect(() => {
     if (!ceklisLama.size || !rows.length) return;
     const ikut = rows.filter((r) => ceklisLama.has(r.rekening_pinjaman));
     if (!ikut.length) return;
-    const belum = ikut.filter((r) => r.status !== "PENDEBETAN_AGF").map((r) => r.id);
+    const belum = ikut.filter((r) => !sudahUpgrade(r)).map((r) => r.id);
     ubahCeklisLama(ikut.map((r) => r.rekening_pinjaman), false);
     setStatus(belum, "PENDEBETAN_AGF").then((berhasil) => {
       if (!berhasil) ubahCeklisLama(ikut.map((r) => r.rekening_pinjaman), true);
@@ -373,10 +453,10 @@ function LaporanAgfPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows.length, ceklisLama.size]);
 
-  const toggleBaris = (r) => setStatus([r.id], r.status === "PENDEBETAN_AGF" ? "BELUM_UPGRADE" : "PENDEBETAN_AGF");
+  const toggleBaris = (r) => (sudahUpgrade(r) ? setStatus([r.id], "BELUM_UPGRADE") : tandaiUpgrade([r]));
 
-  const toggleHalaman = () => setStatus(potong.map((r) => r.id), semuaTercentang ? "BELUM_UPGRADE" : "PENDEBETAN_AGF");
-  const terpilih = rows.filter((r) => r.status === "PENDEBETAN_AGF");
+  const toggleHalaman = () => (semuaTercentang ? setStatus(potong.map((r) => r.id), "BELUM_UPGRADE") : tandaiUpgrade(potong));
+  const terpilih = rows.filter(sudahUpgrade);
 
   /* ----- unggah dan simpan ----- */
   async function pilihFile(e) {
@@ -504,13 +584,35 @@ function LaporanAgfPage() {
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Stat label="Jumlah debitur" value={ringkas.total.toLocaleString("id-ID")} note="di unit ini" />
         <Stat label="Total bade" value={`Rp ${rupiah2(ringkas.bade)}`} />
-        <Stat label="Total tunggakan" value={`Rp ${rupiahBulat(ringkas.tunggakan)}`} note="dibulatkan ke ribuan atas" />
-        <Stat
-          label="Pendebetan AGF"
-          value={`${ringkas.agf.noa} NoA`}
-          note={`Rp ${juta(ringkas.agf.bade)} jt · KUM ${ringkas.kum.noa} · KUR ${ringkas.kur.noa}`}
-          tone="border-emerald-200 bg-emerald-50"
-        />
+        <Stat label="Total tunggakan" value={`Rp ${rupiahBulat(ringkas.tunggakan)}`} note="dibulatkan ke ribuan atas" className="col-span-2 lg:col-span-1" />
+        <div className="col-span-2 min-w-0 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 lg:col-span-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <p className="text-xs font-semibold text-emerald-900">Pendebetan AGF</p>
+            <p className="text-sm font-bold tabular-nums text-zinc-900">
+              {ringkas.agf.noa} NoA · Rp {juta(ringkas.agf.bade)} jt
+            </p>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {[
+              ["KUM", ringkas.kum],
+              ["KUR", ringkas.kur],
+            ].map(([nama, d]) => (
+              <div key={nama} className="min-w-0 rounded-lg bg-white px-2.5 py-2">
+                <p className="text-xs text-zinc-500">{nama}</p>
+                <p className="text-base font-bold tabular-nums text-zinc-900">{d.noa} NoA</p>
+                <p className="break-words text-xs tabular-nums text-zinc-600">Rp {juta(d.bade)} jt</p>
+              </div>
+            ))}
+          </div>
+          {ringkas.lain ? <p className="mt-1.5 text-xs text-zinc-600">{ringkas.lain} NoA produk lain</p> : null}
+          {ringkas.easycall.noa || ringkas.upgradeLain ? (
+            <p className="mt-1.5 text-xs text-zinc-700">
+              {ringkas.easycall.noa ? `Easy Call ${ringkas.easycall.noa} NoA · Rp ${juta(ringkas.easycall.bade)} jt` : ""}
+              {ringkas.easycall.noa && ringkas.upgradeLain ? " · " : ""}
+              {ringkas.upgradeLain ? `Upgrade lain ${ringkas.upgradeLain} NoA` : ""}
+            </p>
+          ) : null}
+        </div>
       </div>
 
       {/* filter */}
@@ -531,6 +633,8 @@ function LaporanAgfPage() {
             <option value="">Semua status</option>
             <option value="BELUM_UPGRADE">Belum upgrade</option>
             <option value="PENDEBETAN_AGF">Pendebetan AGF</option>
+            <option value="EASYCALL">Easy Call</option>
+            <option value="UPGRADE_LAIN">Upgrade lain</option>
           </select>
           <select value={jenis} onChange={(e) => setJenis(e.target.value)} aria-label="Jenis kredit" className={selectCls}>
             <option value="">KUM dan KUR</option>
@@ -604,7 +708,7 @@ function LaporanAgfPage() {
                       type="checkbox"
                       checked={semuaTercentang}
                       onChange={toggleHalaman}
-                      aria-label="Tandai semua di halaman ini sebagai Pendebetan AGF"
+                      aria-label="Tandai semua di halaman ini sudah upgrade"
                       className="size-4 accent-emerald-700"
                     />
                   </th>
@@ -617,7 +721,7 @@ function LaporanAgfPage() {
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {potong.map((r) => {
-                  const agf = r.status === "PENDEBETAN_AGF";
+                  const agf = sudahUpgrade(r);
                   return (
                     <tr key={r.id} className={agf ? "bg-emerald-50" : "hover:bg-zinc-50"}>
                       <td className="px-4 py-3 align-top">
@@ -625,7 +729,7 @@ function LaporanAgfPage() {
                           type="checkbox"
                           checked={agf}
                           onChange={() => toggleBaris(r)}
-                          aria-label={`Pendebetan AGF ${r.nama_debitur || r.rekening_pinjaman}`}
+                          aria-label={`Sudah upgrade ${r.nama_debitur || r.rekening_pinjaman}`}
                           className="size-4 accent-emerald-700"
                         />
                       </td>
@@ -648,7 +752,7 @@ function LaporanAgfPage() {
                         <p className="mt-0.5 break-words text-xs text-zinc-500">{r.mks || "-"}</p>
                       </td>
                       <td className="px-2 py-3 align-top">
-                        <StatusBadge status={r.status} />
+                        <StatusBadge status={r.status} kategori={r.kategori_upgrade} />
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           <TombolAdvis nama={r.nama_debitur} onClick={() => bukaAdvis(r)} />
                           <TombolBukaBlokir data={dataBlokir(r)} />
@@ -667,7 +771,7 @@ function LaporanAgfPage() {
             </label>
             <ul className="divide-y divide-zinc-100 lg:hidden">
               {potong.map((r) => {
-                const agf = r.status === "PENDEBETAN_AGF";
+                const agf = sudahUpgrade(r);
                 return (
                   <li key={r.id} className={agf ? "bg-emerald-50" : ""}>
                     <label className="flex cursor-pointer items-start gap-3 px-4 py-3.5">
@@ -675,13 +779,13 @@ function LaporanAgfPage() {
                         type="checkbox"
                         checked={agf}
                         onChange={() => toggleBaris(r)}
-                        aria-label={`Pendebetan AGF ${r.nama_debitur || r.rekening_pinjaman}`}
+                        aria-label={`Sudah upgrade ${r.nama_debitur || r.rekening_pinjaman}`}
                         className="mt-1 size-5 shrink-0 accent-emerald-700"
                       />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-start justify-between gap-2">
                           <span className="min-w-0 break-words text-sm font-bold text-zinc-900">{r.nama_debitur || "-"}</span>
-                          <StatusBadge status={r.status} />
+                          <StatusBadge status={r.status} kategori={r.kategori_upgrade} />
                         </span>
                         <span className="mt-0.5 block font-mono text-xs text-zinc-500">{r.rekening_pinjaman}</span>
                         <span className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-zinc-600">
@@ -737,6 +841,10 @@ function LaporanAgfPage() {
         onAdvisDibuat={(ids) => tandaiAdvis(rows.filter((r) => ids.includes(r.id)).map((r) => r.rekening_pinjaman), true)}
         onKosongkan={() => setStatus(terpilih.map((r) => r.id), "BELUM_UPGRADE")}
       />
+
+      {pilihJenis ? (
+        <PilihJenisUpgrade pilih={pilihJenis} busy={simpanJenis} onPilih={pilihUpgrade} onClose={() => !simpanJenis && setPilihJenis(null)} />
+      ) : null}
 
       {imp ? (
         <Modal

@@ -11,8 +11,8 @@ export const juta = (n) => `Rp ${angka(n)} jt`;
 export const rupiah = (n) => `Rp ${angka(Math.round(n))}`;
 export const tanggal = (iso) => iso.split("-").reverse().join("/");
 
-/** onAdvis(b): bila diisi, tombol Buat advis tampil di bawah data. */
-export default function DetailPinjaman({ b, onClose, onAdvis }) {
+/** onAdvis(b): bila diisi, tombol Buat advis tampil di bawah data. aksi: tombol tambahan (mis. Buka blokir). */
+export default function DetailPinjaman({ b, onClose, onAdvis, aksi = null }) {
   return (
     <div className="fixed inset-0 z-[200] flex items-end justify-center bg-zinc-950/50 sm:items-center sm:p-4" onMouseDown={onClose}>
       <LapisKembali tutup={onClose} />
@@ -60,15 +60,18 @@ export default function DetailPinjaman({ b, onClose, onAdvis }) {
             </div>
           ))}
         </dl>
-        {onAdvis ? (
-          <div className="sticky bottom-0 border-t border-zinc-200 bg-white px-4 py-3">
-            <button
-              type="button"
-              onClick={() => onAdvis(b)}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#174C40] text-sm font-semibold text-white hover:bg-[#123d33]"
-            >
-              <FileText size={16} /> Buat advis
-            </button>
+        {onAdvis || aksi ? (
+          <div className={`sticky bottom-0 grid gap-2 border-t border-zinc-200 bg-white px-4 py-3 ${onAdvis && aksi ? "grid-cols-2" : ""}`}>
+            {onAdvis ? (
+              <button
+                type="button"
+                onClick={() => onAdvis(b)}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#174C40] text-sm font-semibold text-white hover:bg-[#123d33]"
+              >
+                <FileText size={16} /> Buat advis
+              </button>
+            ) : null}
+            {aksi}
           </div>
         ) : null}
       </div>

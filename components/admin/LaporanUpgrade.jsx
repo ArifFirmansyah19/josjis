@@ -37,9 +37,22 @@ import {
   cekKategoriMassal,
   simpanKategoriMassal,
 } from "@/lib/upgrade-kategori";
+import { kategoriBaris, kategoriDariAgf, normRek, simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
 
 const namaSumber = (row) =>
-  row.sumber_data === "DUA_A" ? "Data Kol > 1" : row.potensi ? "Potensi DG H+1" : "Sudah DG to 2A";
+  row.sumber_data === "AGF_CUKUP"
+    ? "AGF Cukup Belum Posting"
+    : row.sumber_data === "AGF_KURANG"
+      ? "AGF Kurang Belum Posting"
+      : row.sumber_data === "DUA_A"
+        ? "Data Kol > 1"
+        : row.potensi
+          ? "Potensi DG H+1"
+          : "Sudah DG to 2A";
+
+// urutan baris yang dipakai bila satu debitur ada di beberapa data
+const URUT_SUMBER = { DUA_A: 0, EASYCALL: 1, POTENSI: 2, AGF_CUKUP: 3, AGF_KURANG: 4 };
+const urutSumber = (row) => URUT_SUMBER[row.potensi ? "POTENSI" : row.sumber_data] ?? 9;
 
 const PRODUCT_INDEX = 14;
 const ACCOUNT_INDEX = 5;
@@ -48,6 +61,7 @@ const BADE_INDEX = 8;
 const TOTAL_TAGIHAN_INDEX = 24;
 const AGF_INDEX = 25;
 const MKS_INDEX = 30;
+const KOL_INDEX = 11;
 
 const QUALITY_CATEGORIES = [
   ["UP_TO_1", "Up to 01"],
@@ -167,8 +181,30 @@ function getRowData(record, index, row) {
     bade: toNumber(row?.[BADE_INDEX]),
     total_tagihan: toNumber(row?.[TOTAL_TAGIHAN_INDEX]),
     produk: getProduct(row),
+    kol: clean(row?.[KOL_INDEX]),
     mks: clean(row?.[MKS_INDEX]) || "MKS tidak diketahui",
   };
+}
+
+/** Satu debitur dihitung sekali di laporan: baris yang sudah punya kategori didahulukan. */
+function satukanDebitur(rows, selections) {
+  const peta = new Map();
+  const tanpaRekening = [];
+  rows.forEach((row) => {
+    const rek = normRek(row.rekening);
+    if (!rek) {
+      tanpaRekening.push(row);
+      return;
+    }
+    const ada = peta.get(rek);
+    if (!ada) {
+      peta.set(rek, row);
+      return;
+    }
+    const punya = (r) => Boolean(getSelection(r, selections).kategori) && !getSelection(r, selections).perlu_diperiksa;
+    if (!punya(ada) && punya(row)) peta.set(rek, row);
+  });
+  return [...peta.values(), ...tanpaRekening];
 }
 
 function getSelection(row, selections) {
@@ -422,6 +458,9 @@ function DebtorDetailModal({
               <p className="mt-1 text-base font-bold text-zinc-900">
                 {formatRupiah(row.total_tagihan)}
               </p>
+              {row.tunggakan_agf ? (
+                <p className="mt-0.5 text-[11px] text-zinc-500">dari AGF Cukup Belum Posting</p>
+              ) : null}
             </div>
           </div>
 
@@ -563,7 +602,10 @@ function LaporanUpgradePage({ pengawas = false }) {
   const [unitName, setUnitName] = useState("");
   const [twoARecords, setTwoARecords] = useState([]);
   const [easyCallRecords, setEasyCallRecords] = useState([]);
-  const [selections, setSelections] = useState({});
+  const [selectionsDb, setSelections] = useState({});
+  // AGF Cukup dan AGF Kurang unit ini: satu kesatuan dengan Kol > 1 dan Easy Call
+  const [agfRows, setAgfRows] = useState([]);
+  const [kurangRows, setKurangRows] = useState([]);
   const [mksFilter, setMksFilter] = useState("SEMUA");
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState("DUA_A");
@@ -610,6 +652,17 @@ function LaporanUpgradePage({ pengawas = false }) {
 
       setUnitId(unit.id);
       setUnitName(unit.nama_unit || activeUnit.name || activeUnit.code);
+
+      // tanpa izin atau belum ada data: dianggap kosong
+      const [agfHasil, kurangHasil] = await Promise.all([
+        supabase
+          .from("laporan_agf")
+          .select("id,rekening_pinjaman,nama_debitur,bade,total_tunggakan,tunggakan_bulat,kol,jenis_kredit,rek_agf,mks,status,kategori_upgrade")
+          .eq("unit_id", unit.id),
+        supabase.from("agf_kurang").select("id,rekening,data,status").eq("unit_kode", unit.kode_unit).eq("tanggal", today),
+      ]);
+      setAgfRows(agfHasil.error ? [] : agfHasil.data || []);
+      setKurangRows(kurangHasil.error ? [] : kurangHasil.data || []);
 
       const { data: records, error: recordsError } = await supabase
         .from("raportmu_hasil")
@@ -669,28 +722,169 @@ function LaporanUpgradePage({ pengawas = false }) {
     loadData();
   }, [loadData]);
 
+  const agfPeta = useMemo(() => new Map(agfRows.map((r) => [normRek(r.rekening_pinjaman), r])), [agfRows]);
+  const kurangPeta = useMemo(() => new Map(kurangRows.map((r) => [normRek(r.rekening), r])), [kurangRows]);
+
+  // tunggakan memakai data AGF Cukup (lebih baru) bila debiturnya ada di sana
+  const pakaiTunggakanAgf = useCallback(
+    (row) => {
+      const agf = agfPeta.get(normRek(row.rekening));
+      if (!agf) return row;
+      const tunggakan = Number(agf.tunggakan_bulat ?? agf.total_tunggakan);
+      return Number.isFinite(tunggakan) ? { ...row, total_tagihan: tunggakan, tunggakan_agf: true } : row;
+    },
+    [agfPeta],
+  );
+
   const twoARows = useMemo(
     () =>
       twoARecords.flatMap((record) => {
         const rows = Array.isArray(record.data) ? record.data : [];
-        return rows.map((row, index) => getRowData(record, index, row));
+        return rows.map((row, index) => pakaiTunggakanAgf(getRowData(record, index, row)));
       }),
-    [twoARecords],
+    [twoARecords, pakaiTunggakanAgf],
   );
 
   const easyCallRows = useMemo(
     () =>
       easyCallRecords.flatMap((record) => {
         const rows = Array.isArray(record.data) ? record.data : [];
-        return rows.map((row, index) => getRowData(record, index, row));
+        return rows.map((row, index) => pakaiTunggakanAgf(getRowData(record, index, row)));
       }),
-    [easyCallRecords],
+    [easyCallRecords, pakaiTunggakanAgf],
   );
 
   const allRows = useMemo(
     () => [...twoARows, ...easyCallRows],
     [twoARows, easyCallRows],
   );
+
+  // debitur AGF Cukup / AGF Kurang yang sudah upgrade tetapi tidak ada di Kol > 1 maupun Easy Call
+  const barisTambahan = useMemo(() => {
+    const ada = new Set(allRows.map((row) => normRek(row.rekening)).filter(Boolean));
+    const hasil = [];
+    agfRows.forEach((r) => {
+      const rek = normRek(r.rekening_pinjaman);
+      const kategori = kategoriDariAgf(r);
+      if (!rek || ada.has(rek) || !kategori) return;
+      ada.add(rek);
+      hasil.push({
+        key: `agf:${r.id}`,
+        sumber_data: "AGF_CUKUP",
+        nama: r.nama_debitur || "-",
+        rekening: r.rekening_pinjaman,
+        rekening_agf: r.rek_agf || "",
+        bade: Number(r.bade || 0) / 1000000,
+        total_tagihan: Number(r.tunggakan_bulat || 0),
+        produk: ["KUM", "KUR"].includes(r.jenis_kredit) ? r.jenis_kredit : "LAINNYA",
+        kol: r.kol || "",
+        mks: r.mks || "",
+        kategori,
+      });
+    });
+    kurangRows.forEach((r) => {
+      const rek = normRek(r.rekening);
+      if (!rek || ada.has(rek) || r.status !== "UPGRADE KOL 1") return;
+      ada.add(rek);
+      const d = Array.isArray(r.data) ? r.data : [];
+      const produk = clean(d[15]).toUpperCase();
+      hasil.push({
+        key: `kurang:${r.id}`,
+        sumber_data: "AGF_KURANG",
+        nama: clean(d[4]) || "-",
+        rekening: r.rekening,
+        rekening_agf: clean(d[24]),
+        bade: toNumber(d[5]),
+        total_tagihan: toNumber(d[10]),
+        produk: produk.includes("KUM") ? "KUM" : produk.includes("KUR") ? "KUR" : "LAINNYA",
+        kol: clean(d[14]),
+        mks: clean(d[38]),
+        kategori: kategoriBaris("DEBET_AGF", d[14], produk),
+      });
+    });
+    return hasil;
+  }, [allRows, agfRows, kurangRows]);
+
+  /*
+   * Pilihan yang dipakai: pilihan Laporan Upgrade, lalu upgrade dari AGF Cukup / AGF Kurang
+   * untuk debitur yang sama (data yang diunggah sebelum penyatuan).
+   */
+  const selections = useMemo(() => {
+    const hasil = { ...selectionsDb };
+    allRows.forEach((row) => {
+      if (hasil[row.key]?.kategori || hasil[row.key]?.perlu_diperiksa) return;
+      if (hasil[row.key]) return; // sengaja dikosongkan
+      const rek = normRek(row.rekening);
+      const agf = agfPeta.get(rek);
+      const dariAgf = agf ? kategoriDariAgf(agf) : null;
+      const kurang = kurangPeta.get(rek);
+      const kategori = dariAgf
+        ? kategoriBaris(dariAgf, row.kol, row.produk)
+        : kurang?.status === "UPGRADE KOL 1"
+          ? kategoriBaris("DEBET_AGF", row.kol, row.produk)
+          : null;
+      if (kategori) hasil[row.key] = { kategori, perlu_diperiksa: false, catatan: "" };
+    });
+    barisTambahan.forEach((row) => {
+      hasil[row.key] = { kategori: row.kategori, perlu_diperiksa: false, catatan: "" };
+    });
+    return hasil;
+  }, [selectionsDb, allRows, barisTambahan, agfPeta, kurangPeta]);
+
+  /** Setelah upgrade satu debitur disimpan: baris lain dengan rekening sama ikut berubah di layar. */
+  const samakanDebitur = (rekening, kategori) => {
+    const reks = new Set(rekening.map(normRek).filter(Boolean));
+    if (!reks.size) return;
+    setSelections((previous) => {
+      const next = { ...previous };
+      allRows.forEach((row) => {
+        if (!reks.has(normRek(row.rekening))) return;
+        next[row.key] = {
+          ...getSelection(row, previous),
+          kategori: kategoriBaris(kategori, row.kol, row.produk),
+          perlu_diperiksa: false,
+        };
+      });
+      return next;
+    });
+    setAgfRows((cur) =>
+      cur.map((r) =>
+        reks.has(normRek(r.rekening_pinjaman))
+          ? {
+              ...r,
+              status: !kategori
+                ? "BELUM_UPGRADE"
+                : /DEBET_AGF$/.test(kategori)
+                  ? "PENDEBETAN_AGF"
+                  : /EASYCALL$/.test(kategori)
+                    ? "EASYCALL"
+                    : "UPGRADE_LAIN",
+              kategori_upgrade: kategoriBaris(kategori, r.kol, r.jenis_kredit),
+            }
+          : r,
+      ),
+    );
+    setKurangRows((cur) =>
+      cur.map((r) =>
+        reks.has(normRek(r.rekening))
+          ? { ...r, status: kategori ? "UPGRADE KOL 1" : r.status === "UPGRADE KOL 1" ? null : r.status }
+          : r,
+      ),
+    );
+  };
+
+  /** Simpan ke AGF Cukup, AGF Kurang, dan baris lain debitur yang sama. */
+  const sebarkanUpgrade = async (rekening, kategori) => {
+    try {
+      await simpanUpgradeTerpadu({ unitId, rekening, kategori });
+      samakanDebitur(rekening, kategori);
+    } catch (err) {
+      // database belum punya penyatuan: pilihan baris ini tetap tersimpan
+      if (err?.code === "PGRST202" || /upgrade_terpadu/.test(err?.message || "")) return;
+      console.error("Upgrade terpadu:", err);
+      setError("Pilihan tersimpan, tetapi belum ikut ke AGF Cukup / AGF Kurang. Muat ulang lalu coba lagi.");
+    }
+  };
 
   const mksOptions = useMemo(
     () =>
@@ -732,7 +926,7 @@ function LaporanUpgradePage({ pengawas = false }) {
 
   const potensiRows = useMemo(() => easyCallRows.filter((row) => row.potensi), [easyCallRows]);
 
-  // Potensi DG H+1 masih kol 1, jadi dihitung terpisah dari ringkasan dan laporan upgrade
+  // Potensi DG H+1 masih kol 1, jadi dihitung terpisah di ringkasan (template tetap menghitungnya)
   const rowsLaporan = useMemo(() => allRows.filter((row) => !row.potensi), [allRows]);
 
   const summary = useMemo(
@@ -792,6 +986,10 @@ function LaporanUpgradePage({ pengawas = false }) {
         });
 
       if (saveError) throw saveError;
+
+      if ("kategori" in patch || "perlu_diperiksa" in patch) {
+        await sebarkanUpgrade([row.rekening], next.perlu_diperiksa ? null : next.kategori);
+      }
     } catch (err) {
       console.error("Gagal menyimpan pilihan:", err);
       setError(
@@ -836,6 +1034,7 @@ function LaporanUpgradePage({ pengawas = false }) {
   const simpanStatusTerpilih = async (kategori, keys) => {
     const pilihan = terpilih.filter((row) => keys.includes(row.key));
     await simpanKategoriMassal(pilihan, kategori);
+    await sebarkanUpgrade(pilihan.map((row) => row.rekening), kategori);
     setSelections((previous) => ({
       ...previous,
       ...Object.fromEntries(
@@ -877,9 +1076,15 @@ function LaporanUpgradePage({ pengawas = false }) {
     updateSelection(row, { catatan });
   };
 
+  // Template 1/2: semua data (Kol > 1, Sudah DG to 2A, Potensi DG H+1, AGF Cukup, AGF Kurang),
+  // satu debitur dihitung sekali
   const reportRows = useMemo(
-    () => rowsLaporan.filter((row) => ["KUM", "KUR"].includes(row.produk)),
-    [rowsLaporan],
+    () =>
+      satukanDebitur(
+        [...allRows, ...barisTambahan].sort((a, b) => urutSumber(a) - urutSumber(b)),
+        selections,
+      ).filter((row) => ["KUM", "KUR"].includes(row.produk)),
+    [allRows, barisTambahan, selections],
   );
 
   const reportText = useMemo(() => {
@@ -1002,6 +1207,10 @@ function LaporanUpgradePage({ pengawas = false }) {
             {twoARecords[0] && twoARecords[0].tanggal_data !== today
               ? ` · Data Kol > 1 disimpan ${getDisplayDate(twoARecords[0].tanggal_data)}`
               : ""}
+          </p>
+          <p className="mt-1 text-xs text-zinc-500">
+            Kol &gt; 1, Easy Call, Potensi DG H+1, AGF Cukup, dan AGF Kurang dihitung satu per debitur.
+            {barisTambahan.length ? ` ${barisTambahan.length} debitur upgrade dari AGF ikut di template.` : ""}
           </p>
         </div>
 

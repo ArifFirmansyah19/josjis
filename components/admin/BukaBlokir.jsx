@@ -7,9 +7,10 @@ import { LapisKembali } from "@/lib/kembali";
 import { fetchMksOptions, resolveUnit } from "@/app/admin/pk/components/pkData";
 
 /*
- * Buka blokir dari data AGF Cukup Belum Posting, 2A, dan Easy Call.
- * Halaman dibungkus <BukaBlokirProvider>, lalu setiap data memasang <TombolBukaBlokir data={...} />.
- * data: { nama, norekPinjaman, norekTabungan, tunggakan, mks, unit: "JKK1" | "JKK2", sumber }
+ * Buka blokir dari data AGF Cukup Belum Posting, 2A, Easy Call, Pinjaman Aktif, atau isian manual.
+ * Halaman dibungkus <BukaBlokirProvider>, lalu setiap data memasang <TombolBukaBlokir data={...} />,
+ * atau memakai useBukaBlokir().bukaBanyak([...]) untuk beberapa debitur berurutan.
+ * data: { nama, norekPinjaman, norekTabungan, tunggakan, mks, unit: kode unit, sumber }
  */
 
 const Konteks = createContext(null);
@@ -46,8 +47,12 @@ export function cocokkanMks(nama, daftar) {
 
 export function BukaBlokirProvider({ children }) {
   const [terbuka, setTerbuka] = useState({}); // rekening pinjaman yang blokirannya belum ditutup
-  const [data, setData] = useState(null);
+  // antrian debitur yang akan dibuka blokirnya (satu formulir per debitur)
+  const [antrian, setAntrian] = useState([]);
+  const [urutan, setUrutan] = useState({ ke: 0, dari: 0 });
+  const data = antrian[0] || null;
   const [pesan, setPesan] = useState("");
+  const [jumlahTersimpan, setJumlahTersimpan] = useState(0);
 
   useEffect(() => {
     let aktif = true;
@@ -73,20 +78,47 @@ export function BukaBlokirProvider({ children }) {
     return () => window.clearTimeout(t);
   }, [pesan]);
 
-  const buka = useCallback((d) => setData(d), []);
-  const nilai = useMemo(() => ({ terbuka, buka }), [terbuka, buka]);
+  const buka = useCallback((d) => {
+    setAntrian([d]);
+    setUrutan({ ke: 1, dari: 1 });
+    setJumlahTersimpan(0);
+  }, []);
+  const bukaBanyak = useCallback((daftar) => {
+    const list = (daftar || []).filter(Boolean);
+    if (!list.length) return;
+    setAntrian(list);
+    setUrutan({ ke: 1, dari: list.length });
+    setJumlahTersimpan(0);
+  }, []);
+  const lanjut = useCallback(() => {
+    setAntrian((a) => a.slice(1));
+    setUrutan((u) => ({ ...u, ke: u.ke + 1 }));
+  }, []);
+  const nilai = useMemo(() => ({ terbuka, buka, bukaBanyak }), [terbuka, buka, bukaBanyak]);
 
   return (
     <Konteks.Provider value={nilai}>
       {children}
       {data ? (
         <FormBukaBlokir
+          key={`${urutan.ke}-${data.norekPinjaman || ""}`}
           data={data}
-          onClose={() => setData(null)}
+          urutan={urutan.dari > 1 ? urutan : null}
+          onClose={() => {
+            // "Lewati" untuk debitur ini; antrian berikutnya tetap dibuka
+            if (antrian.length > 1) lanjut();
+            else setAntrian([]);
+          }}
           onTersimpan={(row) => {
-            setData(null);
             setTerbuka((t) => ({ ...t, [row.nomor_rekening_pinjaman]: true }));
-            setPesan(`Blokiran ${row.nama_debitur} masuk ke List Pembukaan Blokir.`);
+            const total = jumlahTersimpan + 1;
+            setJumlahTersimpan(total);
+            setPesan(
+              urutan.dari > 1
+                ? `${total} blokiran masuk ke List Pembukaan Blokir.`
+                : `Blokiran ${row.nama_debitur} masuk ke List Pembukaan Blokir.`,
+            );
+            lanjut();
           }}
         />
       ) : null}
@@ -105,6 +137,11 @@ export function BukaBlokirProvider({ children }) {
 
 const gayaTombol =
   "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold";
+
+/** { terbuka, buka(data), bukaBanyak([data]) }; null di luar BukaBlokirProvider. */
+export function useBukaBlokir() {
+  return useContext(Konteks);
+}
 
 export function TombolBukaBlokir({ data, className = "" }) {
   const { terbuka, buka } = useContext(Konteks);
@@ -164,10 +201,16 @@ function Nominal({ label, nilai, onUbah, ...props }) {
  * Isian buka blokir. Dengan `row` berarti mengubah data yang sudah tersimpan,
  * dengan `data` berarti data baru dari baris AGF / 2A / Easy Call.
  */
-export function FormBukaBlokir({ data, row, unitKode, onClose, onTersimpan }) {
+export function FormBukaBlokir({ data, row, unitKode, urutan, onClose, onTersimpan }) {
   const [awal, setAwal] = useState(Number(row?.blokiran_awal) || 0);
   const [dibuka, setDibuka] = useState(Number(row?.blokiran_dibuka) || 0);
-  const [keterangan, setKeterangan] = useState(row ? row.tujuan_bb || "" : `Angsuran, dari ${data.sumber}`);
+  const [keterangan, setKeterangan] = useState(
+    row ? row.tujuan_bb || "" : data?.sumber ? `Angsuran, dari ${data.sumber}` : "Angsuran",
+  );
+  // data debitur baru bisa diisi / dibetulkan (wajib untuk isian manual)
+  const [namaIsi, setNamaIsi] = useState(bersih(data?.nama));
+  const [pinjamanIsi, setPinjamanIsi] = useState(bersih(data?.norekPinjaman));
+  const [tabunganIsi, setTabunganIsi] = useState(bersih(data?.norekTabungan));
   const [daftarMks, setDaftarMks] = useState(null);
   const [mks, setMks] = useState("");
   const [simpan, setSimpan] = useState(false);
@@ -191,7 +234,7 @@ export function FormBukaBlokir({ data, row, unitKode, onClose, onTersimpan }) {
     };
   }, [unit, namaMks]);
 
-  const nama = row?.nama_debitur || bersih(data?.nama);
+  const nama = row?.nama_debitur || bersih(namaIsi);
   const lebih = dibuka > awal;
   const tutup = () => !simpan && onClose();
 
@@ -209,8 +252,8 @@ export function FormBukaBlokir({ data, row, unitKode, onClose, onTersimpan }) {
               unit_kode: unit,
               mks_id: mks,
               nama_debitur: nama,
-              nomor_rekening_pinjaman: bersih(data.norekPinjaman),
-              nomor_rekening_tabungan: bersih(data.norekTabungan),
+              nomor_rekening_pinjaman: bersih(pinjamanIsi),
+              nomor_rekening_tabungan: bersih(tabunganIsi),
             }),
       );
     } catch (err) {
@@ -237,12 +280,16 @@ export function FormBukaBlokir({ data, row, unitKode, onClose, onTersimpan }) {
       >
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3.5">
           <div className="min-w-0">
-            <h3 className="text-base font-bold text-zinc-900">{row ? "Ubah data blokir" : "Buka blokir"}</h3>
-            <p className="mt-0.5 break-words text-sm font-semibold text-zinc-700">{nama || "-"}</p>
-            <p className="mt-0.5 break-words text-xs text-zinc-500">
-              Pinjaman {row?.nomor_rekening_pinjaman || bersih(data?.norekPinjaman) || "-"}
-              {", "}tabungan {row?.nomor_rekening_tabungan || bersih(data?.norekTabungan) || "-"}
-            </p>
+            <h3 className="text-base font-bold text-zinc-900">
+              {row ? "Ubah data blokir" : "Buka blokir"}
+              {urutan ? <span className="ml-2 text-xs font-semibold text-zinc-500">{urutan.ke} dari {urutan.dari}</span> : null}
+            </h3>
+            <p className="mt-0.5 break-words text-sm font-semibold text-zinc-700">{nama || "Debitur baru"}</p>
+            {row ? (
+              <p className="mt-0.5 break-words text-xs text-zinc-500">
+                Pinjaman {row.nomor_rekening_pinjaman || "-"}, tabungan {row.nomor_rekening_tabungan || "-"}
+              </p>
+            ) : null}
             {data?.tunggakan ? <p className="mt-0.5 text-xs text-zinc-500">Tunggakan {rp(data.tunggakan)}</p> : null}
           </div>
           <button type="button" onClick={tutup} aria-label="Tutup" className="-mr-1 rounded-lg p-2 text-zinc-500 hover:bg-zinc-100">
@@ -251,7 +298,25 @@ export function FormBukaBlokir({ data, row, unitKode, onClose, onTersimpan }) {
         </div>
 
         <div className="space-y-4 px-4 pt-4">
-          <Nominal label="Blokiran awal" nilai={awal} onUbah={setAwal} autoFocus />
+          {row ? null : (
+            <>
+              <label className="block">
+                <span className="mb-1 block text-sm font-semibold text-zinc-800">Nama debitur</span>
+                <input value={namaIsi} maxLength={200} onChange={(e) => setNamaIsi(e.target.value)} required autoFocus={!namaIsi} className={isian} />
+              </label>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-sm font-semibold text-zinc-800">Rekening pinjaman</span>
+                  <input value={pinjamanIsi} inputMode="numeric" maxLength={100} onChange={(e) => setPinjamanIsi(e.target.value)} required className={`${isian} font-mono`} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-sm font-semibold text-zinc-800">Rekening tabungan</span>
+                  <input value={tabunganIsi} inputMode="numeric" maxLength={100} onChange={(e) => setTabunganIsi(e.target.value)} className={`${isian} font-mono`} />
+                </label>
+              </div>
+            </>
+          )}
+          <Nominal label="Blokiran awal" nilai={awal} onUbah={setAwal} autoFocus={Boolean(row || namaIsi)} />
           <div>
             <Nominal label="Nominal buka blokir" nilai={dibuka} onUbah={setDibuka} aria-invalid={lebih} />
             {lebih ? <p className="mt-1 text-xs font-medium text-red-700">Tidak boleh lebih besar dari blokiran awal.</p> : null}
@@ -287,12 +352,22 @@ export function FormBukaBlokir({ data, row, unitKode, onClose, onTersimpan }) {
           ) : null}
           <button
             type="submit"
-            disabled={simpan || !awal || !dibuka || lebih || (!row && !mks)}
+            disabled={simpan || !awal || !dibuka || lebih || (!row && (!mks || !bersih(namaIsi) || !bersih(pinjamanIsi)))}
             className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#174C40] text-sm font-bold text-white hover:bg-[#123d33] disabled:opacity-50"
           >
             {simpan ? <Loader2 size={17} className="animate-spin" /> : null}
-            Simpan
+            Simpan{urutan && urutan.ke < urutan.dari ? " dan lanjut" : ""}
           </button>
+          {urutan && urutan.ke < urutan.dari ? (
+            <button
+              type="button"
+              onClick={tutup}
+              disabled={simpan}
+              className="h-11 w-full rounded-lg text-sm font-semibold text-zinc-600 hover:bg-zinc-100"
+            >
+              Lewati debitur ini
+            </button>
+          ) : null}
         </div>
       </form>
     </div>

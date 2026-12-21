@@ -55,6 +55,8 @@ const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 const SUMBER_LABEL = {
   SERAH_TERIMA_AGUNAN_LUNAS: "Penyerahan agunan",
+  PK: "Nomor PK",
+  LMAP: "Underlying LMAP",
 };
 
 // Cache tingkat modul: bertahan selama pindah halaman tanpa reload
@@ -672,7 +674,9 @@ function SuratForm({
   onSubmit,
 }) {
   const editing = Boolean(item);
-  const linked = editing && item.sumber && item.sumber !== "MANUAL";
+  // PK dan LMAP diubah dari halamannya sendiri; penyerahan agunan lunas boleh diubah di sini
+  const serahTerima = editing && item.sumber === "SERAH_TERIMA_AGUNAN_LUNAS";
+  const linked = editing && item.sumber && item.sumber !== "MANUAL" && !serahTerima;
   const [tanggal, setTanggal] = useState(item?.tanggal || todayStr());
   const [keterangan, setKeterangan] = useState(item?.keterangan || "");
   const [tujuan, setTujuan] = useState(item?.tujuan || "");
@@ -753,8 +757,16 @@ function SuratForm({
         {linked && (
           <div className="flex gap-2 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
             <Link2 className="mt-0.5 h-4 w-4 shrink-0" />
-            Nomor dan tanggal surat ini terhubung dengan data penyerahan agunan,
-            jadi hanya keterangan dan tujuan yang bisa diubah.
+            Nomor dan tanggal surat ini terhubung dengan {(SUMBER_LABEL[item.sumber] || "data lain").toLowerCase()},
+            jadi ubah dari halaman asalnya. Keterangan dan tujuan tetap bisa diubah di sini.
+          </div>
+        )}
+        {serahTerima && (
+          <div className="flex gap-2 rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900">
+            <Link2 className="mt-0.5 h-4 w-4 shrink-0" />
+            Surat ini dipakai data serah terima agunan lunas. Bila nomor atau tanggal
+            diubah, nomor BAST dan tanggal penyerahannya ikut berubah. Nomor lama
+            langsung bisa dipakai lagi.
           </div>
         )}
 
@@ -1682,8 +1694,8 @@ export default function SuratKeluarPage() {
             {confirm.item.keterangan}
           </p>
           <p className="mt-3 text-sm leading-relaxed text-zinc-600">
-            Surat dihapus permanen. Nomornya tidak dipakai ulang otomatis, jadi
-            urutan nomor akan memiliki jeda. Surat yang masih terhubung dengan
+            Surat dihapus permanen. Nomornya langsung dipakai lagi untuk surat
+            berikutnya yang dibuat otomatis. Surat yang masih terhubung dengan
             data penyerahan agunan tidak bisa dihapus dari sini.
           </p>
         </ModalShell>

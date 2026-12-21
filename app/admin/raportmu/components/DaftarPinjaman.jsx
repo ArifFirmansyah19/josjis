@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, FileText, Search } from "lucide-react";
+import { Download, FileText, LockOpen, Search } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { daftarPinjaman, jatuhTempoBerikutnya } from "@/lib/raportmu-lokal";
 import DetailPinjaman, { LABEL_UNIT, angka, juta, rupiah, tanggal } from "./DetailPinjaman";
@@ -9,6 +9,18 @@ import { gabungLabelUnit, namaUnit } from "@/lib/unit";
 import PilihAdvis from "@/components/admin/PilihAdvis";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
 import { JENIS_ADVIS, JENIS_ADVIS_MKS } from "@/lib/advis-titipan";
+import { BukaBlokirProvider, TombolBukaBlokir, useBukaBlokir } from "@/components/admin/BukaBlokir";
+
+// data untuk formulir buka blokir (List Pembukaan Blokir)
+const untukBlokir = (b) => ({
+  nama: b.nama,
+  norekPinjaman: b.rekening,
+  norekTabungan: b.rekeningAgf,
+  tunggakan: b.tunggakan,
+  mks: b.mks,
+  unit: b.unit,
+  sumber: "Pinjaman Aktif",
+});
 
 const PER_HALAMAN = 25;
 const selectCls =
@@ -52,7 +64,18 @@ const untukAdvis = (b) => ({
   badeJuta: true,
   mbu: namaUnit(b.unit),
 });
-export default function DaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) {
+export default function DaftarPinjaman(props) {
+  // buka blokir hanya untuk Admin; akun MKS memakai menu Request Buka Blokir
+  if (props.pribadi) return <IsiDaftarPinjaman {...props} />;
+  return (
+    <BukaBlokirProvider>
+      <IsiDaftarPinjaman {...props} />
+    </BukaBlokirProvider>
+  );
+}
+
+function IsiDaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) {
+  const blokir = useBukaBlokir();
   const { activeUnit, units } = useUnit();
   const semua = useMemo(
     () => daftarPinjaman(raport).map((b) => ({ ...b, tempo: jatuhTempoBerikutnya(b.tanggalAngsuran) })),
@@ -396,7 +419,14 @@ export default function DaftarPinjaman({ raport, tempo = false, pribadi = false,
         </>
       )}
 
-      {detail ? <DetailPinjaman b={detail} onClose={() => setDetail(null)} onAdvis={bukaAdvis} /> : null}
+      {detail ? (
+        <DetailPinjaman
+          b={detail}
+          onClose={() => setDetail(null)}
+          onAdvis={bukaAdvis}
+          aksi={blokir ? <TombolBukaBlokir data={untukBlokir(detail)} className="!h-11 w-full !text-sm" /> : null}
+        />
+      ) : null}
       {advis ? <PilihAdvis data={advis} jenis={jenisAdvis} onClose={() => setAdvis(null)} /> : null}
       <ProsesTerpilih
         items={terpilih}
@@ -408,6 +438,30 @@ export default function DaftarPinjaman({ raport, tempo = false, pribadi = false,
         }
         teksHapus=""
         onKosongkan={() => setDipilih(new Set())}
+        aksiLain={
+          blokir
+            ? {
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <LockOpen size={15} /> Blokir
+                  </span>
+                ),
+                judul: "Buka blokir debitur yang dipilih",
+                onClick: () => {
+                  const pilih = semua.filter((b) => dipilih.has(b.key));
+                  const belum = pilih.filter((b) => !blokir.terbuka[String(b.rekening ?? "").trim()]);
+                  if (!belum.length) {
+                    window.alert("Semua debitur yang dipilih sudah ada di List Pembukaan Blokir.");
+                    return;
+                  }
+                  if (belum.length < pilih.length) {
+                    window.alert(`${pilih.length - belum.length} debitur sudah ada di List Pembukaan Blokir dan dilewati.`);
+                  }
+                  blokir.bukaBanyak(belum.map(untukBlokir));
+                },
+              }
+            : null
+        }
       />
     </div>
   );

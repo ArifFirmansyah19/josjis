@@ -23,6 +23,7 @@ import {
   CalendarDays,
   CreditCard,
   LoaderCircle,
+  Pencil,
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
@@ -1700,6 +1701,24 @@ export default function PenyerahanAgunanLunasPage() {
                   ) : null}
                 </div>
 
+                {isAdmin && !isPindah(detail) ? (
+                  <UbahNomorSurat
+                    key={`${detail.id}-${detail.nomor_urut_surat}`}
+                    detail={detail}
+                    onTersimpan={(baru, lama) => {
+                      listCache.clear();
+                      extraCache.delete(baru.id);
+                      setData((rows) => rows.map((r) => (r.id === baru.id ? { ...r, ...baru } : r)));
+                      setDetail((cur) => (cur && cur.id === baru.id ? { ...cur, ...baru } : cur));
+                      showToast(
+                        lama !== baru.nomor_urut_surat
+                          ? `Nomor surat diubah dari ${lama} ke ${baru.nomor_urut_surat}. Surat Keluar ikut berubah, nomor ${lama} bisa dipakai lagi.`
+                          : "Tanggal penyerahan diperbarui. Surat Keluar ikut berubah.",
+                      );
+                    }}
+                  />
+                ) : null}
+
                 {detailExtraLoading && !detail.data_lengkap ? (
                   <div
                     className="space-y-2 border-t border-zinc-100 px-4 py-4 sm:px-6"
@@ -2023,6 +2042,117 @@ function FullDataSection({ ringkasan }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Ubah nomor urut & tanggal surat keluar dari halaman serah terima (Surat Keluar ikut berubah). */
+function UbahNomorSurat({ detail, onTersimpan }) {
+  const [buka, setBuka] = useState(false);
+  const [nomor, setNomor] = useState(detail.nomor_urut_surat == null ? "" : String(detail.nomor_urut_surat));
+  const [tanggal, setTanggal] = useState(detail.tanggal_penyerahan || "");
+  const [simpan, setSimpan] = useState(false);
+  const [gagal, setGagal] = useState("");
+  const tahun = detail.tahun_surat || Number(String(detail.tanggal_penyerahan || "").slice(0, 4)) || null;
+
+  async function kirim(event) {
+    event.preventDefault();
+    const n = Number(nomor);
+    if (!Number.isInteger(n) || n < 1) return setGagal("Nomor surat harus angka bulat minimal 1.");
+    if (!tanggal) return setGagal("Tanggal wajib diisi.");
+    if (tahun && Number(tanggal.slice(0, 4)) !== tahun && detail.nomor_urut_surat != null)
+      return setGagal(`Tanggal harus tetap di tahun ${tahun} (sesuai tahun nomor surat).`);
+    setGagal("");
+    setSimpan(true);
+    try {
+      const { error } = await supabase.rpc("ubah_nomor_serah_terima_agunan_lunas", {
+        p_id: detail.id,
+        p_nomor: n,
+        p_tanggal: tanggal,
+      });
+      if (error) throw error;
+      const { data: baru, error: err2 } = await supabase
+        .from("serah_terima_agunan_lunas")
+        .select(`${LIST_COLUMNS}, data_lengkap`)
+        .eq("id", detail.id)
+        .maybeSingle();
+      if (err2) throw err2;
+      setBuka(false);
+      onTersimpan(baru || { id: detail.id, nomor_urut_surat: n, tanggal_penyerahan: tanggal }, detail.nomor_urut_surat);
+    } catch (err) {
+      setGagal(friendlyError(err, "Nomor surat gagal diubah."));
+    } finally {
+      setSimpan(false);
+    }
+  }
+
+  if (!buka) {
+    return (
+      <div className="border-t border-zinc-100 px-4 py-3 sm:px-6">
+        <button
+          type="button"
+          onClick={() => setBuka(true)}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+        >
+          <Pencil className="h-4 w-4" /> Ubah nomor surat
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={kirim} className="space-y-3 border-t border-zinc-100 px-4 py-4 sm:px-6">
+      <p className="text-sm font-semibold text-zinc-900">Ubah nomor surat</p>
+      <p className="text-xs leading-relaxed text-zinc-500">
+        Nomor di Surat Keluar dan nomor BAST ikut berubah. Nomor lama langsung bisa dipakai lagi.
+        File bukti yang sudah diunggah tidak berubah.
+      </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium text-zinc-700">Nomor urut surat</span>
+          <input
+            inputMode="numeric"
+            value={nomor}
+            disabled={simpan}
+            onChange={(e) => setNomor(e.target.value.replace(/\D/g, "").slice(0, 7))}
+            className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-base outline-none focus:border-[#174C40] focus:ring-2 focus:ring-[#174C40]/20 sm:text-sm"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium text-zinc-700">Tanggal penyerahan</span>
+          <input
+            type="date"
+            value={tanggal}
+            disabled={simpan}
+            min={tahun && detail.nomor_urut_surat != null ? `${tahun}-01-01` : undefined}
+            max={tahun && detail.nomor_urut_surat != null ? `${tahun}-12-31` : undefined}
+            onChange={(e) => setTanggal(e.target.value)}
+            className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-base outline-none focus:border-[#174C40] focus:ring-2 focus:ring-[#174C40]/20 sm:text-sm"
+          />
+        </label>
+      </div>
+      {gagal ? (
+        <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+          {gagal}
+        </p>
+      ) : null}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setBuka(false)}
+          disabled={simpan}
+          className="min-h-11 flex-1 rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 sm:flex-none"
+        >
+          Batal
+        </button>
+        <button
+          type="submit"
+          disabled={simpan}
+          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#174C40] px-5 text-sm font-semibold text-white hover:bg-[#10382F] disabled:opacity-60 sm:flex-none"
+        >
+          {simpan ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
+          Simpan nomor
+        </button>
+      </div>
+    </form>
   );
 }
 
