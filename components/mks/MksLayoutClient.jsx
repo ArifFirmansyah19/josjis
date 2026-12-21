@@ -87,6 +87,7 @@ const MENU_PENGAWAS = [
       { label: "Laporan Upgrade", href: "/pengawas/laporan-upgrade", icon: TrendingUp },
       { label: "AGF Kurang", href: "/pengawas/agf-kurang", icon: Wallet },
       { label: "Komitmen DG to 2A", href: "/pengawas/komitmen-dg2a", icon: TrendingDown },
+      { label: "Cover AJK", href: "/pengawas/cover-ajk", icon: ShieldCheck },
       { label: "Rekap Produktivitas Mikro", href: "/pengawas/rekap", icon: BarChart3 },
       { label: "Pengaturan", href: "/pengawas/pengaturan", icon: Settings },
     ],

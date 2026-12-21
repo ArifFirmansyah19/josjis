@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, CalendarDays, ChevronRight, Coins, Loader2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { BarChart3, CalendarDays, ChevronRight, Coins, Loader2, ShieldCheck, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { ambilPipeline, bulanKini, hitungPipeline, juta, namaBulan } from "@/components/pipeline/pipelineData";
 
 const MENU = [
@@ -12,6 +12,7 @@ const MENU = [
   { href: "/pengawas/laporan-upgrade", nama: "Laporan Upgrade", icon: TrendingUp },
   { href: "/pengawas/agf-kurang", nama: "AGF Kurang", icon: Coins },
   { href: "/pengawas/komitmen-dg2a", nama: "Komitmen DG to 2A", icon: TrendingDown },
+  { href: "/pengawas/cover-ajk", nama: "Cover AJK", icon: ShieldCheck },
   { href: "/pengawas/rekap", nama: "Rekap Produktivitas Mikro", icon: BarChart3 },
 ];
 

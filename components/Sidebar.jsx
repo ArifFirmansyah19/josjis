@@ -141,6 +141,7 @@ const menuSections = [
     items: [
       { label: "Order AII MAGI", href: "/admin/order-asuransi/aii-magi", icon: ShieldCheck },
       { label: "Order Asuransi Kebakaran (AII)", href: "/admin/order-asuransi/kebakaran-aii", icon: Flame },
+      { label: "Cover AJK", href: "/admin/cover-ajk", icon: ShieldCheck },
     ],
   },
   {
