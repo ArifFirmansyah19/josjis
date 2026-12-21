@@ -5,7 +5,6 @@ import { AlertTriangle, CheckCheck, CheckCircle2, Download, FileSpreadsheet, Loa
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { STATUS, bacaFile, buatExcel, posisi, tampilan, teksJumlahPerUnit } from "./agfKurang";
-import { simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
 
 const isian =
   "h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base text-zinc-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm";
@@ -149,8 +148,6 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
   const [cari, setCari] = useState("");
   const [mks, setMks] = useState("");
   const [saring, setSaring] = useState("");
-  // status terakhir di database, untuk tahu status mana yang berubah saat disimpan
-  const statusServer = useRef({});
 
   const muat = useCallback(async () => {
     setGalat("");
@@ -164,7 +161,6 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
       setGalat("Data gagal dimuat. Periksa koneksi internet, lalu coba lagi.");
       return;
     }
-    statusServer.current = Object.fromEntries(baris.map((b) => [b.id, { status: b.status, rekening: b.rekening }]));
     setData({ unit, baris: baris.map((b) => ({ ...b, t: tampilan(b.data) })) });
     setIsi(Object.fromEntries(baris.map((b) => [b.id, { status: b.status, keterangan: b.keterangan || "", ubah: false }])));
   }, [unit]);
@@ -269,7 +265,6 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
           return baru;
         });
       }
-      await sinkronUpgrade(ubahan);
       if (!diam) setPesan({ teks: `${ubahan.length} isian tersimpan.` });
       return true;
     } catch (err) {
@@ -278,33 +273,6 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
       return false;
     } finally {
       setProses("");
-    }
-  }
-
-  /**
-   * UPGRADE KOL 1 ikut tercatat di Laporan Upgrade (Kol > 1, Easy Call, Potensi DG) dan AGF Cukup
-   * sebagai Pendebetan AGF bila di sana belum ada upgrade; mengganti UPGRADE KOL 1 menjadi STAY KOL 2A
-   * atau kosong membatalkannya.
-   */
-  async function sinkronUpgrade(ubahan) {
-    const berubah = ubahan
-      .map(([id, s]) => ({ id, status: s.status || null, lama: statusServer.current[id] }))
-      .filter((u) => u.lama && (u.lama.status || null) !== u.status);
-    berubah.forEach((u) => (statusServer.current[u.id] = { ...u.lama, status: u.status }));
-    if (!berubah.length) return;
-    try {
-      let unitId = activeUnit.id;
-      if (!unitId) {
-        const { data: u } = await supabase.from("unit").select("id").eq("kode_unit", unit).maybeSingle();
-        unitId = u?.id;
-      }
-      const naik = berubah.filter((u) => u.status === "UPGRADE KOL 1").map((u) => u.lama.rekening);
-      const batal = berubah.filter((u) => u.lama.status === "UPGRADE KOL 1" && u.status !== "UPGRADE KOL 1").map((u) => u.lama.rekening);
-      if (naik.length) await simpanUpgradeTerpadu({ unitId, rekening: naik, kategori: "DEBET_AGF", sumber: "AGF_KURANG", timpa: false });
-      if (batal.length) await simpanUpgradeTerpadu({ unitId, rekening: batal, kategori: null, sumber: "AGF_KURANG" });
-    } catch (err) {
-      // status AGF Kurang tetap tersimpan; hanya penyatuan ke data lain yang gagal
-      console.error("Upgrade terpadu AGF Kurang:", err);
     }
   }
 

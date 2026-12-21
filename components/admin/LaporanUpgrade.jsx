@@ -725,7 +725,6 @@ function LaporanUpgradePage({ pengawas = false }) {
   }, [loadData]);
 
   const agfPeta = useMemo(() => new Map(agfRows.map((r) => [normRek(r.rekening_pinjaman), r])), [agfRows]);
-  const kurangPeta = useMemo(() => new Map(kurangRows.map((r) => [normRek(r.rekening), r])), [kurangRows]);
 
   // tunggakan memakai data AGF Cukup (lebih baru) bila debiturnya ada di sana
   const pakaiTunggakanAgf = useCallback(
@@ -761,7 +760,7 @@ function LaporanUpgradePage({ pengawas = false }) {
     [twoARows, easyCallRows],
   );
 
-  // debitur AGF Cukup / AGF Kurang yang sudah upgrade tetapi tidak ada di Kol > 1 maupun Easy Call
+  // debitur AGF Cukup yang sudah upgrade tetapi tidak ada di Kol > 1 maupun Easy Call
   const barisTambahan = useMemo(() => {
     const ada = new Set(allRows.map((row) => normRek(row.rekening)).filter(Boolean));
     const hasil = [];
@@ -784,31 +783,12 @@ function LaporanUpgradePage({ pengawas = false }) {
         kategori,
       });
     });
-    kurangRows.forEach((r) => {
-      const rek = normRek(r.rekening);
-      if (!rek || ada.has(rek) || r.status !== "UPGRADE KOL 1") return;
-      ada.add(rek);
-      const d = Array.isArray(r.data) ? r.data : [];
-      const produk = clean(d[15]).toUpperCase();
-      hasil.push({
-        key: `kurang:${r.id}`,
-        sumber_data: "AGF_KURANG",
-        nama: clean(d[4]) || "-",
-        rekening: r.rekening,
-        rekening_agf: clean(d[24]),
-        bade: toNumber(d[5]),
-        total_tagihan: toNumber(d[10]),
-        produk: produk.includes("KUM") ? "KUM" : produk.includes("KUR") ? "KUR" : "LAINNYA",
-        kol: clean(d[14]),
-        mks: clean(d[38]),
-        kategori: kategoriBaris("DEBET_AGF", d[14], produk),
-      });
-    });
+    // AGF Kurang "UPGRADE KOL 1" bukan upgrade yang sudah terjadi, jadi tidak ikut dihitung
     return hasil;
-  }, [allRows, agfRows, kurangRows]);
+  }, [allRows, agfRows]);
 
   /*
-   * Pilihan yang dipakai: pilihan Laporan Upgrade, lalu upgrade dari AGF Cukup / AGF Kurang
+   * Pilihan yang dipakai: pilihan Laporan Upgrade, lalu upgrade dari AGF Cukup
    * untuk debitur yang sama (data yang diunggah sebelum penyatuan).
    */
   const selections = useMemo(() => {
@@ -819,19 +799,14 @@ function LaporanUpgradePage({ pengawas = false }) {
       const rek = normRek(row.rekening);
       const agf = agfPeta.get(rek);
       const dariAgf = agf ? kategoriDariAgf(agf) : null;
-      const kurang = kurangPeta.get(rek);
-      const kategori = dariAgf
-        ? kategoriBaris(dariAgf, row.kol, row.produk)
-        : kurang?.status === "UPGRADE KOL 1"
-          ? kategoriBaris("DEBET_AGF", row.kol, row.produk)
-          : null;
+      const kategori = dariAgf ? kategoriBaris(dariAgf, row.kol, row.produk) : null;
       if (kategori) hasil[row.key] = { kategori, perlu_diperiksa: false, catatan: "" };
     });
     barisTambahan.forEach((row) => {
       hasil[row.key] = { kategori: row.kategori, perlu_diperiksa: false, catatan: "" };
     });
     return hasil;
-  }, [selectionsDb, allRows, barisTambahan, agfPeta, kurangPeta]);
+  }, [selectionsDb, allRows, barisTambahan, agfPeta]);
 
   /** Setelah upgrade satu debitur disimpan: baris lain dengan rekening sama ikut berubah di layar. */
   const samakanDebitur = (rekening, kategori) => {
@@ -1215,7 +1190,7 @@ function LaporanUpgradePage({ pengawas = false }) {
               : ""}
           </p>
           <p className="mt-1 text-xs text-zinc-500">
-            Kol &gt; 1, Easy Call, Potensi DG H+1, AGF Cukup, dan AGF Kurang dihitung satu per debitur.
+            Kol &gt; 1, Easy Call, Potensi DG H+1, dan AGF Cukup dihitung satu per debitur.
             {barisTambahan.length ? ` ${barisTambahan.length} debitur upgrade dari AGF ikut di template.` : ""}
           </p>
         </div>
