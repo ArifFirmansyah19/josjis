@@ -23,23 +23,14 @@ import {
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
 import { angkaRupiah, bacaTitipanAdvis, namaFileAdvis } from "@/lib/advis-titipan";
 import { supabase } from "@/lib/supabase";
+import { daftarDinamis } from "@/lib/unit";
 
 /* =========================================================
    KONSTANTA DATA 2A
 ========================================================= */
 
-const UNITS = [
-  {
-    id: "e2b50285-3bd4-4f78-bbde-c299f92ae1e8",
-    kode: "JKK1",
-    name: "Jambi Kuamang Kuning 1",
-  },
-  {
-    id: "0baec32b-1845-45f3-bcc0-d2202b0b5976",
-    kode: "JKK2",
-    name: "Jambi Kuamang Kuning 2",
-  },
-];
+// Unit dari Master Data > Unit
+const UNITS = daftarDinamis((u) => ({ id: u.id, kode: u.value, name: u.name }));
 
 const INDEX_2A = {
   norekPinjaman: 5,

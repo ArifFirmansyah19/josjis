@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { LapisKembali } from "@/lib/kembali";
+import { namaPendekUnit, namaUnit } from "@/lib/unit";
 
 const today = () => {
   const d = new Date();
@@ -915,7 +916,6 @@ export default function BastNotarisPage() {
         supabase
           .from("unit")
           .select("id,nama_unit,kode_unit")
-          .in("kode_unit", ["JKK1", "JKK2"])
           .eq("status", "AKTIF")
           .order("kode_unit"),
 
@@ -975,13 +975,10 @@ export default function BastNotarisPage() {
 
   const { hari, tanggal: tanggalPanjang } = hariTanggal(tanggal);
 
-  const lokasiUnit =
-    unit?.kode_unit === "JKK2"
-      ? "Jambi Kuamang Kuning 2"
-      : "Jambi Kuamang Kuning 1";
+  // nama unit dari Master Data > Unit
+  const lokasiUnit = unit?.nama_unit || namaUnit(unit?.kode_unit);
 
-  const unitLabel =
-    unit?.kode_unit === "JKK2" ? "Kuamang Kuning 2" : "Kuamang Kuning 1";
+  const unitLabel = namaPendekUnit(unit?.kode_unit);
 
   const nomorSurat =
     nomorMode === "manual"

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, Building2, Loader2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import { labelUnit } from "@/lib/unit";
 
 /*
  * Proses data di cabang: agunan hasil order yang sudah sampai di unit dipindahkan dari
@@ -151,7 +152,7 @@ export default function ProsesCabang({ items, kodeUnit, onClose, onSelesai }) {
           <div>
             <h3 className="text-base font-bold text-slate-900">Proses data di cabang</h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Data pindah dari History ke data agunan {kodeUnit.replace("JKK", "JKK ")}. PDF di folder ini tetap ada.
+              Data pindah dari History ke data agunan {labelUnit(kodeUnit)}. PDF di folder ini tetap ada.
             </p>
           </div>
           <button type="button" onClick={tutup} disabled={proses} aria-label="Tutup" className="rounded-full bg-slate-100 p-2 text-slate-600 hover:bg-slate-200">

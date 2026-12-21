@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { OPSI_AWAL, dataDariPk, limitJuta, susunMemo } from "./memoText";
 import { LapisKembali, useKembali } from "@/lib/kembali";
+import { cariUnit, daftarUnit, warnaUnit } from "@/lib/unit";
 
 const STORAGE_KEY = "josjis_memo_aktivasi";
 
@@ -40,10 +41,19 @@ function simpanMemo(items) {
   }
 }
 
-const UNIT_GAYA = {
-  JKK1: { label: "JKK 1", nama: "Kuamang Kuning 1", tone: "bg-sky-100 text-sky-800 ring-sky-200", garis: "border-l-sky-500" },
-  JKK2: { label: "JKK 2", nama: "Kuamang Kuning 2", tone: "bg-amber-100 text-amber-800 ring-amber-200", garis: "border-l-amber-500" },
-};
+// label, nama & warna unit dari Master Data > Unit
+const GARIS = ["border-l-sky-500", "border-l-amber-500", "border-l-violet-500", "border-l-emerald-500", "border-l-rose-500"];
+const UNIT_GAYA = new Proxy(
+  {},
+  {
+    get: (_, kode) => {
+      const u = cariUnit(kode);
+      if (!u) return undefined;
+      const i = Math.max(0, daftarUnit().findIndex((x) => x.value === u.value));
+      return { label: u.label, nama: u.shortName, tone: warnaUnit(u.value), garis: GARIS[i % GARIS.length] };
+    },
+  },
+);
 
 function UnitBadge({ unit }) {
   const g = UNIT_GAYA[unit];
@@ -401,7 +411,7 @@ function MemoModal({ unitKode, awal, onClose, onSave }) {
 
 export default function MemoAktivasiPage() {
   const { activeUnit } = useUnit();
-  const unitKode = activeUnit?.value || "JKK1";
+  const unitKode = activeUnit?.value || "";
   const [items, setItems] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [modal, setModal] = useState(null); // { awal } atau { awal: null }
@@ -482,11 +492,7 @@ export default function MemoAktivasiPage() {
       </div>
 
       <div className="flex gap-2 overflow-x-auto pb-1">
-        {[
-          ["JKK1", "JKK 1"],
-          ["JKK2", "JKK 2"],
-          ["SEMUA", "Semua"],
-        ].map(([k, l]) => {
+        {[...daftarUnit().map((u) => [u.value, u.label]), ["SEMUA", "Semua"]].map(([k, l]) => {
           const n = k === "SEMUA" ? items.length : items.filter((m) => m.unit === k).length;
           const aktif = filter === k;
           const g = UNIT_GAYA[k];

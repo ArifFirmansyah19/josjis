@@ -4,15 +4,10 @@ import {
   canAccessSerahTerimaUnit,
   requireSerahTerimaAuth,
 } from "@/lib/serah-terima-agunan-lunas-auth";
+import { kodeUnitDari } from "@/lib/unit-server";
 
 export const runtime = "nodejs";
 
-const UNIT_MAP: Record<string, string> = {
-  JKK1: "JKK1",
-  "11081A": "JKK1",
-  JKK2: "JKK2",
-  "11081B": "JKK2",
-};
 
 const clean = (value: unknown) => (value == null ? "" : String(value).trim());
 
@@ -23,9 +18,9 @@ const ok = (data: Record<string, unknown>, status = 200) =>
   NextResponse.json({ success: true, ...data }, { status });
 
 async function resolveUnit(input: string) {
-  const code = UNIT_MAP[input.toUpperCase()] || input.toUpperCase();
-
-  if (!["JKK1", "JKK2"].includes(code)) return null;
+  // kode/kode legacy/nama dari Master Data > Unit
+  const code = await kodeUnitDari(input);
+  if (!code) return null;
 
   const { data, error } = await supabaseAdmin
     .from("unit")

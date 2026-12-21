@@ -37,10 +37,11 @@ export async function simpanHasil(jenis, raport) {
   const { data: auth, error: authError } = await supabase.auth.getUser();
   if (authError || !auth?.user) throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
 
-  const { data: unit, error: unitError } = await supabase.from("unit").select("id, nama_unit").in("nama_unit", CABANG);
+  const { data: unit, error: unitError } = await supabase.from("unit").select("id, nama_unit").in("nama_unit", [...CABANG]);
   if (unitError) throw unitError;
   const idUnit = Object.fromEntries((unit || []).map((u) => [u.nama_unit, u.id]));
-  if (CABANG.some((c) => !idUnit[c])) throw new Error("Data unit JKK 1 atau JKK 2 tidak ditemukan.");
+  const hilang = CABANG.filter((c) => !idUnit[c]);
+  if (hilang.length) throw new Error(`Data unit ${hilang.join(", ")} tidak ditemukan di Master Data > Unit.`);
 
   const { data: mks, error: mksError } = await supabase
     .from("mks")

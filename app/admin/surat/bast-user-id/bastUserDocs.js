@@ -1,3 +1,4 @@
+import { cabangUnit, cariUnit, nomorUnit } from "@/lib/unit";
 // BAST User ID dan Password (PDF dan Word)
 
 const BULAN = [
@@ -8,11 +9,17 @@ const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jum’at", "Sabtu"]
 
 export const PREFIX_DEFAULT = "NRF.R02.JBI.UM.JKK";
 
-export const UNIT_KERJA = {
-  JKK1: "KCP Kuamang Kuning Unit 1",
-  JKK2: "KCP Kuamang Kuning Unit 2",
-  CABANG: "KCP Kuamang Kuning",
-};
+// "KCP Kuamang Kuning Unit 1" — nama cabang & nomor unit dari Master Data > Unit
+export const UNIT_KERJA = new Proxy(
+  {},
+  {
+    get: (_, kode) => {
+      if (kode === "CABANG") return cabangUnit();
+      const n = nomorUnit(cariUnit(kode)?.value || kode);
+      return `${cabangUnit(kode)}${n ? ` Unit ${n}` : ""}`;
+    },
+  },
+);
 
 export function tanggalPanjang(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));

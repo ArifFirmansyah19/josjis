@@ -18,6 +18,7 @@ import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
 
 import PkPickerModal, { PK_KOLOM_PICKER } from "./PkPickerModal";
 import { premiKalkulator } from "@/app/admin/pk/components/premiKalkulator";
+import { cariUnit, daftarUnit } from "@/lib/unit";
 
 // keterangan asuransi jiwa di surat
 const LABEL_ASURANSI = { MAGI: "AII MAGI", AFMS: "AMFS" };
@@ -93,7 +94,7 @@ function formatRupiah(value) {
 }
 
 const FORM_KOSONG = {
-  unitCode: "JKK1",
+  unitCode: "",
   penyeliaNama: "",
   penyeliaJabatan: "",
   penyeliaHp: "",
@@ -785,7 +786,7 @@ export default function Gcg({ onBack, mksId = null }) {
   const [metode, setMetode] = useState("manual");
   const [form, setForm] = useState(() => ({
     ...FORM_KOSONG,
-    unitCode: activeUnit?.value || "JKK1",
+    unitCode: activeUnit?.value || daftarUnit()[0]?.value || "",
     tanggalPk: todayLocal(),
     batasPencairan: tambahHari(todayLocal(), 1),
     tanggalSerah: todayLocal(),
@@ -859,7 +860,7 @@ export default function Gcg({ onBack, mksId = null }) {
 
   function choosePk(pk) {
     const kodeUnit =
-      Object.entries(UNIT_UUID).find(([, uuid]) => uuid === pk.unit_id)?.[0] ||
+      cariUnit(pk.unit_id)?.value ||
       "";
 
     setSelectedPk(pk);
@@ -1014,8 +1015,11 @@ export default function Gcg({ onBack, mksId = null }) {
                 disabled={terkunci}
                 className="min-h-12 w-full rounded-xl border border-zinc-200 bg-white disabled:bg-zinc-50 disabled:text-zinc-600 px-4 py-3 text-[15px] text-zinc-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
               >
-                <option value="JKK1">Kuamang Kuning 1</option>
-                <option value="JKK2">Kuamang Kuning 2</option>
+                {daftarUnit().map((u) => (
+                  <option key={u.value} value={u.value}>
+                    {u.shortName}
+                  </option>
+                ))}
               </select>
             </label>
 

@@ -1,3 +1,4 @@
+import { cariUnit, daftarUnit } from "@/lib/unit";
 export const RETENTION_DAYS = 42;
 export const MONTHS = [
   "Januari",
@@ -23,18 +24,17 @@ export const WEEKDAYS = [
   "Sabtu",
 ];
 export const WEEKDAYS_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-export const UNIT_INFO = {
-  JKK1: {
-    code: "11081A",
-    name: "Jambi Kuamang Kuning 1",
-    workUnit: "KCP KUAMANG KUNING 1",
+// Info unit dari Master Data > Unit (kode tak dikenal → unit pertama)
+export const UNIT_INFO = new Proxy(
+  {},
+  {
+    get: (_, kode) => {
+      const u = cariUnit(kode) || daftarUnit()[0];
+      if (!u) return undefined;
+      return { code: u.code, name: u.name, workUnit: `KCP ${u.shortName}`.toUpperCase() };
+    },
   },
-  JKK2: {
-    code: "11081B",
-    name: "Jambi Kuamang Kuning 2",
-    workUnit: "KCP KUAMANG KUNING 2",
-  },
-};
+);
 export const NATIONAL_HOLIDAYS_2026 = {
   "2026-01-01": "Tahun Baru Masehi",
   "2026-01-16": "Isra Mikraj Nabi Muhammad SAW",

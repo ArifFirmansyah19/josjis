@@ -5,6 +5,7 @@ import { Search, X, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import { daftarDinamis } from "@/lib/unit";
 
 /* ------------------------------------------------------------
  * Modal pencarian debitur dari Database PK.
@@ -14,7 +15,7 @@ import { LapisKembali } from "@/lib/kembali";
  * - jenisBoleh : daftar jenis pinjaman yang boleh dipilih,
  *                mis. ["KUR","KPP"]; kosong/null = semua jenis
  * - mksId      : bila diisi (akun MKS), hanya debitur milik MKS itu
- *                yang tampil dan tombol JKK 1/2 disembunyikan.
+ *                yang tampil dan tombol unit disembunyikan.
  *                Admin tidak mengisinya = semua debitur + bisa ganti unit.
  *
  * Opsional (untuk dokumen dengan syarat khusus, mis. SKM Agunan):
@@ -38,10 +39,8 @@ export const PK_KOLOM_PICKER = `
   alamat_pasangan_kabupaten
 `;
 
-const UNIT_PILIHAN = [
-  { label: "JKK 1", uuid: "e2b50285-3bd4-4f78-bbde-c299f92ae1e8" },
-  { label: "JKK 2", uuid: "0baec32b-1845-45f3-bcc0-d2202b0b5976" },
-];
+// Unit dari Master Data > Unit
+const UNIT_PILIHAN = daftarDinamis((u) => ({ label: u.label, uuid: u.id }));
 
 const PER_HALAMAN = 10;
 

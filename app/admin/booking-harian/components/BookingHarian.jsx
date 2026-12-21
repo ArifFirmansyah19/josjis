@@ -13,16 +13,12 @@ import {
 import PkPicker from "./PkPicker";
 import { getNotarisData } from "@/app/admin/notaris/services/notarisSupabase";
 import { LapisKembali } from "@/lib/kembali";
+import { daftarDinamis, labelUnit } from "@/lib/unit";
+import { useMksPerUnit } from "@/lib/mks-unit";
 
-const UNITS = [
-  { value: "JKK1", label: "Kuamang Kuning 1" },
-  { value: "JKK2", label: "Kuamang Kuning 2" },
-];
+// Unit dari Master Data > Unit
+const UNITS = daftarDinamis((u) => ({ value: u.value, label: u.shortName }));
 
-const MKS_BY_UNIT = {
-  JKK1: ["Sutrisno", "Efran", "Galih", "Deni"],
-  JKK2: ["Andri", "Aris", "Fadil", "Syech"],
-};
 
 const PRODUCTS = ["KUR", "KUM", "KPP", "KSM"];
 const INSURANCES = ["Askrindo", "Jamkrindo"];
@@ -31,7 +27,7 @@ const LIFE_INSURANCES = ["MAGI", "AMFS"];
 const NOTARIS_LIMIT = 100000000;
 
 const EMPTY_FORM = {
-  unit: "JKK1",
+  unit: "",
   debtorName: "",
   applicationNo: "",
   limit: "",
@@ -72,7 +68,8 @@ const juta = (value) =>
 
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-export default function BookingHarian({ bookings = [], setBookings, defaultUnit = "JKK1" }) {
+export default function BookingHarian({ bookings = [], setBookings, defaultUnit = "" }) {
+  const MKS_BY_UNIT = useMksPerUnit();
   const bookingRows = Array.isArray(bookings) ? bookings : [];
 
   const [form, setForm] = useState(() => ({ ...EMPTY_FORM, unit: defaultUnit }));
@@ -355,7 +352,7 @@ export default function BookingHarian({ bookings = [], setBookings, defaultUnit 
                     >
                       <span>
                         <span className="block font-semibold text-zinc-900">
-                          {unit.value === "JKK1" ? "JKK 1" : "JKK 2"}
+                          {labelUnit(unit.value)}
                         </span>
                         <span className="mt-0.5 block text-xs text-zinc-500">
                           {unit.label}
@@ -415,7 +412,7 @@ export default function BookingHarian({ bookings = [], setBookings, defaultUnit 
           onSubmit={submit}
           className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3 sm:p-6"
         >
-          <Field label="Unit Kuamang Kuning">
+          <Field label="Unit">
             <select
               value={form.unit}
               onChange={(e) =>

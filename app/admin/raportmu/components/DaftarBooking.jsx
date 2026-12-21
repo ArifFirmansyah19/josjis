@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Search, Target } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { daftarBooking } from "@/lib/raportmu-lokal";
 import DetailPinjaman, { LABEL_UNIT, angka, juta, rupiah, tanggal } from "./DetailPinjaman";
+import { AturTarget, Capaian, ambilTarget, persen } from "./TargetBooking";
+import { gabungLabelUnit } from "@/lib/unit";
 
 const PER_HALAMAN = 25;
 const selectCls =
@@ -31,15 +33,15 @@ function Ringkas({ label, data, tebal }) {
 /**
  * Booking per bulan dari data RaportMU.
  * pribadi: tampilan akun MKS, tanpa pilihan unit dan SGP. unitTetap: akun Pengawas, hanya unitnya sendiri.
- * onAdvis: tombol buat advis di detail.
+ * onAdvis: tombol buat advis di detail. aturTarget: Admin bisa mengatur target booking.
  */
-export default function DaftarBooking({ raport, pribadi = false, unitTetap = false, onAdvis }) {
-  const { activeUnit } = useUnit();
+export default function DaftarBooking({ raport, pribadi = false, unitTetap = false, onAdvis, aturTarget = false }) {
+  const { activeUnit, units } = useUnit();
   const semua = useMemo(() => daftarBooking(raport), [raport]);
   const bulanTersedia = useMemo(() => [...new Set(semua.map((b) => b.bulan))].sort().reverse(), [semua]);
 
   const [bulan, setBulan] = useState(() => bulanTersedia[0] || "");
-  const [unit, setUnit] = useState(pribadi ? "" : activeUnit?.value || "JKK1");
+  const [unit, setUnit] = useState(pribadi ? "" : activeUnit?.value || "");
   // mengikuti unit aktif di bar atas
   useEffect(() => {
     if (!pribadi) setUnit(activeUnit.value);
@@ -49,6 +51,19 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
   const [cari, setCari] = useState("");
   const [halaman, setHalaman] = useState(1);
   const [detail, setDetail] = useState(null);
+  const [target, setTarget] = useState({ bulan: "", isi: {} });
+  const [atur, setAtur] = useState(false);
+
+  useEffect(() => {
+    if (!bulan) return undefined;
+    let aktif = true;
+    ambilTarget(bulan)
+      .then((isi) => aktif && setTarget({ bulan, isi }))
+      .catch((err) => console.error("Target booking:", err));
+    return () => {
+      aktif = false;
+    };
+  }, [bulan]);
 
   useEffect(() => {
     setBulan((kini) => (kini === "" || bulanTersedia.includes(kini) ? kini : bulanTersedia[0] || ""));
@@ -93,6 +108,42 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
       .sort((a, b) => b.total.limit - a.total.limit);
   }, [tampil]);
 
+  // capaian target dihitung dari semua booking bulan dan unit ini (KUM dan KUR), tidak ikut saringan lain
+  const isiTarget = target.bulan === bulan ? target.isi : {};
+  const realSgp = useMemo(() => {
+    const peta = {};
+    sebulan.forEach((b) => (peta[`${b.unit}|${b.mks}`] = (peta[`${b.unit}|${b.mks}`] || 0) + b.limit));
+    return peta;
+  }, [sebulan]);
+  const unitSgp = (nama) => (unit ? unit : sebulan.find((b) => b.mks === nama)?.unit || "");
+  const targetSgp = (nama) => isiTarget[`${unitSgp(nama)}|${nama}`];
+  const realUnit = jumlahkan(sebulan).limit;
+  const targetUnit = pribadi
+    ? Object.entries(isiTarget).find(([k]) => !k.endsWith("|"))?.[1]
+    : unit
+      ? isiTarget[`${unit}|`]
+      : units.some((u) => isiTarget[`${u.value}|`] !== undefined)
+        ? units.reduce((n, u) => n + (isiTarget[`${u.value}|`] || 0), 0)
+        : undefined;
+  // SGP yang punya target tetap tampil walau belum ada booking
+  const rekapLengkap = useMemo(() => {
+    if (!bulan || mks || produk || cari.trim()) return rekap;
+    const ada = new Set(rekap.map((r) => r.nama));
+    const kosong = { noa: 0, limit: 0 };
+    const tambahan = Object.keys(isiTarget)
+      .filter((k) => !k.endsWith("|") && (!unit || k.startsWith(`${unit}|`)))
+      .map((k) => k.slice(k.indexOf("|") + 1))
+      .filter((n) => !ada.has(n))
+      .map((nama) => ({ nama, kum: kosong, kur: kosong, total: kosong }));
+    return [...rekap, ...tambahan];
+  }, [rekap, isiTarget, bulan, mks, produk, cari, unit]);
+  const sgpUnit = useMemo(
+    () => [...new Set([...semua.filter((b) => b.unit === unit).map((b) => b.mks), ...Object.keys(isiTarget).filter((k) => k.startsWith(`${unit}|`) && !k.endsWith("|")).map((k) => k.slice(unit.length + 1))])]
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, "id")),
+    [semua, unit, isiTarget],
+  );
+
   const posisi = bulanTersedia.indexOf(bulan);
   const totalHalaman = Math.max(1, Math.ceil(tampil.length / PER_HALAMAN));
   const potong = tampil.slice((halaman - 1) * PER_HALAMAN, halaman * PER_HALAMAN);
@@ -121,7 +172,7 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
     sheet["!cols"] = [6, 13, 8, 26, 30, 18, 8, 12, 13, 13, 16, 18, 14, 22, 40].map((wch) => ({ wch }));
     const buku = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(buku, sheet, "Booking");
-    XLSX.writeFile(buku, ["Booking", judulBulan, pribadi ? "" : LABEL_UNIT[unit] || "JKK 1 dan 2", mks, produk].filter(Boolean).join(" ") + ".xlsx");
+    XLSX.writeFile(buku, ["Booking", judulBulan, pribadi ? "" : LABEL_UNIT[unit] || gabungLabelUnit(units), mks, produk].filter(Boolean).join(" ") + ".xlsx");
   }
 
   return (
@@ -163,9 +214,12 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
       <div className={`grid grid-cols-2 gap-2 ${pribadi ? "lg:grid-cols-[10rem_1fr]" : unitTetap ? "lg:grid-cols-[14rem_10rem_1fr]" : "lg:grid-cols-[10rem_14rem_10rem_1fr]"}`}>
         {pribadi || unitTetap ? null : (
           <select value={unit} onChange={(event) => setUnit(event.target.value)} aria-label="Unit" className={selectCls}>
-            <option value="JKK1">JKK 1</option>
-            <option value="JKK2">JKK 2</option>
-            <option value="">JKK 1 dan JKK 2</option>
+            {units.map((u) => (
+              <option key={u.value} value={u.value}>
+                {u.label}
+              </option>
+            ))}
+            <option value="">{gabungLabelUnit(units)}</option>
           </select>
         )}
         <select value={produk} onChange={(event) => setProduk(event.target.value)} aria-label="Produk" className={`${selectCls} ${pribadi ? "col-span-2 lg:col-span-1" : unitTetap ? "col-span-2 lg:order-3 lg:col-span-1" : "lg:order-3"}`}>
@@ -204,6 +258,30 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
         <Ringkas label="KUR" data={jumlahkan(tampil.filter((b) => b.produk === "KUR"))} />
       </div>
 
+      {bulan ? (
+        <section aria-label="Target booking" className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-bold text-zinc-900">Target {judulBulan}</h2>
+            {aturTarget && unit ? (
+              <button
+                type="button"
+                onClick={() => setAtur(true)}
+                className="inline-flex h-11 items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+              >
+                <Target size={16} /> Atur target
+              </button>
+            ) : null}
+          </div>
+          <Capaian
+            label={pribadi ? "Target saya" : unit ? `Target unit ${LABEL_UNIT[unit]}` : `Target ${gabungLabelUnit(units)}`}
+            real={realUnit}
+            target={targetUnit}
+            onAtur={aturTarget && unit ? () => setAtur(true) : undefined}
+          />
+          {aturTarget && !unit ? <p className="text-xs text-zinc-600">Pilih satu unit untuk mengatur target.</p> : null}
+        </section>
+      ) : null}
+
       {bulan && bulan !== bulanTersedia[0] ? (
         <p className="text-xs text-zinc-500">
           Bulan yang sudah lewat hanya memuat pinjaman yang masih ada di file ini. Yang sudah lunas tidak terhitung.
@@ -223,25 +301,40 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
                 <thead className="text-xs text-zinc-500">
                   <tr>
                     <th className="px-4 py-2 text-left font-semibold">MKS</th>
-                    <th className="px-2 py-2 text-right font-semibold">KUM</th>
-                    <th className="px-2 py-2 text-right font-semibold">KUR</th>
-                    <th className="px-4 py-2 text-right font-semibold">Total (jt)</th>
+                    <th className="hidden px-2 py-2 text-right font-semibold sm:table-cell">KUM</th>
+                    <th className="hidden px-2 py-2 text-right font-semibold sm:table-cell">KUR</th>
+                    <th className={`py-2 text-right font-semibold ${bulan ? "px-2" : "px-4"}`}>Total (jt)</th>
+                    {bulan ? <th className="px-2 py-2 text-right font-semibold">Target</th> : null}
+                    {bulan ? <th className="px-4 py-2 text-right font-semibold">Capaian</th> : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
-                  {rekap.map((r) => (
+                  {rekapLengkap.map((r) => (
                     <tr key={r.nama}>
                       <td className="px-4 py-2.5">
                         <span className="break-words font-semibold text-zinc-800">{r.nama || "-"}</span>
                         <span className="block text-xs text-zinc-500">{r.total.noa} debitur</span>
                       </td>
-                      <td className="px-2 py-2.5 text-right text-zinc-700">{r.kum.noa ? angka(r.kum.limit) : "-"}</td>
-                      <td className="px-2 py-2.5 text-right text-zinc-700">{r.kur.noa ? angka(r.kur.limit) : "-"}</td>
-                      <td className="px-4 py-2.5 text-right font-bold text-zinc-900">{angka(r.total.limit)}</td>
+                      <td className="hidden px-2 py-2.5 text-right text-zinc-700 sm:table-cell">{r.kum.noa ? angka(r.kum.limit) : "-"}</td>
+                      <td className="hidden px-2 py-2.5 text-right text-zinc-700 sm:table-cell">{r.kur.noa ? angka(r.kur.limit) : "-"}</td>
+                      <td className={`py-2.5 text-right font-bold text-zinc-900 ${bulan ? "px-2" : "px-4"}`}>{angka(r.total.limit)}</td>
+                      {bulan ? <td className="px-2 py-2.5 text-right text-zinc-700">{targetSgp(r.nama) !== undefined ? angka(targetSgp(r.nama)) : "-"}</td> : null}
+                      {bulan ? (
+                        <td
+                          className={`px-4 py-2.5 text-right font-bold ${
+                            targetSgp(r.nama) > 0 ? ((realSgp[`${unitSgp(r.nama)}|${r.nama}`] || 0) >= targetSgp(r.nama) ? "text-emerald-700" : "text-amber-700") : "text-zinc-500"
+                          }`}
+                        >
+                          {persen(realSgp[`${unitSgp(r.nama)}|${r.nama}`] || 0, targetSgp(r.nama))}
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {bulan && (produk || cari.trim()) ? (
+                <p className="border-t border-zinc-100 px-4 py-2 text-xs text-zinc-600">Capaian dihitung dari semua booking KUM dan KUR bulan ini, tidak ikut saringan.</p>
+              ) : null}
             </section>
           )}
 
@@ -334,6 +427,21 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
           </section>
         </>
       )}
+
+      {atur ? (
+        <AturTarget
+          bulan={bulan}
+          judulBulan={judulBulan}
+          unit={unit}
+          daftarSgp={sgpUnit}
+          target={isiTarget}
+          onClose={() => setAtur(false)}
+          onTersimpan={(isi) => {
+            setTarget({ bulan, isi });
+            setAtur(false);
+          }}
+        />
+      ) : null}
 
       {detail ? <DetailPinjaman b={detail} onClose={() => setDetail(null)} onAdvis={onAdvis} /> : null}
     </div>

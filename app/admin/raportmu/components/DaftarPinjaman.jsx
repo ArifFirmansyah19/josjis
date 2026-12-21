@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, Search } from "lucide-react";
+import { Download, FileText, Search } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { daftarPinjaman, jatuhTempoBerikutnya } from "@/lib/raportmu-lokal";
 import DetailPinjaman, { LABEL_UNIT, angka, juta, rupiah, tanggal } from "./DetailPinjaman";
+import { gabungLabelUnit, namaUnit } from "@/lib/unit";
+import PilihAdvis from "@/components/admin/PilihAdvis";
+import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
+import { JENIS_ADVIS, JENIS_ADVIS_MKS } from "@/lib/advis-titipan";
 
 const PER_HALAMAN = 25;
 const selectCls =
@@ -30,12 +34,26 @@ const PILIHAN_HARI = [
 ];
 
 /**
- * Daftar pinjaman aktif JKK 1 dan JKK 2 dari file RaportMU.
+ * Daftar pinjaman aktif semua unit (Master Data > Unit) dari file RaportMU.
  * tempo: menambah saringan tanggal jatuh tempo angsuran.
  * pribadi: tampilan akun MKS, tanpa pilihan unit dan SGP. onAdvis: tombol buat advis di detail.
+ * Debitur bisa diceklis lalu dibuatkan advis sekaligus (EC, Angsuran, Pelunasan;
+ * advis asuransi jiwa dan kebakaran tidak termasuk).
  */
+
+// baris pinjaman → isian advis
+const untukAdvis = (b) => ({
+  key: b.key,
+  nama: b.nama,
+  norekPinjaman: b.rekening,
+  norekTabungan: b.rekeningAgf,
+  tunggakan: b.tunggakan,
+  bade: b.bade,
+  badeJuta: true,
+  mbu: namaUnit(b.unit),
+});
 export default function DaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) {
-  const { activeUnit } = useUnit();
+  const { activeUnit, units } = useUnit();
   const semua = useMemo(
     () => daftarPinjaman(raport).map((b) => ({ ...b, tempo: jatuhTempoBerikutnya(b.tanggalAngsuran) })),
     [raport],
@@ -49,6 +67,17 @@ export default function DaftarPinjaman({ raport, tempo = false, pribadi = false,
   const [hari, setHari] = useState("");
   const [halaman, setHalaman] = useState(1);
   const [detail, setDetail] = useState(null);
+  const [dipilih, setDipilih] = useState(() => new Set());
+  const [advis, setAdvis] = useState(null); // advis satu debitur dari detail (Admin)
+  const jenisAdvis = pribadi ? JENIS_ADVIS_MKS : JENIS_ADVIS;
+  const bukaAdvis = onAdvis || ((b) => setAdvis(untukAdvis(b)));
+  const ubahPilih = (keys, aktif) =>
+    setDipilih((lama) => {
+      const baru = new Set(lama);
+      keys.forEach((k) => (aktif ? baru.add(k) : baru.delete(k)));
+      return baru;
+    });
+  const terpilih = useMemo(() => semua.filter((b) => dipilih.has(b.key)).map(untukAdvis), [semua, dipilih]);
 
   // mengikuti unit aktif di bar atas
   useEffect(() => {
@@ -132,7 +161,7 @@ export default function DaftarPinjaman({ raport, tempo = false, pribadi = false,
     sheet["!cols"] = [6, 8, 26, 30, 18, 8, 6, 12, 12, 13, 16, 13, 18, 14, 14, 13, 16, 40].map((wch) => ({ wch }));
     const buku = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(buku, sheet, judul);
-    const bagian = [judul, tgl ? `tanggal ${tgl}` : PILIHAN_HARI.find(([v]) => v && v === hari)?.[1], pribadi ? "" : LABEL_UNIT[unit] || "JKK 1 dan 2", mks, produk, kol && `Kol ${kol}`];
+    const bagian = [judul, tgl ? `tanggal ${tgl}` : PILIHAN_HARI.find(([v]) => v && v === hari)?.[1], pribadi ? "" : LABEL_UNIT[unit] || gabungLabelUnit(units), mks, produk, kol && `Kol ${kol}`];
     XLSX.writeFile(buku, `${bagian.filter(Boolean).join(" ")}.xlsx`);
   }
 
@@ -141,9 +170,12 @@ export default function DaftarPinjaman({ raport, tempo = false, pribadi = false,
       <div className={`grid grid-cols-2 gap-2 ${pribadi ? "lg:grid-cols-[9rem_8rem_1fr]" : "lg:grid-cols-[9rem_13rem_9rem_8rem_1fr]"}`}>
         {pribadi ? null : (
           <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit" className={selectCls}>
-            <option value="JKK1">JKK 1</option>
-            <option value="JKK2">JKK 2</option>
-            <option value="">JKK 1 dan JKK 2</option>
+            {units.map((u) => (
+              <option key={u.value} value={u.value}>
+                {u.label}
+              </option>
+            ))}
+            <option value="">{gabungLabelUnit(units)}</option>
           </select>
         )}
         {pribadi ? null : (
@@ -276,7 +308,16 @@ export default function DaftarPinjaman({ raport, tempo = false, pribadi = false,
 
           <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
             <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-2.5">
-              <h2 className="text-sm font-bold text-zinc-900">Debitur ({angka(tampil.length)})</h2>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-bold text-zinc-900">
+                <input
+                  type="checkbox"
+                  checked={tampil.length > 0 && tampil.every((b) => dipilih.has(b.key))}
+                  onChange={(e) => ubahPilih(tampil.map((b) => b.key), e.target.checked)}
+                  aria-label="Pilih semua debitur yang tampil"
+                  className="size-4 accent-emerald-700"
+                />
+                Debitur ({angka(tampil.length)})
+              </label>
               <button
                 type="button"
                 onClick={unduh}
@@ -287,11 +328,20 @@ export default function DaftarPinjaman({ raport, tempo = false, pribadi = false,
             </div>
             <ul className="divide-y divide-zinc-100">
               {potong.map((b) => (
-                <li key={b.key}>
+                <li key={b.key} className={`flex items-stretch ${dipilih.has(b.key) ? "bg-emerald-50/60" : ""}`}>
+                  <label className="flex w-11 shrink-0 cursor-pointer items-start justify-center pl-2 pt-3.5">
+                    <input
+                      type="checkbox"
+                      checked={dipilih.has(b.key)}
+                      onChange={(e) => ubahPilih([b.key], e.target.checked)}
+                      aria-label={`Pilih ${b.nama || "debitur"}`}
+                      className="size-4 accent-emerald-700"
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => setDetail(b)}
-                    className="block w-full px-4 py-3 text-left hover:bg-zinc-50 lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_9rem_9rem_9rem] lg:items-center lg:gap-4"
+                    className="block min-w-0 flex-1 py-3 pl-1 pr-4 text-left hover:bg-zinc-50 lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_9rem_9rem_9rem] lg:items-center lg:gap-4"
                   >
                     <span className="flex items-start justify-between gap-3">
                       <span className="min-w-0">
@@ -346,7 +396,19 @@ export default function DaftarPinjaman({ raport, tempo = false, pribadi = false,
         </>
       )}
 
-      {detail ? <DetailPinjaman b={detail} onClose={() => setDetail(null)} onAdvis={onAdvis} /> : null}
+      {detail ? <DetailPinjaman b={detail} onClose={() => setDetail(null)} onAdvis={bukaAdvis} /> : null}
+      {advis ? <PilihAdvis data={advis} jenis={jenisAdvis} onClose={() => setAdvis(null)} /> : null}
+      <ProsesTerpilih
+        items={terpilih}
+        jenisAdvis={jenisAdvis}
+        labelTombol={
+          <span className="inline-flex items-center gap-1.5">
+            <FileText size={15} /> Buat advis
+          </span>
+        }
+        teksHapus=""
+        onKosongkan={() => setDipilih(new Set())}
+      />
     </div>
   );
 }

@@ -95,36 +95,45 @@ async function resolveUnit(unitCode: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await requireSerahTerimaAuth();
+  const params = request.nextUrl.searchParams;
+  const unitCode = (params.get("unitCode") || "").trim().toUpperCase();
+  const status = (params.get("status") || "SEMUA").toUpperCase();
+  const keyword = (params.get("q") || "")
+    .trim()
+    .replace(/[,%()"]/g, "")
+    .slice(0, 80);
+
+  if (!["AKTIF", "LUNAS", "SEMUA"].includes(status)) {
+    return fail("Filter status tidak valid.");
+  }
+
+  // Cek sesi dan cari unit bersamaan (dulu berurutan sehingga lambat)
+  const [auth, unitResult] = await Promise.all([
+    requireSerahTerimaAuth(),
+    resolveUnit(unitCode).then(
+      (data) => ({ data, error: null }),
+      (error) => ({ data: null, error }),
+    ),
+  ]);
   if (!auth.ok) return fail(auth.error, auth.status);
 
   try {
-    const params = request.nextUrl.searchParams;
-    const unitCode = (params.get("unitCode") || "").trim().toUpperCase();
-    const status = (params.get("status") || "AKTIF").toUpperCase();
-    const keyword = (params.get("q") || "")
-      .trim()
-      .replace(/[,%()"]/g, "")
-      .slice(0, 80);
-
-    if (!["AKTIF", "LUNAS", "SEMUA"].includes(status)) {
-      return fail("Filter status tidak valid.");
-    }
-
-    const unit = await resolveUnit(unitCode);
+    if (unitResult.error) throw unitResult.error;
+    const unit = unitResult.data;
     if (!unit) return fail("Unit aktif tidak ditemukan.", 404);
     if (!canAccessSerahTerimaUnit(auth, unit.id)) {
       return fail("Anda tidak memiliki akses ke unit tersebut.", 403);
     }
 
+    // Satu permintaan: data PK + nama MKS + data paid off sekaligus
     let query = supabaseAdmin
       .from("pk")
       .select(
-        "id, unit_id, mks_id, cif, nama_debitur, nomor_pk, tanggal_pk, rekening_kredit, rekening_tabungan, limit_kredit, jangka_waktu, jenis_pengajuan_kredit, status_pk, tanggal_acuan_angsuran",
+        "id, unit_id, mks_id, cif, nama_debitur, nomor_pk, tanggal_pk, rekening_kredit, rekening_tabungan, limit_kredit, jangka_waktu, jenis_pengajuan_kredit, status_pk, tanggal_acuan_angsuran, mks:mks_id(pegawai:pegawai_id(nama)), pk_pelunasan(id, pk_id, jenis_paid_off, nominal_pelunasan, tanggal_paid_off, tanggal_bukti_diterima, bds_path, nama_file_asli, tipe_file, ukuran_file_bytes, created_at)",
       )
       .eq("unit_id", unit.id)
       .order("nama_debitur", { ascending: true })
-      .limit(300);
+      .limit(5000);
 
     if (status !== "SEMUA") query = query.eq("status_pk", status);
 
@@ -139,127 +148,77 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const { data: pkRows, error: pkError } = await query;
-    if (pkError) {
-      console.error("GET pelunasan PK:", pkError.message);
+    const [pkResult, aktifResult, lunasResult] = await Promise.all([
+      query,
+      supabaseAdmin
+        .from("pk")
+        .select("id", { count: "exact", head: true })
+        .eq("unit_id", unit.id)
+        .eq("status_pk", "AKTIF"),
+      supabaseAdmin
+        .from("pk")
+        .select("id", { count: "exact", head: true })
+        .eq("unit_id", unit.id)
+        .eq("status_pk", "LUNAS"),
+    ]);
+
+    if (pkResult.error) {
+      console.error("GET pelunasan PK:", pkResult.error.message);
       return fail("Data pinjaman gagal dimuat.", 500);
     }
-
-    const allActiveResult = await supabaseAdmin
-      .from("pk")
-      .select("id", { count: "exact", head: true })
-      .eq("unit_id", unit.id)
-      .eq("status_pk", "AKTIF");
-
-    const allLunasResult = await supabaseAdmin
-      .from("pk")
-      .select("id", { count: "exact", head: true })
-      .eq("unit_id", unit.id)
-      .eq("status_pk", "LUNAS");
-
-    if (allActiveResult.error || allLunasResult.error) {
-      console.error(
-        "Summary pelunasan:",
-        allActiveResult.error || allLunasResult.error,
-      );
+    if (aktifResult.error || lunasResult.error) {
+      console.error("Summary pelunasan:", aktifResult.error || lunasResult.error);
       return fail("Ringkasan pelunasan gagal dimuat.", 500);
     }
 
-    const pkIds = (pkRows || []).map((row) => row.id);
-    const mksIds = [
-      ...new Set((pkRows || []).map((row) => row.mks_id).filter(Boolean)),
-    ];
+    const pkRows = pkResult.data || [];
+    const satu = (v: any) => (Array.isArray(v) ? v[0] : v) || null;
 
-    let mksNameById = new Map();
-    if (mksIds.length) {
-      const { data: mksRows, error: mksError } = await supabaseAdmin
-        .from("mks")
-        .select("id, pegawai_id")
-        .in("id", mksIds);
-
-      if (mksError) throw mksError;
-
-      const pegawaiIds = [
-        ...new Set(
-          (mksRows || []).map((row) => row.pegawai_id).filter(Boolean),
-        ),
-      ];
-      let pegawaiNameById = new Map();
-
-      if (pegawaiIds.length) {
-        const { data: pegawaiRows, error: pegawaiError } = await supabaseAdmin
-          .from("pegawai")
-          .select("id, nama")
-          .in("id", pegawaiIds);
-
-        if (pegawaiError) throw pegawaiError;
-        pegawaiNameById = new Map(
-          (pegawaiRows || []).map((row) => [row.id, row.nama]),
-        );
-      }
-
-      mksNameById = new Map(
-        (mksRows || []).map((row) => [
-          row.id,
-          pegawaiNameById.get(row.pegawai_id) || "-",
-        ]),
-      );
-    }
-
-    let paidOffByPk = new Map();
-
-    if (pkIds.length) {
-      const { data: paidOffRows, error: paidOffError } = await supabaseAdmin
-        .from("pk_pelunasan")
-        .select(
-          "id, pk_id, jenis_paid_off, nominal_pelunasan, tanggal_paid_off, tanggal_bukti_diterima, bds_path, nama_file_asli, tipe_file, ukuran_file_bytes, created_at",
-        )
-        .in("pk_id", pkIds);
-
-      if (paidOffError) throw paidOffError;
-
-      for (const row of paidOffRows || []) {
-        const { data: signed, error: signedError } = await supabaseAdmin.storage
-          .from(STORAGE_BUCKET)
-          .createSignedUrl(row.bds_path, 600);
-
-        if (signedError) {
-          console.error("Signed URL BDS:", signedError.message);
-        }
-
-        paidOffByPk.set(row.pk_id, {
-          ...row,
-          bdsUrl: signed?.signedUrl || null,
-        });
+    // Tautan foto BDS dibuat sekaligus dalam satu permintaan
+    const paidOffRows = pkRows.map((row: any) => satu(row.pk_pelunasan)).filter(Boolean);
+    const paths = paidOffRows.map((row: any) => row.bds_path).filter(Boolean);
+    const urlByPath = new Map<string, string>();
+    if (paths.length) {
+      const { data: signed, error: signedError } = await supabaseAdmin.storage
+        .from(STORAGE_BUCKET)
+        .createSignedUrls(paths, 600);
+      if (signedError) console.error("Signed URL BDS:", signedError.message);
+      for (const item of signed || []) {
+        if (item.path && item.signedUrl) urlByPath.set(item.path, item.signedUrl);
       }
     }
 
-    const data = (pkRows || []).map((row) => ({
-      id: row.id,
-      unitId: row.unit_id,
-      nama: row.nama_debitur,
-      mks: mksNameById.get(row.mks_id) || "-",
+    const data = pkRows.map((row: any) => {
+      const lunas = satu(row.pk_pelunasan);
+      return {
+        id: row.id,
+        unitId: row.unit_id,
+        nama: row.nama_debitur,
+        mks: satu(satu(row.mks)?.pegawai)?.nama || "-",
 
-      // Rekening pinjaman
-      norek: row.rekening_kredit,
-      rekening_kredit: row.rekening_kredit,
-      rekeningKredit: row.rekening_kredit,
+        // Rekening pinjaman
+        norek: row.rekening_kredit,
+        rekening_kredit: row.rekening_kredit,
+        rekeningKredit: row.rekening_kredit,
 
-      // Rekening tabungan untuk Advis Pelunasan
-      rekening_tabungan: row.rekening_tabungan,
-      rekeningTabungan: row.rekening_tabungan,
-      nomor_rekening_tabungan: row.rekening_tabungan,
+        // Rekening tabungan untuk Advis Pelunasan
+        rekening_tabungan: row.rekening_tabungan,
+        rekeningTabungan: row.rekening_tabungan,
+        nomor_rekening_tabungan: row.rekening_tabungan,
 
-      cif: row.cif,
-      noPk: row.nomor_pk,
-      tanggalPk: row.tanggal_pk,
-      produk: row.jenis_pengajuan_kredit,
-      limit: row.limit_kredit,
-      tenor: row.jangka_waktu,
-      tanggalAcuanAngsuran: row.tanggal_acuan_angsuran,
-      status: row.status_pk,
-      pelunasan: paidOffByPk.get(row.id) || null,
-    }));
+        cif: row.cif,
+        noPk: row.nomor_pk,
+        tanggalPk: row.tanggal_pk,
+        produk: row.jenis_pengajuan_kredit,
+        limit: row.limit_kredit,
+        tenor: row.jangka_waktu,
+        tanggalAcuanAngsuran: row.tanggal_acuan_angsuran,
+        status: row.status_pk,
+        pelunasan: lunas
+          ? { ...lunas, bdsUrl: urlByPath.get(lunas.bds_path) || null }
+          : null,
+      };
+    });
 
     return NextResponse.json(
       {
@@ -267,8 +226,8 @@ export async function GET(request: NextRequest) {
         unit: { id: unit.id, name: unit.nama_unit, code: unit.kode_unit },
         data,
         summary: {
-          totalAktif: allActiveResult.count || 0,
-          totalLunas: allLunasResult.count || 0,
+          totalAktif: aktifResult.count || 0,
+          totalLunas: lunasResult.count || 0,
         },
       },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } },

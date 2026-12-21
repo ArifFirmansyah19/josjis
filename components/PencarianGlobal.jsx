@@ -6,6 +6,7 @@ import { ChevronRight, Loader2, Search, X } from "lucide-react";
 import { useUnit } from "./UnitContext";
 import { ambilPetaUnit, cariGlobal } from "@/lib/cari-global";
 import { kabariCari } from "@/lib/cari-url";
+import { labelUnit } from "@/lib/unit";
 
 const PER_GRUP = 5;
 
@@ -130,7 +131,7 @@ export default function PencarianGlobal({ autoFocus = false, onPilih }) {
                       <span
                         className={`shrink-0 text-xs font-medium ${b.unit === selectedUnit ? "text-zinc-500" : "text-amber-700"}`}
                       >
-                        {b.unit === "JKK2" ? "JKK 2" : "JKK 1"}
+                        {labelUnit(b.unit)}
                       </span>
                     ) : null}
                     <ChevronRight className="h-4 w-4 shrink-0 text-zinc-300" />

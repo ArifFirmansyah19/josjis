@@ -37,10 +37,12 @@ import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import ProsesCabang, { TUJUAN, tujuanOrder } from "./ProsesCabang";
 import DetailOrder from "./DetailOrder";
+import { cariUnit, daftarDinamis, labelUnit, unitDariTeks } from "@/lib/unit";
 
 const BUCKET = "history-order-agunan";
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB (sama dengan batas bucket)
-const JKK_TABS = ["JKK 1", "JKK 2"];
+// Tab unit dari Master Data > Unit
+const JKK_TABS = daftarDinamis((u) => u.label);
 
 const BULAN_ID = [
   "Januari",
@@ -70,25 +72,8 @@ const normalizeUnitCode = (value) =>
     .toUpperCase()
     .replace(/\s+/g, "");
 
-const detectJkk = (value) => {
-  const text = normalizeText(value)
-    .replace(/[._-]+/g, " ")
-    .replace(/\s+/g, " ");
-
-  const jkk1 =
-    /\bkuamang kuning\s*(1|i)\b/.test(text) ||
-    /\bjkk\s*1\b/.test(text) ||
-    /\bjkk1\b/.test(text) ||
-    /\b11081a\b/.test(text);
-  const jkk2 =
-    /\bkuamang kuning\s*(2|ii)\b/.test(text) ||
-    /\bjkk\s*2\b/.test(text) ||
-    /\bjkk2\b/.test(text) ||
-    /\b11081b\b/.test(text);
-
-  if (jkk1 === jkk2) return null;
-  return jkk1 ? "JKK 1" : "JKK 2";
-};
+// teks (kode/nama unit) → label unit, mis. "JKK 1"
+const detectJkk = (value) => cariUnit(value)?.label || unitDariTeks(value)?.label || null;
 
 const resolveJkkFromUnitRow = (row) =>
   detectJkk(normalizeUnitCode(row?.kode_unit)) || detectJkk(row?.nama_unit);
@@ -269,7 +254,7 @@ export default function HistoryOrderAgunanPage() {
   const [identity, setIdentity] = useState(null);
   const [unitList, setUnitList] = useState([]);
   const { activeUnit } = useUnit();
-  const unitTopbar = activeUnit.value === "JKK2" ? "JKK 2" : "JKK 1";
+  const unitTopbar = activeUnit.label || labelUnit(activeUnit.value);
   const [activeJkk, setActiveJkk] = useState(unitTopbar);
   // mengikuti unit aktif di bar atas
   useEffect(() => setActiveJkk(unitTopbar), [unitTopbar]);
@@ -349,7 +334,7 @@ export default function HistoryOrderAgunanPage() {
 
     if (userRole !== "ADMIN" && !assigned) {
       throw new Error(
-        "Unit akun Anda belum terpetakan sebagai JKK 1 atau JKK 2.",
+        "Unit akun Anda belum terdaftar di Master Data > Unit.",
       );
     }
 

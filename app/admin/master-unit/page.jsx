@@ -34,6 +34,8 @@ const STATUS_OPTIONS = [
 
 const emptyForm = {
   nama_unit: "",
+  nama_pendek: "",
+  nama_mbu: "",
   kode_unit: "",
   kode_kawasan: "",
   kode_legacy: "",
@@ -112,7 +114,7 @@ export default function MasterUnitPage() {
         supabase
           .from("unit")
           .select(
-            "id, nama_unit, kode_unit, kode_legacy, kode_kawasan, cabang_id, status, archived_at",
+            "id, nama_unit, nama_pendek, nama_mbu, kode_unit, kode_legacy, kode_kawasan, cabang_id, status, archived_at",
           )
           .order("nama_unit", { ascending: true }),
 
@@ -205,6 +207,8 @@ export default function MasterUnitPage() {
 
     setForm({
       nama_unit: unit.nama_unit || "",
+      nama_pendek: unit.nama_pendek || "",
+      nama_mbu: unit.nama_mbu || "",
       kode_unit: unit.kode_unit || "",
       kode_kawasan: unit.kode_kawasan || "",
       kode_legacy: unit.kode_legacy || "",
@@ -229,7 +233,8 @@ export default function MasterUnitPage() {
     setSuccess("");
 
     const namaUnit = form.nama_unit.trim();
-    const kodeUnit = form.kode_unit.trim();
+    // kode unit dipakai di seluruh aplikasi: huruf besar tanpa spasi (mis. JKK3)
+    const kodeUnit = form.kode_unit.trim().toUpperCase().replace(/\s+/g, "");
 
     if (!namaUnit) {
       setError("Nama Unit wajib diisi.");
@@ -256,6 +261,9 @@ export default function MasterUnitPage() {
     try {
       const payload = {
         nama_unit: namaUnit,
+        // nama tanpa kota, mis. "Kuamang Kuning 3": dipakai mencocokkan kolom MBU file cluster
+        nama_pendek: form.nama_pendek.trim() || namaUnit.replace(/^\s*Jambi\s+/i, ""),
+        nama_mbu: form.nama_mbu.trim() || null,
         kode_unit: kodeUnit,
         kode_kawasan: form.kode_kawasan.trim() || null,
         kode_legacy: form.kode_legacy.trim() || null,
@@ -288,6 +296,8 @@ export default function MasterUnitPage() {
       setEditingUnit(null);
       setForm(emptyForm);
       await loadAll();
+      // seluruh pilihan unit di aplikasi ikut diperbarui
+      window.dispatchEvent(new Event("josjis-unit-berubah"));
     } catch (err) {
       console.error(err);
       setError(err?.message || "Terjadi kesalahan saat menyimpan unit.");
@@ -322,6 +332,7 @@ export default function MasterUnitPage() {
         .eq("id", unit.id);
 
       if (updateError) throw updateError;
+      window.dispatchEvent(new Event("josjis-unit-berubah"));
 
       setSuccess(
         nextStatus === STATUS.NONAKTIF
@@ -815,6 +826,8 @@ export default function MasterUnitPage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <InfoItem label="Nama Unit" value={selectedUnit.nama_unit} />
                 <InfoItem label="Kode Unit" value={selectedUnit.kode_unit} />
+                <InfoItem label="Nama Pendek" value={selectedUnit.nama_pendek} />
+                <InfoItem label="Nama MBU" value={selectedUnit.nama_mbu} />
                 <InfoItem
                   label="Cabang"
                   value={selectedCabang?.nama_cabang || "-"}
@@ -905,7 +918,35 @@ export default function MasterUnitPage() {
                       kode_unit: event.target.value,
                     }))
                   }
-                  placeholder="Contoh: JKK 3"
+                  placeholder="Contoh: JKK3"
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label="Nama Pendek (di file cluster)">
+                <input
+                  value={form.nama_pendek}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      nama_pendek: event.target.value,
+                    }))
+                  }
+                  placeholder="Contoh: Kuamang Kuning 3 (kosong = otomatis)"
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label="Nama MBU (Siatomic / Order Agunan)">
+                <input
+                  value={form.nama_mbu}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      nama_mbu: event.target.value,
+                    }))
+                  }
+                  placeholder="Contoh: MBU Kuamang Kuning 3"
                   className={inputClass}
                 />
               </Field>

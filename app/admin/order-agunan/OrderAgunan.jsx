@@ -46,6 +46,7 @@ import { useUnit } from "@/components/UnitContext";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import IsiNomor, { IsianNomor, keKolomNomor, nomorLengkap } from "./IsiNomor";
+import { cariUnit, daftarDinamis, daftarUnit, labelUnit, unitDariTeks } from "@/lib/unit";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
 let XLSX;
@@ -55,7 +56,10 @@ async function muatXlsx() {
 
 const PAGE_SIZE = 20;
 
-const JKK_TABS = ["JKK 1", "JKK 2"];
+// Tab unit ("JKK 1", "JKK 2", ...) dari Master Data > Unit
+const JKK_TABS = daftarDinamis((u) => u.label);
+// nama MBU unit untuk order (mis. "KCP MMU Kuamang Kuning 1")
+const mbuDariJkk = (jkk) => cariUnit(jkk)?.mbu || "";
 
 const normalizeText = (value) =>
   String(value ?? "")
@@ -71,35 +75,13 @@ const normalizeUnitCode = (value) =>
     .toUpperCase()
     .replace(/\s+/g, "");
 
-const detectJkkCategory = (value) => {
-  const text = normalizeText(value)
-    .replace(/[._-]+/g, " ")
-    .replace(/\s+/g, " ");
+// teks bebas (kolom MBU, nama unit, kode) → label unit, mis. "JKK 1"
+const detectJkkCategory = (value) => unitDariTeks(value)?.label || null;
 
-  const jkk1 =
-    /\bkuamang kuning\s*(1|i)\b/.test(text) ||
-    /\bjkk\s*1\b/.test(text) ||
-    /\b11081a\b/.test(text);
-
-  const jkk2 =
-    /\bkuamang kuning\s*(2|ii)\b/.test(text) ||
-    /\bjkk\s*2\b/.test(text) ||
-    /\b11081b\b/.test(text);
-
-  if (jkk1 === jkk2) return null;
-
-  return jkk1 ? "JKK 1" : "JKK 2";
-};
-
-const resolveJkkFromUnitRow = (unitRow) => {
-  const code = normalizeUnitCode(unitRow?.kode_unit);
-  const nama = normalizeText(unitRow?.nama_unit);
-
-  if (["11081A", "JKK1", "JKK_1"].includes(code)) return "JKK 1";
-  if (["11081B", "JKK2", "JKK_2"].includes(code)) return "JKK 2";
-
-  return detectJkkCategory(nama) || detectJkkCategory(code);
-};
+const resolveJkkFromUnitRow = (unitRow) =>
+  cariUnit(unitRow?.kode_unit)?.label ||
+  detectJkkCategory(unitRow?.nama_unit) ||
+  detectJkkCategory(unitRow?.kode_unit);
 
 const formatDate = (value) => {
   if (!value) return "-";
@@ -176,10 +158,8 @@ function TandaBelumLengkap({ item }) {
  * SURAT PENGAMBILAN AGUNAN — konstanta & helper
  * ============================================================ */
 
-const UNIT_LABELS = {
-  "JKK 1": "Kuamang Kuning 1",
-  "JKK 2": "Kuamang Kuning 2",
-};
+// "JKK 1" → "Kuamang Kuning 1"
+const UNIT_LABELS = new Proxy({}, { get: (_, jkk) => cariUnit(jkk)?.shortName });
 
 const KETERANGAN_OPTIONS = [
   "TOP UP",
@@ -2417,7 +2397,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
   const [agunanList, setAgunanList] = useState([]);
   const [unitMenyusul, setUnitMenyusul] = useState(false); // data unit lain belum selesai dimuat
 
-  const [activeJkk, setActiveJkk] = useState("JKK 1");
+  const [activeJkk, setActiveJkk] = useState(() => JKK_TABS[0] || "");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [expandedRowId, setExpandedRowId] = useState(null);
@@ -2430,8 +2410,8 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isiNomor, setIsiNomor] = useState(null); // data yang diisi nomornya
 
-  const [manualForm, setManualForm] = useState({
-    jkk: "JKK 1",
+  const [manualForm, setManualForm] = useState(() => ({
+    jkk: JKK_TABS[0] || "",
     debitur: "",
     rekeningPinjaman: "",
     label: "",
@@ -2440,9 +2420,9 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
     statusDokumen: "",
     agunanUtama: "",
     moralObligation: "",
-    mbu: "KCP MMU Kuamang Kuning 1",
+    mbu: mbuDariJkk(JKK_TABS[0]),
     langsungOrder: true,
-  });
+  }));
 
   // Bukti paid off: { [itemId]: [{ uid, name, blob, url, width, height }] }
   const paidOffInputRef = useRef(null);
@@ -2691,7 +2671,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
         "Tersedia",
         "SHM NO 123 AN CONTOH",
         "SHT I",
-        "KCP MMU Kuamang Kuning 1",
+        mbuDariJkk(JKK_TABS[0]),
       ],
     ];
     const ws = XLSX.utils.aoa_to_sheet(sample);
@@ -2704,7 +2684,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
       ["2. Kolom Debitur dan Rekening Pinjaman wajib diisi."],
       ["3. Rekening ditulis sebagai teks (jangan format angka ilmiah)."],
       [
-        "4. Kolom MBU menentukan unit: tulis 'Kuamang Kuning 1' atau 'Kuamang Kuning 2' (atau JKK 1 / JKK 2).",
+        `4. Kolom MBU menentukan unit: tulis nama unit (${daftarUnit().map((u) => u.shortName).join(" / ")}) atau kodenya (${JKK_TABS.join(" / ")}).`,
       ],
       [
         "5. Beberapa agunan dalam satu sel: pisahkan dengan Alt+Enter atau titik koma (;).",
@@ -2792,9 +2772,8 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
   const visibleJkk = useMemo(() => {
     if (isAdmin) return JKK_TABS;
     if (identity?.unitJkk) return [identity.unitJkk];
-    if (identity?.unitCode === "11081A") return ["JKK 1"];
-    if (identity?.unitCode === "11081B") return ["JKK 2"];
-    return [];
+    const milik = cariUnit(identity?.unitCode);
+    return milik ? [milik.label] : [];
   }, [isAdmin, identity]);
 
   const effectiveJkk = isAdmin ? activeJkk : visibleJkk[0] || activeJkk;
@@ -2836,7 +2815,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
       })
       .filter(Boolean);
 
-    // Pastikan JKK 1 dan JKK 2 masing-masing memiliki entri unit agar tombol independen dari topbar.
+    // Pastikan setiap unit memiliki entri agar tombol independen dari topbar.
     const uniqueUnits = JKK_TABS.map((jkk) => {
       const matched = mappedUnits.find((unit) => unit.nama === jkk);
       if (matched) return matched;
@@ -2845,11 +2824,8 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
         return {
           id: `fallback-${jkk.toLowerCase().replace(/\s+/g, "-")}`,
           nama: jkk,
-          kode: jkk === "JKK 1" ? "11081A" : "11081B",
-          namaUnit:
-            jkk === "JKK 1"
-              ? "KCP MMU Kuamang Kuning 1"
-              : "MBU Kuamang Kuning 2",
+          kode: cariUnit(jkk)?.code || "",
+          namaUnit: mbuDariJkk(jkk),
           isFallback: true,
         };
       }
@@ -2872,7 +2848,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
 
     if (userRole !== "ADMIN" && !assignedUnit) {
       throw new Error(
-        "Unit akun Anda belum terpetakan sebagai JKK 1 atau JKK 2. Periksa kode_unit dan nama_unit pada tabel unit.",
+        "Unit akun Anda belum terdaftar di Master Data > Unit. Periksa kode_unit dan nama_unit pada tabel unit.",
       );
     }
 
@@ -2999,11 +2975,9 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
 
       const initialJkk =
         result.identity.role === "ADMIN"
-          ? topbarHint.includes("2") || topbarHint.includes("11081b")
-            ? "JKK 2"
-            : "JKK 1"
+          ? cariUnit(topbarHint)?.label || JKK_TABS[0]
           : result.units.find((unit) => unit.id === result.identity.unitId)
-              ?.nama || "JKK 1";
+              ?.nama || JKK_TABS[0];
 
       setActiveJkk(initialJkk);
 
@@ -3061,7 +3035,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
   };
 
   // unit aktif di bar atas diganti: halaman ini ikut
-  const unitTopbar = activeUnit?.value === "JKK2" ? "JKK 2" : "JKK 1";
+  const unitTopbar = activeUnit?.label || labelUnit(activeUnit?.value);
   useEffect(() => {
     if (identity) handleSelectJkkButton(unitTopbar);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3256,10 +3230,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
       let skippedMissingData = 0;
       let insertedCount = 0;
 
-      const groupedRows = {
-        "JKK 1": [],
-        "JKK 2": [],
-      };
+      const groupedRows = Object.fromEntries(JKK_TABS.map((jkk) => [jkk, []]));
 
       for (let index = 1; index < matrix.length; index++) {
         const row = matrix[index] || [];
@@ -3384,8 +3355,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
       statusDokumen: "",
       agunanUtama: "",
       moralObligation: "",
-      mbu:
-        jkk === "JKK 1" ? "KCP MMU Kuamang Kuning 1" : "MBU Kuamang Kuning 2",
+      mbu: mbuDariJkk(jkk),
       langsungOrder: true,
     });
   };
@@ -3512,8 +3482,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
     ? filteredData.length
     : Math.min(safeCurrentPage * PAGE_SIZE, filteredData.length);
 
-  const countJkk1 = agunanList.filter((item) => item.jkk === "JKK 1").length;
-  const countJkk2 = agunanList.filter((item) => item.jkk === "JKK 2").length;
+  const jumlahJkk = (jkk) => agunanList.filter((item) => item.jkk === jkk).length;
 
   const openManualModal = () => {
     resetManualForm(effectiveJkk);
@@ -3605,12 +3574,12 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
         </div>
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 print:hidden">
-          {/* TOMBOL JKK 1 & JKK 2 INDEPENDEN DARI TOPBAR */}
+          {/* TOMBOL UNIT INDEPENDEN DARI TOPBAR */}
           <div
             className={`grid ${visibleJkk.length > 1 ? "grid-cols-2" : "grid-cols-1"} bg-white p-1 rounded-xl border border-slate-200 shadow-sm w-full md:w-80`}
           >
             {visibleJkk.map((jkk) => {
-              const jumlah = jkk === "JKK 1" ? countJkk1 : countJkk2;
+              const jumlah = jumlahJkk(jkk);
               const count = unitMenyusul && !jumlah ? "…" : jumlah;
 
               return (
@@ -4528,10 +4497,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
                           setManualForm((prev) => ({
                             ...prev,
                             jkk: ver,
-                            mbu:
-                              ver === "JKK 1"
-                                ? "KCP MMU Kuamang Kuning 1"
-                                : "MBU Kuamang Kuning 2",
+                            mbu: mbuDariJkk(ver),
                           }))
                         }
                         className={`py-2.5 rounded-xl border font-bold text-xs transition ${

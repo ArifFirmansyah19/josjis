@@ -1146,7 +1146,7 @@ function ConfirmDelete({ item, deleting, onCancel, onConfirm }) {
  * ---------------------------------------------------------- */
 export default function DraftPenyerahanAgunanLunasPage() {
   const { activeUnit } = useUnit();
-  const unitCode = activeUnit?.value || "JKK1";
+  const unitCode = activeUnit?.value || "";
 
   const [unitId, setUnitId] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);

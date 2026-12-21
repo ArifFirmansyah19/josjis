@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   CheckCircle2,
@@ -243,7 +243,6 @@ export default function PelunasanPinjamanPage() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("AKTIF");
-  const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState({
     totalAktif: 0,
     totalLunas: 0,
@@ -254,32 +253,41 @@ export default function PelunasanPinjamanPage() {
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
+  // Data satu unit diambil sekali (semua status), lalu pencarian & filter
+  // dilakukan langsung di layar tanpa menunggu server setiap kali mengetik.
+  const cacheRef = useRef({});
+  const [allRows, setAllRows] = useState([]);
+
   const loadData = useCallback(
-    async (signal) => {
+    async (signal, { force = false } = {}) => {
       if (!unitCode) {
-        setRows([]);
+        setAllRows([]);
         setSummary({ totalAktif: 0, totalLunas: 0 });
         setLoading(false);
         return;
       }
 
-      setLoading(true);
+      const cached = cacheRef.current[unitCode];
+      if (cached && !force) {
+        setAllRows(cached.rows);
+        setSummary(cached.summary);
+        setLoading(false);
+        return;
+      }
+
+      if (cached) {
+        setAllRows(cached.rows);
+        setSummary(cached.summary);
+      } else {
+        setLoading(true);
+      }
       setError("");
 
       try {
-        const params = new URLSearchParams({
-          unitCode,
-          status: statusFilter,
-          q: search.trim(),
-        });
-
+        const params = new URLSearchParams({ unitCode, status: "SEMUA" });
         const response = await fetch(
           `/api/admin/pelunasan-pinjaman?${params.toString()}`,
-          {
-            method: "GET",
-            cache: "no-store",
-            signal,
-          },
+          { method: "GET", cache: "no-store", signal },
         );
 
         const result = await response.json();
@@ -287,8 +295,11 @@ export default function PelunasanPinjamanPage() {
           throw new Error(result.message || "Data pelunasan gagal dimuat.");
         }
 
-        setRows(Array.isArray(result.data) ? result.data : []);
-        setSummary(result.summary || { totalAktif: 0, totalLunas: 0 });
+        const data = Array.isArray(result.data) ? result.data : [];
+        const ringkas = result.summary || { totalAktif: 0, totalLunas: 0 };
+        cacheRef.current[unitCode] = { rows: data, summary: ringkas };
+        setAllRows(data);
+        setSummary(ringkas);
       } catch (err) {
         if (err.name !== "AbortError") {
           setError(err.message || "Terjadi kesalahan saat mengambil data.");
@@ -297,19 +308,27 @@ export default function PelunasanPinjamanPage() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [unitCode, statusFilter, search],
+    [unitCode],
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    const timer = setTimeout(() => loadData(controller.signal), 250);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+    loadData(controller.signal, { force: refreshKey > 0 });
+    return () => controller.abort();
   }, [loadData, refreshKey]);
 
-  const filteredData = useMemo(() => rows, [rows]);
+  const filteredData = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allRows.filter((row) => {
+      if (statusFilter !== "SEMUA" && row.status !== statusFilter) return false;
+      if (!q) return true;
+      return [row.nama, row.norek, row.cif, row.noPk].some((v) =>
+        String(v || "")
+          .toLowerCase()
+          .includes(q),
+      );
+    });
+  }, [allRows, statusFilter, search]);
 
   const handleCompleted = () => {
     setShowProcessModal(false);

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import { bacaDetailEasyCall, SHEET_DETAIL, SHEET_POTENSI } from "@/lib/easycall-detail";
 import { jamProses } from "./TombolProses";
+import { gabungLabelUnit } from "@/lib/unit";
 
 /** Pemilih file Detail Rek Easy Call. */
 export default function FileDetailEasyCall({ file, onFile }) {
@@ -69,7 +70,7 @@ export default function FileDetailEasyCall({ file, onFile }) {
         >
           {memuat ? <Loader2 className="h-7 w-7 animate-spin text-emerald-800" /> : <Upload className="h-7 w-7 text-emerald-800" />}
           <span className="mt-3 text-sm font-bold text-zinc-900">{memuat ? "Membaca data..." : "Pilih file Detail Rek Easy Call"}</span>
-          <span className="mt-1 max-w-sm text-xs leading-5 text-zinc-500">Sheet {SHEET_DETAIL} dan {SHEET_POTENSI}, JKK 1 dan JKK 2.</span>
+          <span className="mt-1 max-w-sm text-xs leading-5 text-zinc-500">Sheet {SHEET_DETAIL} dan {SHEET_POTENSI}, {gabungLabelUnit()}.</span>
         </button>
       )}
       {galat ? (

@@ -13,12 +13,11 @@ import {
   Database,
 } from "lucide-react";
 import PkPicker from "./PkPicker";
+import { daftarDinamis } from "@/lib/unit";
 
 const DRAFT_KEY = "josjis_laporan_aktivasi_draft";
-const UNITS = [
-  { value: "JKK1", label: "Kuamang Kuning 1" },
-  { value: "JKK2", label: "Kuamang Kuning 2" },
-];
+// Unit dari Master Data > Unit
+const UNITS = daftarDinamis((u) => ({ value: u.value, label: u.shortName }));
 const dateKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -79,7 +78,7 @@ function appendLines(source, lines) {
   return `${text}\n${lines.join("\n")}`.trim();
 }
 
-export default function LaporanAktivasi({ bookings, revision, defaultUnit = "JKK1" }) {
+export default function LaporanAktivasi({ bookings, revision, defaultUnit = "" }) {
   const today = useMemo(() => dateKey(), []);
   const [source, setSource] = useState("");
   const [preview, setPreview] = useState("");

@@ -20,13 +20,15 @@ import {
   poinSatu,
   titleName,
 } from "./bastUserDocs";
+import { cariUnit, labelUnit, warnaUnit } from "@/lib/unit";
 
-/* BAST User ID dan Password: pihak dari data pegawai JKK 1 / JKK 2 atau manual. Isian tidak disimpan. */
+/* BAST User ID dan Password: pihak dari data pegawai tiap unit (Master Data > Unit) atau manual. Isian tidak disimpan. */
 
-const UNIT_GAYA = {
-  JKK1: { label: "JKK 1", tone: "bg-sky-100 text-sky-800 ring-sky-200" },
-  JKK2: { label: "JKK 2", tone: "bg-amber-100 text-amber-800 ring-amber-200" },
-};
+// label & warna lencana unit dari Master Data > Unit
+const UNIT_GAYA = new Proxy(
+  {},
+  { get: (_, kode) => (cariUnit(kode) ? { label: labelUnit(kode), tone: warnaUnit(kode) } : undefined) },
+);
 
 function UnitBadge({ kode }) {
   const g = UNIT_GAYA[kode] || { label: kode || "-", tone: "bg-zinc-100 text-zinc-600 ring-zinc-200" };
@@ -58,8 +60,8 @@ const FORM_AWAL = (unitKode) => ({
   prefix: PREFIX_DEFAULT,
   nomor: "",
   nomorTercatat: false,
-  p1: PIHAK_KOSONG(unitKode || "JKK1"),
-  p2: PIHAK_KOSONG(unitKode || "JKK1"),
+  p1: PIHAK_KOSONG(unitKode || "MANUAL"),
+  p2: PIHAK_KOSONG(unitKode || "MANUAL"),
   users: [USER_BARU("BDS")],
 });
 
@@ -74,30 +76,26 @@ function Isian({ label, children, className = "" }) {
 
 /* ---------------- isian pihak ---------------- */
 
-function PihakForm({ judul, p, pegawai, onChange }) {
+function PihakForm({ judul, p, pegawai, units, onChange }) {
   const daftar = p.sumber === "MANUAL" ? [] : pegawai[p.sumber] || [];
   const set = (k) => (e) => onChange({ ...p, [k]: e.target.value });
   return (
     <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-3">
       <p className="text-sm font-bold text-zinc-800">{judul}</p>
-      <div className="grid grid-cols-3 rounded-lg bg-zinc-100 p-1 text-xs font-semibold">
-        {[
-          ["JKK1", "JKK 1"],
-          ["JKK2", "JKK 2"],
-          ["MANUAL", "Manual"],
-        ].map(([k, l]) => (
+      <div className="flex flex-wrap gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-semibold">
+        {[...units.map((u) => [u.value, u.label]), ["MANUAL", "Manual"]].map(([k, l]) => (
           <button
             key={k}
             type="button"
             onClick={() => onChange({ ...PIHAK_KOSONG(k), ...(k === "MANUAL" ? { nama: p.nama, nip: p.nip, jabatan: p.jabatan, unit: p.unit } : {}) })}
-            className={`rounded-md py-2 ${p.sumber === k ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500"}`}
+            className={`min-h-9 flex-1 rounded-md px-2 py-2 ${p.sumber === k ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500"}`}
           >
             {l}
           </button>
         ))}
       </div>
       {p.sumber !== "MANUAL" ? (
-        <Isian label={`Pegawai ${p.sumber === "JKK1" ? "JKK 1" : "JKK 2"}`}>
+        <Isian label={`Pegawai ${labelUnit(p.sumber)}`}>
           <select
             value={p.pegawaiId}
             onChange={(e) => {
@@ -258,11 +256,11 @@ function SuratPreview({ f, mode }) {
 /* ---------------- halaman ---------------- */
 
 export default function BastUserPage() {
-  const { activeUnit } = useUnit();
-  const kode = activeUnit?.value || "JKK1";
+  const { activeUnit, units: daftarUnit } = useUnit();
+  const kode = activeUnit?.value || "";
   const [toastNode, toast] = useToast();
   const [unit, setUnit] = useState(null);
-  const [pegawai, setPegawai] = useState({ JKK1: [], JKK2: [] });
+  const [pegawai, setPegawai] = useState({});
   const [f, setF] = useState(() => FORM_AWAL(kode));
   const [tab, setTab] = useState("isi");
   const [mode, setMode] = useState("pas");
@@ -273,7 +271,7 @@ export default function BastUserPage() {
     let alive = true;
     (async () => {
       const [uRes, pRes] = await Promise.all([
-        supabase.from("unit").select("id, kode_unit").in("kode_unit", ["JKK1", "JKK2"]),
+        supabase.from("unit").select("id, kode_unit").in("kode_unit", daftarUnit.map((u) => u.value)),
         supabase.from("pegawai").select("id, nama, nip, jabatan, jenis_pegawai, unit_id, aktif").eq("aktif", true).order("nama"),
       ]);
       if (!alive) return;
@@ -286,10 +284,11 @@ export default function BastUserPage() {
           const r = (p) => (p.cabang ? 0 : p.jenis_pegawai === "PENGAWAS" ? 1 : 2);
           return r(a) - r(b) || String(a.nama).localeCompare(String(b.nama));
         });
-      setPegawai({
-        JKK1: urut([...cabang, ...semua.filter((p) => peta[p.unit_id] === "JKK1")]),
-        JKK2: urut([...cabang, ...semua.filter((p) => peta[p.unit_id] === "JKK2")]),
-      });
+      setPegawai(
+        Object.fromEntries(
+          daftarUnit.map((u) => [u.value, urut([...cabang, ...semua.filter((p) => peta[p.unit_id] === u.value)])]),
+        ),
+      );
       setUnit(units.find((u) => u.kode_unit === kode) || null);
       if (pRes.error) toast("Data pegawai gagal dimuat. Isi manual.", "error");
     })();
@@ -297,7 +296,7 @@ export default function BastUserPage() {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kode]);
+  }, [kode, daftarUnit]);
 
   const set = (k) => (e) => setF((c) => ({ ...c, [k]: e.target.value }));
 
@@ -436,8 +435,8 @@ export default function BastUserPage() {
             </p>
           </div>
 
-          <PihakForm judul="Pihak Pertama (yang menyerahkan)" p={f.p1} pegawai={pegawai} onChange={ubahP1} />
-          <PihakForm judul="Pihak Kedua (yang menerima)" p={f.p2} pegawai={pegawai} onChange={(p) => setF((c) => ({ ...c, p2: p, nomorTercatat: false }))} />
+          <PihakForm judul="Pihak Pertama (yang menyerahkan)" p={f.p1} pegawai={pegawai} units={daftarUnit} onChange={ubahP1} />
+          <PihakForm judul="Pihak Kedua (yang menerima)" p={f.p2} pegawai={pegawai} units={daftarUnit} onChange={(p) => setF((c) => ({ ...c, p2: p, nomorTercatat: false }))} />
 
           <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-3">
             <div className="flex items-center justify-between gap-2">

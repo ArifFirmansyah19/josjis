@@ -4,17 +4,10 @@ import {
   canAccessSerahTerimaUnit,
   requireSerahTerimaAuth,
 } from "@/lib/serah-terima-agunan-lunas-auth";
+import { kodeUnitDari } from "@/lib/unit-server";
 
 export const runtime = "nodejs";
 
-const UNIT_MAP: Record<string, string> = {
-  JKK1: "JKK1",
-  "11081A": "JKK1",
-  "JAMBI KUAMANG KUNING 1": "JKK1",
-  JKK2: "JKK2",
-  "11081B": "JKK2",
-  "JAMBI KUAMANG KUNING 2": "JKK2",
-};
 
 const VALID_STATUS_PINJAMAN = ["PAID_OFF", "OUTSTANDING"] as const;
 type StatusPinjaman = (typeof VALID_STATUS_PINJAMAN)[number];
@@ -222,7 +215,7 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("unit"),
   ).toUpperCase();
 
-  const code = UNIT_MAP[requested] || requested;
+  const code = (await kodeUnitDari(requested)) || requested;
 
   let query = supabaseAdmin
     .from("agunan_lunas_data")
@@ -458,11 +451,11 @@ export async function POST(request: NextRequest) {
     const people = validatePeople(body.pengambil_agunan) || [];
 
     const rawUnit = cleanText(body.unit_excel).toUpperCase();
-    const unitCode = UNIT_MAP[rawUnit];
+    const unitCode = await kodeUnitDari(rawUnit);
 
     if (!unitCode) {
       return fail(
-        "Kode unit tidak dikenal. Gunakan 11081A/JKK1 atau 11081B/JKK2.",
+        "Kode unit tidak dikenal. Gunakan kode unit atau kode legacy yang terdaftar di Master Data > Unit.",
       );
     }
 

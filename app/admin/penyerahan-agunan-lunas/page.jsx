@@ -28,6 +28,7 @@ import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
+import { labelUnit } from "@/lib/unit";
 
 const PAGE_SIZE = 10;
 const API_BASE = "/api/admin/penyerahan-agunan-lunas";
@@ -1211,7 +1212,7 @@ export default function PenyerahanAgunanLunasPage() {
                 ? `${pagination.total} hasil untuk “${query}”`
                 : `${pagination.total} data`}
               {" · "}
-              {activeUnit?.value === "JKK1" ? "JKK 1" : "JKK 2"}
+              {activeUnit?.label || labelUnit(activeUnit?.value)}
             </p>
           </div>
 

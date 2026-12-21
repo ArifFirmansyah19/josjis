@@ -19,11 +19,12 @@ import { bacaTitipanAdvis, bulatRibuanAtas, angkaRupiah, namaFileAdvis } from "@
 import { kunciCeklis, useCeklis } from "@/lib/ceklis";
 import { barisPotensi } from "@/lib/easycall-detail";
 import { supabase } from "@/lib/supabase";
+import { cariUnit, daftarUnit, labelUnit } from "@/lib/unit";
 
 const STORAGE_KEY = "raportmu_advis_easycoll_source";
 
-const BRANCH_1 = "Jambi Kuamang Kuning 1";
-const BRANCH_2 = "Jambi Kuamang Kuning 2";
+// nama unit (sama dengan kolom mbu) → kode unit, dari Master Data > Unit
+const kodeDariMbu = (mbu) => cariUnit(mbu)?.value || "";
 
 function tanggalHariIni() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -292,7 +293,7 @@ export default function EasyCollAdvisPage() {
             norekPinjaman: String(row?.[5] ?? "").trim(),
             norekTabungan: String(row?.[25] ?? "").trim(),
             total_tgg: tunggakan === null ? "" : bulatRibuanAtas(tunggakan),
-            mbu: [BRANCH_1, BRANCH_2].find((b) => b.toLowerCase() === mbu) || "",
+            mbu: cariUnit(mbu)?.name || "",
           };
         }),
       ).filter((item) => item.nama && item.norekPinjaman && item.mbu);
@@ -311,12 +312,8 @@ export default function EasyCollAdvisPage() {
 
   // Filter data sesuai unit yang dipilih.
   const visibleData = useMemo(() => {
-    if (branch === "JKK1") {
-      return sourceData.filter((item) => item.mbu === BRANCH_1);
-    }
-
-    if (branch === "JKK2") {
-      return sourceData.filter((item) => item.mbu === BRANCH_2);
+    if (branch && branch !== "SEMUA") {
+      return sourceData.filter((item) => kodeDariMbu(item.mbu) === branch);
     }
 
     return sourceData;
@@ -327,9 +324,6 @@ export default function EasyCollAdvisPage() {
     return visibleData.filter((item) => selectedIds.includes(item.id));
   }, [visibleData, selectedIds]);
 
-  const jkk1Count = sourceData.filter((item) => item.mbu === BRANCH_1).length;
-
-  const jkk2Count = sourceData.filter((item) => item.mbu === BRANCH_2).length;
 
   const allVisibleSelected =
     visibleData.length > 0 &&
@@ -525,9 +519,12 @@ export default function EasyCollAdvisPage() {
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
-              { value: "JKK1", label: "JKK 1", count: jkk1Count },
-              { value: "JKK2", label: "JKK 2", count: jkk2Count },
-              { value: "SEMUA", label: "Keduanya", count: sourceData.length },
+              ...daftarUnit().map((u) => ({
+                value: u.value,
+                label: u.label,
+                count: sourceData.filter((item) => kodeDariMbu(item.mbu) === u.value).length,
+              })),
+              { value: "SEMUA", label: "Semua unit", count: sourceData.length },
             ].map((option) => (
               <button
                 key={option.value}
@@ -659,7 +656,7 @@ export default function EasyCollAdvisPage() {
                             : "Tidak valid"}
                         </span>
                         <span className="text-xs font-medium text-gray-500">
-                          {item.mbu === BRANCH_1 ? "JKK 1" : "JKK 2"}
+                          {labelUnit(kodeDariMbu(item.mbu))}
                         </span>
                       </span>
                     </span>
@@ -727,7 +724,7 @@ export default function EasyCollAdvisPage() {
                       </td>
 
                       <td className="whitespace-nowrap px-3 py-3">
-                        {item.mbu === BRANCH_1 ? "JKK 1" : "JKK 2"}
+                        {labelUnit(kodeDariMbu(item.mbu))}
                       </td>
 
                       <td className="whitespace-nowrap px-3 py-3 text-right font-semibold">

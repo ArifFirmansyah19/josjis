@@ -5,17 +5,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MessageCircle } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
-import { CABANG } from "@/lib/raportmu-lokal";
+import { cariUnit, labelUnit } from "@/lib/unit";
 import { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } from "./kirimGambar";
 
 const rapikan = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-const UNIT = { "JKK 1": CABANG[0], "JKK 2": CABANG[1] };
+// "JKK 1" → nama unit di file (Master Data > Unit)
+const UNIT = new Proxy({}, { get: (_, label) => cariUnit(label)?.name || "" });
 
 /** Gambar tagihan Easy Call per SGP untuk WhatsApp, dari RaportMU maupun Detail Rek. */
 export default function TagihanEasyCall({ rows, columns, formatCell, judul = "Tagihan Easy Call" }) {
   const gambarRef = useRef(null);
-  const { activeUnit } = useUnit();
-  const unitTopbar = activeUnit.value === "JKK2" ? "JKK 2" : "JKK 1";
+  const { activeUnit, units } = useUnit();
+  const unitTopbar = activeUnit.label || labelUnit(activeUnit.value);
   const [unit, setUnit] = useState(unitTopbar);
   const [sgp, setSgp] = useState("ALL");
   const [mengirim, setMengirim] = useState(false);
@@ -67,7 +68,7 @@ export default function TagihanEasyCall({ rows, columns, formatCell, judul = "Ta
     <div className="space-y-3">
       <div className="grid gap-2 sm:grid-cols-[9rem_minmax(0,16rem)_auto] sm:justify-start">
         <select aria-label="Unit" value={unit} onChange={(e) => setUnit(e.target.value)} className={pilihan}>
-          {Object.keys(UNIT).map((u) => (
+          {units.map((x) => x.label).map((u) => (
             <option key={u} value={u}>{u}</option>
           ))}
         </select>

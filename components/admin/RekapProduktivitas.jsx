@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Upload } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { TARGET_BOOKING, bacaRekap, bulanIni, geserBulan, namaBulan, tanggalTeks } from "@/lib/rekap-produktivitas";
+import { gabungLabelUnit } from "@/lib/unit";
 
 const API = "/api/admin/raportmu/rekap";
 const juta = (n) => Math.round(n).toLocaleString("id-ID");
@@ -302,7 +303,7 @@ export default function RekapProduktivitas({ lihatSaja = false }) {
           <p className="mb-4 mt-1 max-w-md text-sm text-zinc-500">
             {lihatSaja
               ? "Rekap muncul setelah Admin mengunggah RaportMU tanggal 1."
-              : `Unggah RaportMU 1 ${namaBulan(geserBulan(bulan, 1))} yang berisi data akhir ${namaBulan(bulan)}. Sekali unggah untuk JKK 1 dan JKK 2, terpisah dari RaportMU harian.`}
+              : `Unggah RaportMU 1 ${namaBulan(geserBulan(bulan, 1))} yang berisi data akhir ${namaBulan(bulan)}. Sekali unggah untuk ${gabungLabelUnit()}, terpisah dari RaportMU harian.`}
           </p>
           {tombol}
         </div>

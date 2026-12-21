@@ -15,6 +15,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { LapisKembali } from "@/lib/kembali";
+import { cariUnit, namaPendekUnit, unitDariTeks } from "@/lib/unit";
 
 // @@LOGIKA-MULAI
 // Logo Bank Mandiri dari template JADWAL_ANGS_flat.xls (141 x 48 px).
@@ -86,9 +87,8 @@ function kenaliUnit(unit) {
     .join(" ")
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "");
-  if (/JKK1|KUNING1/.test(teks)) return "JKK1";
-  if (/JKK2|KUNING2/.test(teks)) return "JKK2";
-  return "";
+  // dicocokkan dengan Master Data > Unit
+  return cariUnit(unit?.value)?.value || unitDariTeks(teks)?.value || "";
 }
 
 const ADENDUM_BOLEH = ["1", "2", "3", "4", "5"];
@@ -895,7 +895,7 @@ export default function AngsuranManualFlatKum() {
             label="Nama penandatangan"
             hint={
               unitKey
-                ? `Mengikuti unit aktif (${unitKey === "JKK1" ? "Kuamang Kuning 1" : "Kuamang Kuning 2"})`
+                ? `Mengikuti unit aktif (${namaPendekUnit(unitKey)})`
                 : "Unit aktif tidak dikenali, isi manual"
             }
           >
@@ -1178,7 +1178,7 @@ export default function AngsuranManualFlatKum() {
                 </h3>
                 <p className="mt-0.5 text-xs text-zinc-500">
                   Hanya pinjaman KUM yang sudah adendum (1 sampai 5)
-                  {unitKey ? `, unit ${unitKey === "JKK1" ? "Kuamang Kuning 1" : "Kuamang Kuning 2"}` : ""}.
+                  {unitKey ? `, unit ${namaPendekUnit(unitKey)}` : ""}.
                 </p>
               </div>
               <button

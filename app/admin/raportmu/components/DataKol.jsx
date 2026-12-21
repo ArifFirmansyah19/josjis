@@ -24,11 +24,16 @@ import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
 import { KOL_LEBIH_1 } from "@/lib/raportmu-lokal";
 import { kunciCeklis, useCeklis } from "@/lib/ceklis";
 import { CATEGORY_GROUPS, CATEGORY_LABEL, cekKategoriMassal, simpanKategoriMassal } from "@/lib/upgrade-kategori";
+import { daftarUnit, gabungLabelUnit, labelUnit } from "@/lib/unit";
 
-const UNITS = [
-  { id: "JKK1", name: "Jambi Kuamang Kuning 1" },
-  { id: "JKK2", name: "Jambi Kuamang Kuning 2" },
-];
+// Unit dari Master Data > Unit (dibaca saat dipakai)
+const UNITS = new Proxy([], {
+  get(_, kunci) {
+    const daftar = daftarUnit().map((u) => ({ id: u.value, name: u.name }));
+    const nilai = Reflect.get(daftar, kunci);
+    return typeof nilai === "function" ? nilai.bind(daftar) : nilai;
+  },
+});
 
 const COLUMNS = [
   { index: 5, label: "No. Rekening" },
@@ -528,7 +533,7 @@ export default function DataKol() {
                 Data Kol &gt; 1 Tersimpan
               </h2>
               <p className="mt-0.5 text-xs text-zinc-500">
-                {unitSummary.map((unit) => `${unit.id.replace("JKK", "JKK ")}: ${formatNumber(unit.totalRows)}`).join(", ")}
+                {unitSummary.map((unit) => `${labelUnit(unit.id)}: ${formatNumber(unit.totalRows)}`).join(", ")}
                 {tanggalTersimpan ? `, disimpan ${tanggalTersimpan}` : ""}
               </p>
             </div>
@@ -616,7 +621,7 @@ export default function DataKol() {
           <>
             <div className="grid grid-cols-2 gap-2 border-b border-zinc-200 p-3 sm:px-5 xl:grid-cols-[10rem_14rem_9rem_1fr]">
               {[
-                ["Unit", unitF, setUnitF, "JKK 1 dan JKK 2", UNITS.map((u) => [u.id, u.id.replace("JKK", "JKK ")])],
+                ["Unit", unitF, setUnitF, gabungLabelUnit(), UNITS.map((u) => [u.id, labelUnit(u.id)])],
                 ["SGP/MKS", mksF, setMksF, "Semua SGP/MKS", daftarMks.map((n) => [n, n])],
                 ["Kol", kolF, setKolF, "Semua kol", KOL_LEBIH_1.map((k) => [k, `Kol ${k}`])],
               ].map(([label, nilai, ubah, semuanya, opsi]) => (
@@ -760,7 +765,7 @@ export default function DataKol() {
               Belum ada data Kol &gt; 1 tersimpan
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              Data JKK 1 dan JKK 2 tampil di sini setelah filenya diproses.
+              Data {gabungLabelUnit()} tampil di sini setelah filenya diproses.
             </p>
           </div>
         )}
@@ -803,7 +808,7 @@ export default function DataKol() {
                   }`}
                 >
                   <span className="block text-sm font-bold text-zinc-900">
-                    {unit.id.replace("JKK", "JKK ")}
+                    {labelUnit(unit.id)}
                   </span>
                   <span className="block text-xs text-zinc-500">
                     {unit.records.length ? `${formatNumber(unit.totalRows)} data` : "Belum ada data"}
@@ -831,7 +836,7 @@ export default function DataKol() {
                 className="flex h-11 items-center justify-center gap-2 rounded-lg bg-red-700 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60"
               >
                 {menghapus ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Hapus {unitHapus.replace("JKK", "JKK ")}
+                Hapus {labelUnit(unitHapus)}
               </button>
             </div>
           </div>
@@ -1041,7 +1046,7 @@ function KelompokKartu({ group, unitGabungan, onSelect, onAdvis, dipilih, onPili
                         </span>
                         {unitGabungan || group.terceklis ? (
                           <span className="block text-sm text-zinc-500">
-                            {[unitGabungan && item.unit.replace("JKK", "JKK "), group.terceklis && item.mks].filter(Boolean).join(", ")}
+                            {[unitGabungan && labelUnit(item.unit), group.terceklis && item.mks].filter(Boolean).join(", ")}
                           </span>
                         ) : null}
                       </span>

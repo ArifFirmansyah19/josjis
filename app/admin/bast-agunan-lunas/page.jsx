@@ -966,7 +966,7 @@ function BastPreview({ form, nomorBast }) {
 
 export default function BastAgunanLunasPage() {
   const { activeUnit } = useUnit();
-  const unitCode = activeUnit?.value || "JKK1";
+  const unitCode = activeUnit?.value || "";
 
   const [rows, setRows] = useState([]);
   const [officers, setOfficers] = useState([]);

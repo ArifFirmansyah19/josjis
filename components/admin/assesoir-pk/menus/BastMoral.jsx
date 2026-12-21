@@ -32,6 +32,7 @@ import { supabase } from "@/lib/supabase";
 import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
 
 import PkPickerModal, { PK_KOLOM_PICKER } from "./PkPickerModal";
+import { cariUnit } from "@/lib/unit";
 
 /* ------------------------------------------------------------
  * BAST MORAL — mengikuti template Word
@@ -242,12 +243,11 @@ const peringkatPihak = (p) => {
 const urutkanPihak = (daftar) =>
   [...daftar].sort((a, b) => peringkatPihak(a) - peringkatPihak(b));
 
-const namaUnitKerja = (kode) =>
-  kode === "JKK1"
-    ? "Jambi Kuamang Kuning unit 1"
-    : kode === "JKK2"
-      ? "Jambi Kuamang Kuning unit 2"
-      : "Jambi Kuamang Kuning";
+// "Jambi Kuamang Kuning unit 1" dari Master Data > Unit
+const namaUnitKerja = (kode) => {
+  const u = cariUnit(kode);
+  return u ? u.name.replace(/\s+(\d+)$/, " unit $1") : "Jambi Kuamang Kuning";
+};
 
 function namaBerkas(namaDebitur) {
   const bersih = titleCase(namaDebitur || "")
@@ -1221,7 +1221,7 @@ function Toast({ toast, onClose }) {
 export default function BastMoral({ onBack, mksId = null }) {
   const { activeUnit } = useUnit();
 
-  const [unitCode, setUnitCode] = useState(activeUnit?.value || "JKK1");
+  const [unitCode, setUnitCode] = useState(activeUnit?.value || "");
   const [metode, setMetode] = useState("manual");
   const [showPicker, setShowPicker] = useState(false);
   const [selectedPk, setSelectedPk] = useState(null);
@@ -1517,7 +1517,7 @@ export default function BastMoral({ onBack, mksId = null }) {
   function pilihPk(pk) {
     const hasil = formDariPk(pk);
     const kodeUnit =
-      Object.entries(UNIT_UUID).find(([, uuid]) => uuid === pk.unit_id)?.[0] ||
+      cariUnit(pk.unit_id)?.value ||
       "";
 
     setSelectedPk(pk);

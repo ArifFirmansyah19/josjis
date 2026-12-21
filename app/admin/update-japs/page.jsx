@@ -17,22 +17,14 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
+import { daftarDinamis } from "@/lib/unit";
 
 /* ==== LOGIKA EXCEL (diuji terpisah, tanpa React) ==== */
 
-const UNIT_FILE = [
-  {
-    value: "JKK1",
-    nama: "Jambi Kuamang Kuning 1",
-    id: "e2b50285-3bd4-4f78-bbde-c299f92ae1e8",
-  },
-  {
-    value: "JKK2",
-    nama: "Jambi Kuamang Kuning 2",
-    id: "0baec32b-1845-45f3-bcc0-d2202b0b5976",
-  },
-];
-const KODE_KAWASAN = "K04110";
+// Unit dari Master Data > Unit
+const UNIT_FILE = daftarDinamis((u) => ({ value: u.value, nama: u.name, id: u.id, kawasan: u.kawasan }));
+// kode kawasan unit (Master Data > Unit), cadangan K04110
+const kodeKawasan = (kode) => UNIT_FILE.find((u) => u.value === kode)?.kawasan || "K04110";
 const STATUS_DEBITUR = ["Menikah", "Belum Menikah", "Janda", "Duda"];
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -480,7 +472,7 @@ async function tulisWorkbook(buf, info, isian) {
     const ada = re.exec(xml);
     if (!ada) throw new Error(`Baris ${item.row} tidak ditemukan di file.`);
     let baris = ada[0];
-    baris = isiSel(baris, kolom.kawasan, item.row, "teks", KODE_KAWASAN);
+    baris = isiSel(baris, kolom.kawasan, item.row, "teks", kodeKawasan(item.unit));
     baris = /^\d+$/.test(item.kodeAgen)
       ? isiSel(baris, kolom.agen, item.row, "angka", item.kodeAgen)
       : isiSel(baris, kolom.agen, item.row, "teks", item.kodeAgen);
@@ -986,7 +978,7 @@ export default function UpdateJapsPage() {
     () => semuaBaris.filter((b) => b.unit !== aktif),
     [semuaBaris, aktif],
   );
-  const unitLain = UNIT_FILE.find((u) => u.value !== aktif);
+  const unitLain = UNIT_FILE.find((u) => u.value !== aktif && semuaBaris.some((b) => b.unit === u.value));
 
   const jumlahLengkap = baris.filter((b) => b.lengkap).length;
   /* Hasil proses otomatis yang masih harus diisi manual. */
@@ -1068,6 +1060,7 @@ export default function UpdateJapsPage() {
       info,
       barisTulis.map((b) => ({
         row: b.row,
+        unit: b.unit,
         kodeAgen: b.kodeAgen,
         status: b.status,
         pasangan: b.pasangan,
@@ -1235,8 +1228,8 @@ export default function UpdateJapsPage() {
 
       {info && !unitAktif && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Unit aktif belum dikenali. Pilih Jambi Kuamang Kuning 1 atau 2 pada
-          pengaturan unit.
+          Unit aktif belum dikenali. Pilih unit yang terdaftar di Master Data
+          &gt; Unit pada bar atas.
         </div>
       )}
 
@@ -1250,7 +1243,7 @@ export default function UpdateJapsPage() {
               ? `File ini berisi ${barisLain.length} data ${unitLain?.nama}. Ganti unit aktif untuk mengisinya.`
               : info.unitMirip.length > 0
                 ? `Unit mirip di file: ${info.unitMirip.join(", ")}.`
-                : "Tidak ada unit Kuamang Kuning di file ini."}
+                : "Tidak ada unit kita (Master Data > Unit) di file ini."}
           </p>
         </div>
       )}
@@ -1343,7 +1336,7 @@ export default function UpdateJapsPage() {
                 Isi data debitur
               </h2>
               <p className="mt-1 text-xs text-zinc-500">
-                Kode Kawasan <b>{KODE_KAWASAN}</b> terisi otomatis. Kode Agen
+                Kode Kawasan <b>{kodeKawasan(aktif)}</b> terisi otomatis. Kode Agen
                 mengikuti MKS yang dipilih. Hasil proses otomatis tetap bisa
                 diubah di sini.
               </p>
@@ -1586,7 +1579,7 @@ export default function UpdateJapsPage() {
                       </td>
                       <td className="px-4 py-2.5 tabular-nums">
                         {b.lengkap ? (
-                          KODE_KAWASAN
+                          kodeKawasan(b.unit)
                         ) : (
                           <span className="text-zinc-400">-</span>
                         )}

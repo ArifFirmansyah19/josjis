@@ -19,13 +19,15 @@ import {
   paragrafTuntutan,
   tanggalPanjang,
 } from "./bedaTtdDocs";
+import { cariUnit, labelUnit, warnaUnit } from "@/lib/unit";
 
 /* Surat Pernyataan Beda Tanda Tangan: data dari Database PK unit aktif, tidak disimpan. */
 
-const UNIT_GAYA = {
-  JKK1: { label: "JKK 1", tone: "bg-sky-100 text-sky-800 ring-sky-200" },
-  JKK2: { label: "JKK 2", tone: "bg-amber-100 text-amber-800 ring-amber-200" },
-};
+// label & warna lencana unit dari Master Data > Unit
+const UNIT_GAYA = new Proxy(
+  {},
+  { get: (_, kode) => (cariUnit(kode) ? { label: labelUnit(kode), tone: warnaUnit(kode) } : undefined) },
+);
 
 function UnitBadge({ kode }) {
   const g = UNIT_GAYA[kode] || { label: kode || "-", tone: "bg-zinc-100 text-zinc-600 ring-zinc-200" };

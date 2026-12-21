@@ -22,7 +22,7 @@ export default function Topbar({ onMenuClick }) {
       >
         {units.map((unit) => (
           <option key={unit.value} value={unit.value}>
-            {unit.value === "JKK1" ? "JKK 1" : "JKK 2"} · {unit.code}
+            {unit.label}{unit.code ? ` · ${unit.code}` : ""}
           </option>
         ))}
       </select>

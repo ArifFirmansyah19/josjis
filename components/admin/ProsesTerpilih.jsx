@@ -20,6 +20,7 @@ const rp = (n) => `Rp ${Math.round(n || 0).toLocaleString("id-ID")}`;
  * cekStatus(value, daftar) -> pesan kesalahan atau ""
  * simpanStatus(value, keys) -> Promise (melempar error bila gagal)
  * tanpaAdvis: hanya ubah status (akun Pengawas)
+ * jenisAdvis: daftar jenis advis (bawaan milik Admin; akun MKS memakai JENIS_ADVIS_MKS)
  */
 export default function ProsesTerpilih({
   items,
@@ -31,6 +32,7 @@ export default function ProsesTerpilih({
   labelTombol = "Proses",
   teksHapus = "Status yang sudah disimpan tidak berubah.",
   tanpaAdvis = false,
+  jenisAdvis = JENIS_ADVIS,
 }) {
   const [buka, setBuka] = useState(false);
   const [pesan, setPesan] = useState("");
@@ -72,6 +74,7 @@ export default function ProsesTerpilih({
           simpanStatus={simpanStatus}
           onAdvisDibuat={onAdvisDibuat}
           tanpaAdvis={tanpaAdvis}
+          jenisAdvis={jenisAdvis}
           onClose={() => setBuka(false)}
           onSelesai={(teks) => {
             setBuka(false);
@@ -90,7 +93,7 @@ export default function ProsesTerpilih({
   );
 }
 
-function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDibuat, tanpaAdvis, onClose, onSelesai }) {
+function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDibuat, tanpaAdvis, jenisAdvis = JENIS_ADVIS, onClose, onSelesai }) {
   const router = useRouter();
   const [status, setStatus] = useState("");
   const [advis, setAdvis] = useState("");
@@ -122,7 +125,7 @@ function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDib
     pelunasan: daftarAdvis.length > 1 ? "Hanya untuk satu debitur, karena nominalnya diisi manual" : "",
   };
   const salahStatus = status ? cekStatus?.(status, daftar) || "" : "";
-  const jenis = JENIS_ADVIS.find((j) => j.id === advis);
+  const jenis = jenisAdvis.find((j) => j.id === advis);
   const labelStatus = opsiStatus.flatMap((g) => g.options).find((o) => o.value === status)?.label;
 
   const tutup = () => !proses && onClose();
@@ -233,7 +236,7 @@ function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDib
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold text-zinc-800">Buat advis</legend>
             <div className="space-y-2">
-              {[{ id: "", nama: "Tidak membuat advis" }, ...JENIS_ADVIS].map((j) => {
+              {[{ id: "", nama: "Tidak membuat advis" }, ...jenisAdvis].map((j) => {
                 const larang = larangAdvis[j.id] || "";
                 return (
                   <label

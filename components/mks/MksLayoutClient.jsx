@@ -40,6 +40,7 @@ const MENU_MKS = [
       { label: "Advis", href: "/mks/advis", icon: FileText },
       { label: "Database PK", href: "/mks/data-pk", icon: Database },
       { label: "RaportMU", href: "/mks/raportmu", icon: FileSpreadsheet },
+      { label: "AGF Kurang", href: "/mks/agf-kurang", icon: Wallet },
       { label: "Rencana Pipeline", href: "/mks/pipeline", icon: CalendarDays },
       { label: "Data Agunan Lunas", href: "/mks/agunan-lunas", icon: Archive },
       { label: "Assesoir PK", href: "/mks/assesoir-pk", icon: Files },
@@ -84,6 +85,8 @@ const MENU_PENGAWAS = [
       { label: "Kol > 1", href: "/pengawas/raportmu/kol", icon: TrendingDown },
       { label: "Booking", href: "/pengawas/raportmu/booking", icon: Wallet },
       { label: "Laporan Upgrade", href: "/pengawas/laporan-upgrade", icon: TrendingUp },
+      { label: "AGF Kurang", href: "/pengawas/agf-kurang", icon: Wallet },
+      { label: "Komitmen DG to 2A", href: "/pengawas/komitmen-dg2a", icon: TrendingDown },
       { label: "Rekap Produktivitas Mikro", href: "/pengawas/rekap", icon: BarChart3 },
       { label: "Pengaturan", href: "/pengawas/pengaturan", icon: Settings },
     ],
@@ -215,7 +218,7 @@ export default function MksLayoutClient({ peran = "MKS", nama, unitNama, childre
   }, [buka]);
 
   return (
-    <div className="mks-ui flex min-h-screen w-full bg-slate-50 text-zinc-900">
+    <div className="mks-ui flex min-h-screen w-full bg-slate-50 text-zinc-900" style={{ "--lebar-menu": "250px" }}>
       <PencatatHalaman />
       {/* overlay HP */}
       <button

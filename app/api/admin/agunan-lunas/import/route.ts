@@ -7,18 +7,11 @@ import {
   canAccessSerahTerimaUnit,
   requireSerahTerimaAuth,
 } from "@/lib/serah-terima-agunan-lunas-auth";
+import { pencocokUnit } from "@/lib/unit-server";
 
 export const runtime = "nodejs";
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-const UNIT_MAP: Record<string, string> = {
-  JKK1: "JKK1",
-  "11081A": "JKK1",
-  "JAMBI KUAMANG KUNING 1": "JKK1",
-  JKK2: "JKK2",
-  "11081B": "JKK2",
-  "JAMBI KUAMANG KUNING 2": "JKK2",
-};
 
 type StatusPinjaman = "PAID_OFF" | "OUTSTANDING";
 
@@ -114,6 +107,7 @@ export async function POST(request: NextRequest) {
     const valid: any[] = [];
     const unitCache = new Map<string, string>();
     const batchId = randomUUID();
+    const cocokUnit = await pencocokUnit();
 
     for (let index = 2; index < rows.length; index++) {
       const row = rows[index] || [];
@@ -127,7 +121,7 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      const code = UNIT_MAP[unitValue];
+      const code = cocokUnit(unitValue);
       if (!code) {
         errors.push({
           baris: index + 1,

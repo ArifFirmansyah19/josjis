@@ -207,6 +207,16 @@ const menuSections = [
         icon: ClipboardList,
       },
       {
+        label: "Laporan AGF Kurang",
+        href: "/admin/agf-kurang",
+        icon: Wallet,
+      },
+      {
+        label: "Komitmen DG to 2A",
+        href: "/admin/komitmen-dg2a",
+        icon: TrendingDown,
+      },
+      {
         label: "Laporan Upgrade",
         href: "/admin/laporan-upgrade",
         icon: TrendingUp,

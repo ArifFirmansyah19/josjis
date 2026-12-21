@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
+import { cariUnit, daftarUnit, gabungLabelUnit, labelUnit, namaPendekUnit, namaUnitSurat, unitDariTeks } from "@/lib/unit";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
 let XLSX;
@@ -133,8 +134,9 @@ const PAGE_SIZE = 24;
 const IMPORT_CHUNK = 200;
 const MAX_IMPORT_ROWS = 2000;
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
-const UNIT_CODES = ["JKK1", "JKK2"];
-const UNIT_LABEL = { JKK1: "JKK 1", JKK2: "JKK 2" };
+// Unit dari Master Data > Unit (lihat lib/unit.js)
+const kodeUnits = () => daftarUnit().map((u) => u.value);
+const UNIT_LABEL = new Proxy({}, { get: (_, kode) => labelUnit(kode) });
 
 const ROW_SELECT =
   "id, nomor_urut, unit_id, unit_excel, nama_debitur, jaminan_utama, moral_obligasi, nama_mks, nomor_pk, nomor_rekening_pinjaman, nik_debitur, nama_pasangan, nik_pasangan, nomor_bast, jenis_pinjaman, limit_pinjaman, status_pinjaman, keterangan_warning, bundel_agunan, sumber_input, created_at, updated_at, pihak_lain:agunan_lunas_pihak_lain(nama, nik, created_at), pengambil_agunan:agunan_lunas_pengambil(nama, nik, created_at)";
@@ -375,7 +377,7 @@ async function updateAgunanRow(item, payload, pihak, pengambil, userId) {
  * EXCEL: kolom template, pembaca, dan penulis sheet yang rapi
  * ============================================================ */
 const TEMPLATE_HEADERS = [
-  "Unit (JKK1/JKK2)",
+  "Unit (kode unit)",
   "Nama Debitur *",
   "Nomor Rekening Pinjaman",
   "Status Pinjaman",
@@ -447,7 +449,7 @@ const TEMPLATE_GUIDE = [
   ['2. Sheet "Contoh" hanya contoh pengisian. Sheet ini tidak ikut diimpor.'],
   ["3. Kolom wajib: Nama Debitur. Kolom lain boleh kosong."],
   [
-    "4. Unit: isi JKK1 atau JKK2. Jika dikosongkan, dipakai unit yang sedang aktif di halaman.",
+    "4. Unit: isi kode unit sesuai Master Data > Unit (contoh JKK1). Nama unit atau kode legacy juga dikenali. Jika dikosongkan, dipakai unit yang sedang aktif di halaman.",
   ],
   [
     "5. Status Pinjaman: Lunas (atau PAID_OFF) / Belum Lunas (atau OUTSTANDING). Kosong dianggap Belum Lunas. Halaman ini hanya menampilkan data Belum Lunas.",
@@ -528,11 +530,9 @@ function parseUnitCell(value, fallback) {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "");
   if (!raw) return { unit: fallback };
-  if (raw.includes("11081A")) return { unit: "JKK1" };
-  if (raw.includes("11081B")) return { unit: "JKK2" };
-  if (raw.endsWith("1")) return { unit: "JKK1" };
-  if (raw.endsWith("2")) return { unit: "JKK2" };
-  return { error: `Unit "${value}" tidak dikenali. Isi JKK1 atau JKK2.` };
+  const u = cariUnit(value) || unitDariTeks(value);
+  if (u) return { unit: u.value };
+  return { error: `Unit "${value}" tidak dikenali. Isi salah satu: ${kodeUnits().join(", ")}.` };
 }
 
 function parseStatusCell(value) {
@@ -661,8 +661,9 @@ function parseImportRows(
     valid: valid.length,
     errors: errors.length,
     duplicates: duplicates.length,
-    JKK1: valid.filter((v) => v.unitCode === "JKK1").length,
-    JKK2: valid.filter((v) => v.unitCode === "JKK2").length,
+    perUnit: kodeUnits()
+      .map((k) => [k, valid.filter((v) => v.unitCode === k).length])
+      .filter(([, n]) => n > 0),
     outstanding: valid.filter((v) => v.payload.status_pinjaman === "PAID_OFF")
       .length,
   };
@@ -875,8 +876,14 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
           </div>
           {counts.valid > 0 && (
             <p className="text-xs text-slate-600">
-              Rincian siap impor: JKK 1 = <b>{counts.JKK1}</b>, JKK 2 ={" "}
-              <b>{counts.JKK2}</b>.
+              Rincian siap impor:{" "}
+              {counts.perUnit.map(([k, n], i) => (
+                <span key={k}>
+                  {i ? ", " : ""}
+                  {UNIT_LABEL[k]} = <b>{n}</b>
+                </span>
+              ))}
+              .
               {counts.outstanding > 0 &&
                 ` ${counts.outstanding} baris berstatus Lunas tidak akan tampil di daftar ini (tampil di halaman Agunan Lunas).`}
             </p>
@@ -1934,9 +1941,7 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
   const [petugasId, setPetugasId] = useState("");
   const [tanggal, setTanggal] = useState(localToday);
 
-  const unitLabel = ["JKK2", "11081B"].includes(unit)
-    ? "KCP JAMBI KUAMANG KUNING UNIT 2"
-    : "KCP JAMBI KUAMANG KUNING UNIT 1";
+  const unitLabel = namaUnitSurat(unit).toUpperCase();
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
@@ -2035,7 +2040,7 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
 
 export default function AgunanAktifPage() {
   const { activeUnit } = useUnit();
-  const unitCode = activeUnit?.value || "JKK1";
+  const unitCode = activeUnit?.value || "";
   const [data, setData] = useState([]);
   const [role, setRole] = useState(null);
   const [mksOptions, setMksOptions] = useState([]);
@@ -2071,7 +2076,7 @@ export default function AgunanAktifPage() {
   });
   const isAdmin = role === "ADMIN";
 
-  const cacheRef = useRef({}); // kode unit -> baris (agar pindah JKK 1/2 instan)
+  const cacheRef = useRef({}); // kode unit -> baris (agar pindah unit instan)
   const staffRef = useRef(null); // master unit & pegawai (khusus Admin)
   const userRef = useRef(null);
   const toastTimer = useRef(null);
@@ -2127,8 +2132,7 @@ export default function AgunanAktifPage() {
       const kode = String(u.kode_unit || "")
         .toUpperCase()
         .replace(/\s/g, "");
-      if (kode === "JKK1" || kode === "11081A") unitIds.JKK1 = u.id;
-      if (kode === "JKK2" || kode === "11081B") unitIds.JKK2 = u.id;
+      unitIds[kode] = u.id;
     });
     staffRef.current = {
       unitIds,
@@ -2206,9 +2210,9 @@ export default function AgunanAktifPage() {
         setMksOptions([]);
         setOpnameOptions([]);
       }
-      // Admin: siapkan unit lainnya di latar belakang agar perpindahan JKK instan.
+      // Admin: siapkan unit lainnya di latar belakang agar perpindahan unit instan.
       if (identity.role === "ADMIN") {
-        UNIT_CODES.filter((c) => c !== code && !cacheRef.current[c]).forEach(
+        kodeUnits().filter((c) => c !== code && !cacheRef.current[c]).forEach(
           (other) => {
             fetchUnitRows(other)
               .then((list) => {
@@ -2596,7 +2600,7 @@ export default function AgunanAktifPage() {
     setExporting(true);
     try {
       const lists = await Promise.all(
-        UNIT_CODES.map(async (code) => {
+        kodeUnits().map(async (code) => {
           const rows = await fetchUnitRows(code);
           cacheRef.current[code] = rows;
           return [code, rows];
@@ -2673,7 +2677,7 @@ export default function AgunanAktifPage() {
         return;
       }
       XLSX.writeFile(workbook, `Agunan-Aktif-Lengkap-${localDateStamp()}.xlsx`);
-      showToast(`${total} data diunduh ke Excel (JKK 1 dan JKK 2).`);
+      showToast(`${total} data diunduh ke Excel (${gabungLabelUnit()}).`);
     } catch (err) {
       showToast(friendlyError(err, "Excel gagal dibuat."), "error");
     } finally {
@@ -2757,10 +2761,7 @@ export default function AgunanAktifPage() {
           })[char],
       );
 
-    const isJkk2 = ["JKK2", "11081B"].includes(unitCode);
-    const unitLabel = isJkk2
-      ? "KCP JAMBI KUAMANG KUNING UNIT 2"
-      : "KCP JAMBI KUAMANG KUNING UNIT 1";
+    const unitLabel = namaUnitSurat(unitCode).toUpperCase();
     const tanggalCetak = new Intl.DateTimeFormat("id-ID", {
       day: "2-digit",
       month: "long",
@@ -3013,10 +3014,7 @@ export default function AgunanAktifPage() {
           })[char],
       );
 
-    const isJkk2 = ["JKK2", "11081B"].includes(unitCode);
-    const unitLabel = isJkk2
-      ? "KCP JAMBI KUAMANG KUNING UNIT 2"
-      : "KCP JAMBI KUAMANG KUNING UNIT 1";
+    const unitLabel = namaUnitSurat(unitCode).toUpperCase();
     const dateObject = new Date(`${tanggal}T00:00:00`);
     const formattedDate = new Intl.DateTimeFormat("id-ID", {
       weekday: "long",
@@ -3046,7 +3044,7 @@ export default function AgunanAktifPage() {
 
     const mkaTitle =
       selectedStaff.tipe === "MKA"
-        ? `MKA ${isJkk2 ? "KUAMANG KUNING 2" : "KUAMANG KUNING 1"}`
+        ? `MKA ${namaPendekUnit(unitCode).toUpperCase()}`
         : "ADMIN UNIT";
 
     const html = `<!doctype html>

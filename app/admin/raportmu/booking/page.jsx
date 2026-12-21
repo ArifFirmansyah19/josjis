@@ -10,7 +10,7 @@ export default function Page() {
     <div className="space-y-4">
       <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Booking</h1>
       <FileRaport />
-      {raport ? <DaftarBooking raport={raport} /> : null}
+      {raport ? <DaftarBooking raport={raport} aturTarget /> : null}
     </div>
   );
 }

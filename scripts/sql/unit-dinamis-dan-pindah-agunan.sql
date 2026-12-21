@@ -1,0 +1,18 @@
+-- Sudah diterapkan ke database 21/12/2026 (migrasi: pindah_agunan_lunas_ke_pk,
+-- pindah_agunan_lunas_tanpa_catatan, unit_dinamis). Berkas ini hanya catatan.
+--
+-- 1. Pindah agunan lunas (per SHM) ke pinjaman baru
+--    * pk_agunan.asal_agunan_lunas (jsonb): {nama, rekening, nomor_pk, uraian, agunan_lunas_id, dipindah_pada}
+--    * tabel agunan_lunas_pindah: riwayat pemindahan (dibaca Admin)
+--    * fungsi agunan_lunas_pisah(teks): memisah uraian "SHM NO .., SHM NO .."
+--    * fungsi pindah_agunan_lunas(p_lunas_id, p_kolom 'UTAMA'|'MORAL', p_uraian, p_pk_id,
+--      p_peran 'UTAMA'|'MORAL_OBLIGATION', p_pk_agunan_id default null) — khusus Admin,
+--      sekaligus: hapus uraian dari agunan lunas, buat/tautkan agunan di PK, catat riwayat.
+--
+-- 2. Unit dinamis (Master Data > Unit)
+--    * unit.nama_pendek (mis. "Kuamang Kuning 1") dan unit.nama_mbu (mis. "KCP MMU Kuamang Kuning 1")
+--    * cek tetap JKK1/JKK2 pada agf_kurang, komitmen_dg2a, target_booking, daftar_migrasi_legal,
+--      pending_migrasi diganti foreign key ke unit(kode_unit) ON UPDATE CASCADE; pending_notaris dan
+--      agunan_lunas_data juga diberi foreign key yang sama (kode unit diganti → ikut berubah)
+--    * fungsi agf_kurang_impor, komitmen_dg2a_impor, create_serah_terima_agunan_lunas,
+--      proses_migrasi, alokasi_nomor_lmap tidak lagi terkunci ke JKK1/JKK2.

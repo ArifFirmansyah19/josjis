@@ -14,6 +14,7 @@ import { UNIT_KODE_BY_UUID, UNIT_UUID } from "@/app/admin/pk/constants/pkConstan
 import { PERTANYAAN_KESEHATAN, buatPdfMagi } from "./magiPdf";
 import PkPickerModal from "./PkPickerModal";
 import PratinjauMagi from "./PratinjauMagi";
+import { cariUnit, daftarUnit, namaUnit } from "@/lib/unit";
 
 const todayLocal = () => {
   const d = new Date();
@@ -22,7 +23,7 @@ const todayLocal = () => {
     .slice(0, 10);
 };
 const EMPTY = {
-  unitCode: "JKK1",
+  unitCode: "",
   nomorAplikasi: "",
   nama: "",
   nik: "",
@@ -126,9 +127,9 @@ const addMonths = (value, months) => {
   d.setDate(Math.min(day, last));
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const unitName = (code) =>
-  code === "JKK2" ? "JAMBI KUAMANG KUNING 2" : "JAMBI KUAMANG KUNING 1";
-const branchCode = (code) => (code === "JKK2" ? "11081B" : "11081A");
+// nama & kode cabang unit dari Master Data > Unit
+const unitName = (code) => namaUnit(code).toUpperCase();
+const branchCode = (code) => cariUnit(code)?.code || "";
 const addressText = (f) => {
   const parts = [];
   // "Jl. Poros" -> "Jalan Poros"; dusun, gang, dan sejenisnya tidak diberi kata Jalan
@@ -298,7 +299,7 @@ export default function OrderMagi({ mksId = null }) {
   const [pilihPk, setPilihPk] = useState(false);
   const [form, setForm] = useState({
     ...EMPTY,
-    unitCode: activeUnit?.value || "JKK1",
+    unitCode: activeUnit?.value || daftarUnit()[0]?.value || "",
   });
   const [pdf, setPdf] = useState({ blob: null, galat: "" });
   const [officers, setOfficers] = useState([]);
@@ -574,10 +575,9 @@ export default function OrderMagi({ mksId = null }) {
           label="Cabang Kota"
           value={form.unitCode}
           onChange={(v) => set("unitCode", v)}
-          options={[
-            { value: "JKK1", label: "Jambi Kuamang Kuning 1" },
-            { value: "JKK2", label: "Jambi Kuamang Kuning 2" },
-          ].filter((o) => !terkunci || o.value === activeUnit?.value)}
+          options={daftarUnit()
+            .map((u) => ({ value: u.value, label: u.name }))
+            .filter((o) => !terkunci || o.value === activeUnit?.value)}
         />
         <Input
           label="Kode Cabang"

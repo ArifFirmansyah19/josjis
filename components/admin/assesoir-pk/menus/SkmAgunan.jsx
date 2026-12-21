@@ -27,6 +27,7 @@ import { supabase } from "@/lib/supabase";
 import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
 
 import PkPickerModal from "./PkPickerModal";
+import { cariUnit, namaPendekUnit } from "@/lib/unit";
 
 const DOCUMENTS = [
   {
@@ -458,8 +459,7 @@ function buildSkmDoc(form, kind) {
   const blocks = [];
   const add = (text, options = {}) => blocks.push({ text, ...options });
   const dateText = indoDate(form.tanggalDokumen);
-  const unitName =
-    form.unitCode === "JKK2" ? "Kuamang Kuning 2" : "Kuamang Kuning 1";
+  const unitName = namaPendekUnit(form.unitCode);
   const officer = `${titleCase(form.pejabatNama)} selaku ${form.pejabatJabatan} Unit ${unitName}`;
   const debtor = titleCase(form.debiturNama);
   const owner = titleCase(form.pemilikNama);
@@ -1081,7 +1081,7 @@ export default function SkmAgunan({ onBack, mksId = null }) {
   const [showPicker, setShowPicker] = useState(false);
   const [form, setForm] = useState({
     ...EMPTY_FORM,
-    unitCode: activeUnit?.value || "JKK1",
+    unitCode: activeUnit?.value || "",
   });
   const [units, setUnits] = useState([]);
   const [officers, setOfficers] = useState([]);
@@ -1104,7 +1104,7 @@ export default function SkmAgunan({ onBack, mksId = null }) {
       }
       setUnits(data || []);
       const current = data?.find(
-        (u) => u.kode_unit === (activeUnit?.value || "JKK1"),
+        (u) => u.kode_unit === (activeUnit?.value || ""),
       );
       if (current) setForm((old) => ({ ...old, unitCode: current.kode_unit }));
     }
@@ -1250,7 +1250,6 @@ export default function SkmAgunan({ onBack, mksId = null }) {
     setSelectedDocument(document);
     setSelectedPk(null);
     setShowSkmForm(false);
-    setPkSearch("");
   }
   function backToCatalog() {
     onBack?.();
@@ -1259,7 +1258,7 @@ export default function SkmAgunan({ onBack, mksId = null }) {
     const daftar = agunanSkmDari(pk);
     const pertama = daftar[0] || {};
     const unitCode =
-      Object.entries(UNIT_UUID).find(([, uuid]) => uuid === pk.unit_id)?.[0] ||
+      cariUnit(pk.unit_id)?.value ||
       "";
 
     const gDebitur = jkDari(pk.jenis_kelamin, "L");

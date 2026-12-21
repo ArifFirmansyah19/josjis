@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { requireActiveAdmin } from "@/lib/migrasi-admin-auth";
 import { lengkapiLegal, migrasikanLegal, ubahStatusLegal } from "@/lib/migrasi-legal";
+import { daftarUnitServer } from "@/lib/unit-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,6 @@ const STATUSES = [
 ];
 
 const COLLATERAL_TYPES = ["SHM", "SHM_NIB", "LAINNYA"];
-const UNIT_CODES = ["JKK1", "JKK2"];
 
 type AnyRecord = Record<string, any>;
 
@@ -225,7 +225,7 @@ function makePayload(body: AnyRecord) {
 }
 
 async function getUnit(unitCode: string) {
-  if (!UNIT_CODES.includes(unitCode)) {
+  if (!(await daftarUnitServer()).some((u) => u.kode_unit === unitCode)) {
     return {
       data: null,
       error: "Unit tidak valid.",

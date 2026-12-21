@@ -22,6 +22,7 @@ import { useUnit } from "@/components/UnitContext";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import KartuTertunda from "./AgunanTertunda";
+import { labelUnit } from "@/lib/unit";
 
 const STATUS_OPTIONS = [
   ["BELUM_LENGKAP", "Belum lengkap"],
@@ -983,7 +984,7 @@ function DetailModal({ item, notaris, mksList, onClose, onEdit, onDelete }) {
 export default function DaftarMigrasiLegalPage() {
   const { selectedUnit, activeUnit } = useUnit();
 
-  const unit = selectedUnit === "JKK2" ? "JKK2" : "JKK1";
+  const unit = selectedUnit;
 
   const [records, setRecords] = useState([]);
   const [notaris, setNotaris] = useState([]);
@@ -1334,7 +1335,7 @@ export default function DaftarMigrasiLegalPage() {
             <p className="mt-4 text-sm font-semibold text-zinc-800">
               {search || statusFilter !== "SEMUA"
                 ? "Data tidak ditemukan"
-                : `Belum ada data migrasi legal di ${unit === "JKK2" ? "JKK 2" : "JKK 1"}`}
+                : `Belum ada data migrasi legal di ${labelUnit(unit)}`}
             </p>
 
             <p className="mt-1 text-xs text-zinc-400">

@@ -4,19 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Database, Loader2, Search, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import { daftarDinamis } from "@/lib/unit";
+import { MKS_PANGGILAN } from "@/lib/mks-unit";
 
 /* Pilih data dari Database PK per unit, lalu diubah ke bentuk booking harian. */
 
-export const PK_UNITS = [
-  { value: "JKK1", label: "Kuamang Kuning 1" },
-  { value: "JKK2", label: "Kuamang Kuning 2" },
-];
+// Unit dari Master Data > Unit
+export const PK_UNITS = daftarDinamis((u) => ({ value: u.value, label: u.shortName }));
 
 // Nama panggilan MKS di Booking Harian
-export const MKS_BY_UNIT = {
-  JKK1: ["Sutrisno", "Efran", "Galih", "Deni"],
-  JKK2: ["Andri", "Aris", "Fadil", "Syech"],
-};
+export const MKS_BY_UNIT = MKS_PANGGILAN;
 
 const titleCase = (v) =>
   String(v || "")
@@ -69,8 +66,8 @@ export function pkKeBooking(pk, unit) {
   };
 }
 
-export default function PkPicker({ defaultUnit = "JKK1", title, actionLabel, existing = [], onClose, onPick }) {
-  const [unit, setUnit] = useState(PK_UNITS.some((u) => u.value === defaultUnit) ? defaultUnit : "JKK1");
+export default function PkPicker({ defaultUnit = "", title, actionLabel, existing = [], onClose, onPick }) {
+  const [unit, setUnit] = useState(PK_UNITS.some((u) => u.value === defaultUnit) ? defaultUnit : PK_UNITS[0]?.value || "");
   const [tanggal, setTanggal] = useState(hariIni());
   const [semuaTanggal, setSemuaTanggal] = useState(false);
   const [q, setQ] = useState("");

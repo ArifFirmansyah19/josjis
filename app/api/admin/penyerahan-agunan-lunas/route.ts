@@ -4,6 +4,7 @@ import {
   canAccessSerahTerimaUnit,
   requireSerahTerimaAuth,
 } from "@/lib/serah-terima-agunan-lunas-auth";
+import { kodeUnitDari } from "@/lib/unit-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -24,12 +25,6 @@ function fail(message: string, status: number) {
   );
 }
 
-const UNIT_CODE_MAP: Record<string, string> = {
-  "11081A": "JKK1",
-  "11081B": "JKK2",
-  JKK1: "JKK1",
-  JKK2: "JKK2",
-};
 
 async function resolveUnitId(
   requestedUnitId: string,
@@ -57,7 +52,7 @@ async function resolveUnitId(
     return { ok: true, unitId: null };
   }
 
-  const internalCode = UNIT_CODE_MAP[requestedUnitCode.toUpperCase()];
+  const internalCode = await kodeUnitDari(requestedUnitCode);
 
   if (!internalCode) {
     return {
@@ -144,7 +139,7 @@ export async function POST(request: NextRequest) {
       .trim()
       .toUpperCase();
 
-    const unitCode = UNIT_CODE_MAP[unitCodeRaw];
+    const unitCode = await kodeUnitDari(unitCodeRaw);
 
     const namaDebitur = String(formData.get("namaDebitur") ?? "").trim();
 
@@ -158,7 +153,7 @@ export async function POST(request: NextRequest) {
 
     // Validasi data formulir.
     if (!unitCode) {
-      return fail("Unit harus JKK1 atau JKK2.", 400);
+      return fail("Unit wajib dipilih.", 400);
     }
 
     if (!namaDebitur || namaDebitur.length > 200) {

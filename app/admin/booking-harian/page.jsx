@@ -30,7 +30,7 @@ function loadBookings() {
 
 export default function BookingHarianPage() {
   const { activeUnit } = useUnit();
-  const unitAktif = activeUnit?.value || "JKK1";
+  const unitAktif = activeUnit?.value || "";
   const [bookings, setBookings] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [revision, setRevision] = useState(0);

@@ -17,9 +17,8 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { useRouter } from "next/navigation";
+import { cariUnit, daftarUnit } from "@/lib/unit";
 
-const BRANCH_1 = "Jambi Kuamang Kuning 1";
-const BRANCH_2 = "Jambi Kuamang Kuning 2";
 
 const DISPLAY_COLUMNS = [
   { excel: "F", index: 5, header: "acctno" },
@@ -111,21 +110,8 @@ function formatCell(value, excelColumn) {
 function getBranch(row) {
   if (!Array.isArray(row)) return "";
 
-  const mbu = normalize(row[3]);
-
-  if (mbu === normalize(BRANCH_1)) return BRANCH_1;
-
-  if (mbu === normalize(BRANCH_2)) return BRANCH_2;
-
-  return "";
-}
-
-function isBranch1(row) {
-  return getBranch(row) === BRANCH_1;
-}
-
-function isBranch2(row) {
-  return getBranch(row) === BRANCH_2;
+  // nama unit sesuai Master Data > Unit
+  return cariUnit(row[3])?.name || "";
 }
 
 function getFileName(potensi) {
@@ -244,16 +230,15 @@ function IsiEasyCall({ file, sumber, potensi }) {
     return processed ? prosesEasyCall(file).data : [];
   }, [dariDetail, processed, file]);
 
-  const branch1Rows = useMemo(() => {
-    return filteredRows.filter(isBranch1);
-  }, [filteredRows]);
-
-  const branch2Rows = useMemo(() => {
-    return filteredRows.filter(isBranch2);
-  }, [filteredRows]);
-
-  const branch1Count = branch1Rows.length;
-  const branch2Count = branch2Rows.length;
+  // jumlah baris per unit
+  const jumlahUnit = useMemo(
+    () =>
+      daftarUnit().map((u) => ({
+        label: u.label,
+        jumlah: filteredRows.filter((row) => getBranch(row) === u.name).length,
+      })),
+    [filteredRows],
+  );
   const totalCount = filteredRows.length;
 
   /**
@@ -289,7 +274,7 @@ function IsiEasyCall({ file, sumber, potensi }) {
           (item) =>
             item.nama &&
             item.norekPinjaman &&
-            (item.mbu === BRANCH_1 || item.mbu === BRANCH_2),
+            item.mbu,
         );
 
       if (!advisData.length) {
@@ -466,15 +451,12 @@ function IsiEasyCall({ file, sumber, potensi }) {
 
           {processed && (
             <div className="ml-auto flex flex-wrap items-center gap-4 text-xs text-zinc-500">
-              <span>
-                JKK 1:
-                <strong className="ml-1 text-zinc-900">{branch1Count}</strong>
-              </span>
-
-              <span>
-                JKK 2:
-                <strong className="ml-1 text-zinc-900">{branch2Count}</strong>
-              </span>
+              {jumlahUnit.map((u) => (
+                <span key={u.label}>
+                  {u.label}:
+                  <strong className="ml-1 text-zinc-900">{u.jumlah}</strong>
+                </span>
+              ))}
 
               <span>
                 Total:
@@ -495,7 +477,7 @@ function IsiEasyCall({ file, sumber, potensi }) {
         <div className="min-h-0 flex-1 overflow-auto p-4">
           {!processed && (
             <p className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 px-6 py-12 text-center text-sm text-zinc-500">
-              Easy Call dari file ini belum diproses. Klik Proses Easy Call untuk JKK 1 dan JKK 2 sekaligus.
+              Easy Call dari file ini belum diproses. Klik Proses Easy Call untuk semua unit sekaligus.
             </p>
           )}
 
@@ -573,7 +555,7 @@ function IsiEasyCall({ file, sumber, potensi }) {
                               norekTabungan: row?.[25],
                               tunggakan: getYNumber(row?.[24]),
                               mks: row?.[30],
-                              unit: isBranch2(row) ? "JKK2" : "JKK1",
+                              unit: cariUnit(row?.[3])?.value || "",
                               sumber: judul,
                             }}
                           />
@@ -587,8 +569,8 @@ function IsiEasyCall({ file, sumber, potensi }) {
                           colSpan={DISPLAY_COLUMNS.length + 2}
                           className="px-4 py-12 text-center text-sm text-zinc-500"
                         >
-                          Tidak ditemukan data untuk Jambi Kuamang Kuning 1 atau
-                          2.
+                          Tidak ditemukan data untuk unit{" "}
+                          {daftarUnit().map((u) => u.name).join(" / ")}.
                         </td>
                       </tr>
                     )}

@@ -48,6 +48,25 @@ export function agunanTitle(row, index) {
   return `Agunan ${index + 1} · ${jenisAgunanLabel(f.jenis_agunan, f.jenis_agunan_lainnya)}${nomor ? ` ${nomor}` : ""}`;
 }
 
+// Agunan yang dipindah dari Agunan Lunas: tampilkan asal pinjamannya
+export function AsalAgunanBanner({ asal }) {
+  if (!asal) return null;
+  const bagian = [
+    asal.nama ? `an. ${asal.nama}` : "",
+    asal.rekening ? `rek pinjaman ${asal.rekening}` : "",
+    asal.nomor_pk ? `PK ${asal.nomor_pk}` : "",
+  ].filter(Boolean);
+  return (
+    <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm text-blue-900">
+      <p className="break-words">
+        <span className="font-semibold">Agunan dari pinjaman lama: </span>
+        {bagian.join(", ") || "-"}
+      </p>
+      {asal.uraian ? <p className="mt-0.5 break-words text-xs text-blue-800">{asal.uraian}</p> : null}
+    </div>
+  );
+}
+
 export function CatatanBanner({ text }) {
   if (!String(text || "").trim()) return null;
   return (
@@ -310,7 +329,16 @@ export default function SectionAgunan({ pk, rows, related = [], canEdit, toast, 
                 ) : null}
               </>
             }
-            banner={<CatatanBanner text={flat.catatan} />}
+            banner={
+              r.asal_agunan_lunas ? (
+                <div className="space-y-2">
+                  <AsalAgunanBanner asal={r.asal_agunan_lunas} />
+                  <CatatanBanner text={flat.catatan} />
+                </div>
+              ) : (
+                <CatatanBanner text={flat.catatan} />
+              )
+            }
             fields={fields}
             ctx={ctx}
             source={flat}

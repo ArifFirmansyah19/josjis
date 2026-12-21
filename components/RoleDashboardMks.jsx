@@ -21,6 +21,7 @@ import {
   Settings,
   ShieldCheck,
   UserRound,
+  Wallet,
 } from "lucide-react";
 
 // sama dengan sidebar MKS
@@ -30,6 +31,7 @@ const mksMenus = [
   { label: "RaportMU", href: "/mks/raportmu", icon: FileSpreadsheet, color: "emerald" },
   { label: "Data Agunan Lunas", href: "/mks/agunan-lunas", icon: History, color: "amber" },
   { label: "Rencana Pipeline", href: "/mks/pipeline", icon: CalendarDays, color: "indigo" },
+  { label: "AGF Kurang", href: "/mks/agf-kurang", icon: Wallet, color: "amber" },
   { label: "Siatomic & Order Agunan Manual", href: "/mks/request-order-agunan", icon: PackageCheck, color: "emerald" },
   { label: "Siatomic & Order DMS", href: "/mks/order-dms", icon: PackageCheck, color: "emerald" },
   { label: "Order AII MAGI", href: "/mks/order-asuransi/aii-magi", icon: ShieldCheck, color: "sky" },

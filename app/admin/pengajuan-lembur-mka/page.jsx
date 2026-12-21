@@ -48,7 +48,7 @@ export default function PengajuanLemburMkaPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const currentUnit = activeUnit?.value || "JKK1";
+  const currentUnit = activeUnit?.value || "";
   const currentUnitInfo = UNIT_INFO[currentUnit] || UNIT_INFO.JKK1;
 
   useEffect(() => {

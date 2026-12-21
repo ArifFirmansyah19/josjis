@@ -1,0 +1,513 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CheckCheck, CheckCircle2, Download, FileSpreadsheet, Loader2, Save, Search, Upload } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { useUnit } from "@/components/UnitContext";
+import { STATUS, bacaFile, buatExcel, posisi, tampilan, teksJumlahPerUnit } from "./agfKurang";
+
+const isian =
+  "h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base text-zinc-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm";
+const hariIni = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+const tanggalPanjang = (iso) =>
+  new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+const WARNA_STATUS = { "UPGRADE KOL 1": "bg-emerald-100 text-emerald-900", "STAY KOL 2A": "bg-amber-100 text-amber-900" };
+const TABEL = "agf_kurang";
+const KOLOM_SINKRON = "id, status, keterangan";
+const SERVER = (b) => ({ status: b.status, keterangan: b.keterangan || "" });
+
+function Data({ label, isi, merah, lebar }) {
+  return (
+    <div className={`min-w-0 ${lebar ? "col-span-2" : ""}`}>
+      <dt className="text-xs text-zinc-500">{label}</dt>
+      <dd className={`break-words text-sm font-medium tabular-nums ${merah ? "font-bold text-red-700" : "text-zinc-900"}`}>{isi || "-"}</dd>
+    </div>
+  );
+}
+
+/** Satu debitur: data dari file dan isian AX (status) serta AY (keterangan). */
+function Kartu({ b, isi, onUbah, lihatSaja }) {
+  const t = b.t;
+  return (
+    <li className={`min-w-0 rounded-xl border bg-white ${isi.ubah ? "border-amber-300 ring-1 ring-amber-200" : "border-zinc-200"}`}>
+      <div className="flex items-start justify-between gap-3 border-b border-zinc-100 px-4 py-3">
+        <div className="min-w-0">
+          <p className="break-words text-sm font-bold text-zinc-900">{t.nama || "-"}</p>
+          <p className="mt-0.5 font-mono text-xs text-zinc-600">{t.rekening}</p>
+        </div>
+        <span className="shrink-0 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-700">
+          {t.jenis} · Kol {t.kol || "-"}
+        </span>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 px-4 py-3 sm:grid-cols-3">
+        <Data label="Tunggakan" isi={t.tunggakan} merah={t.adaTunggakan} />
+        <Data label="Angsuran" isi={t.angsuran} />
+        <Data label="Saldo AGF" isi={t.saldo} />
+        <Data label="Bade" isi={t.bade} />
+        <Data label="Tgl JT" isi={t.tglJt} />
+        <Data label="Memo post daily" isi={t.memo} />
+        <Data label="CIF" isi={t.cif} />
+        <Data label="Rek AGF" isi={t.rekeningAgf} />
+        <Data label="Ket AGF" isi={t.ketAgf} />
+        <Data label="List blokiran" isi={t.blokir} />
+        <Data label="Nominal blokiran" isi={t.nominalBlokir} />
+        <Data label="Nomor HP" isi={t.hp} />
+        <Data label="MKS" isi={t.mks} lebar />
+      </dl>
+      {lihatSaja ? (
+        <div className="space-y-1.5 border-t border-zinc-100 bg-zinc-50/70 px-4 py-3">
+          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA_STATUS[isi.status] || "bg-red-50 text-red-700"}`}>
+            {isi.status || "Belum diisi"}
+          </span>
+          {isi.keterangan ? <p className="break-words text-sm text-zinc-700">{isi.keterangan}</p> : null}
+        </div>
+      ) : (
+      <div className="grid gap-2 border-t border-zinc-100 bg-zinc-50/70 px-4 py-3">
+        <label className="block">
+          <span className="mb-1 block text-xs font-semibold text-zinc-700">Upgrade / Stay</span>
+          <select value={isi.status || ""} onChange={(e) => onUbah({ status: e.target.value || null })} className={isian}>
+            <option value="">Belum diisi</option>
+            {STATUS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-semibold text-zinc-700">Keterangan</span>
+          <textarea
+            value={isi.keterangan || ""}
+            maxLength={500}
+            rows={2}
+            onChange={(e) => onUbah({ keterangan: e.target.value })}
+            placeholder="Misalnya: janji bayar tanggal 22, sudah ditagih"
+            className="min-h-11 w-full resize-y rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm"
+          />
+        </label>
+      </div>
+      )}
+    </li>
+  );
+}
+
+/** Pratinjau isi Excel yang akan diunduh. */
+function Pratinjau({ daftar, isian: isi }) {
+  const KEPALA = ["No", "acctno", "lnacn1", "CARCD_DAILY", "produk_2", "total_tunggakan", "OFFCR_name", "UPGRADE / STAY", "KET"];
+  return (
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Pratinjau Excel, geser ke samping">
+      <table className="w-full min-w-[960px] border-collapse text-[13px] tabular-nums text-zinc-900">
+        <thead>
+          <tr>
+            {KEPALA.map((k) => (
+              <th key={k} className="border border-zinc-400 bg-zinc-100 px-2 py-1.5 text-left font-semibold">
+                {k}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {daftar.map((b, n) => {
+            const s = isi[b.id];
+            return (
+              <tr key={b.id}>
+                <td className="border border-zinc-300 px-2 py-1.5 text-center">{n + 1}</td>
+                <td className="border border-zinc-300 px-2 py-1.5">{b.t.rekening}</td>
+                <td className="border border-zinc-300 px-2 py-1.5">{b.t.nama}</td>
+                <td className="border border-zinc-300 px-2 py-1.5 text-center">{b.t.kol}</td>
+                <td className="border border-zinc-300 px-2 py-1.5 text-center">{b.t.jenis}</td>
+                <td className={`border border-zinc-300 px-2 py-1.5 text-right ${b.t.adaTunggakan ? "font-bold text-red-700" : ""}`}>{b.t.tunggakan}</td>
+                <td className="border border-zinc-300 px-2 py-1.5">{b.t.mks}</td>
+                <td className={`border border-zinc-300 px-2 py-1.5 font-semibold ${s.status ? "" : "bg-amber-50 text-amber-800"}`}>{s.status || "belum diisi"}</td>
+                <td className="border border-zinc-300 px-2 py-1.5">{s.keterangan || ""}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * peran ADMIN: unggah, isi, unduh. PENGAWAS: isi dan unduh unitnya. MKS: hanya melihat debitur miliknya.
+ * Pembatasan data ditegakkan RLS di database.
+ */
+export default function LaporanAgfKurang({ peran = "ADMIN" }) {
+  const bisaImpor = peran === "ADMIN";
+  const bisaUbah = peran !== "MKS";
+  const { activeUnit, units } = useUnit();
+  const unit = activeUnit.value;
+  const input = useRef(null);
+  const [data, setData] = useState(null); // { unit, baris }
+  const [isi, setIsi] = useState({}); // id -> { status, keterangan, ubah }
+  const [galat, setGalat] = useState("");
+  const [pesan, setPesan] = useState(null); // { teks, galat }
+  const [proses, setProses] = useState(""); // "impor" | "simpan" | "unduh"
+  const [tab, setTab] = useState("isi");
+  const [cari, setCari] = useState("");
+  const [mks, setMks] = useState("");
+  const [saring, setSaring] = useState("");
+
+  const muat = useCallback(async () => {
+    setGalat("");
+    const { data: baris, error } = await supabase
+      .from("agf_kurang")
+      .select("id, urut, rekening, data, status, keterangan, nama_file, updated_at")
+      .eq("unit_kode", unit)
+      .order("urut");
+    if (error) {
+      console.error("AGF Kurang:", error);
+      setGalat("Data gagal dimuat. Periksa koneksi internet, lalu coba lagi.");
+      return;
+    }
+    setData({ unit, baris: baris.map((b) => ({ ...b, t: tampilan(b.data) })) });
+    setIsi(Object.fromEntries(baris.map((b) => [b.id, { status: b.status, keterangan: b.keterangan || "", ubah: false }])));
+  }, [unit]);
+
+  useEffect(() => {
+    setData(null);
+    setPesan(null);
+    setMks("");
+    muat();
+  }, [muat]);
+
+
+  // perubahan dari Admin atau Pengawas lain ikut tampil: diperiksa tiap 30 detik dan saat halaman dibuka lagi
+  const isiRef = useRef(isi);
+  isiRef.current = isi;
+  useEffect(() => {
+    const periksa = async () => {
+      if (document.visibilityState !== "visible") return;
+      const { data: kini, error } = await supabase.from(TABEL).select(KOLOM_SINKRON).eq("unit_kode", unit);
+      if (error) return;
+      const lama = isiRef.current;
+      const adaUbah = Object.values(lama).some((s) => s.ubah);
+      const idSama = kini.length === Object.keys(lama).length && kini.every((b) => lama[b.id]);
+      if (!idSama) {
+        if (!adaUbah) muat(); // Admin mengunggah file baru
+        return;
+      }
+      setIsi((cur) => {
+        let beda = false;
+        const baru = { ...cur };
+        kini.forEach((b) => {
+          const s = cur[b.id];
+          if (s.ubah) return;
+          const server = SERVER(b);
+          if (Object.keys(server).some((k) => (server[k] || "") !== (s[k] || ""))) {
+            baru[b.id] = { ...s, ...server };
+            beda = true;
+          }
+        });
+        return beda ? baru : cur;
+      });
+    };
+    const jam = window.setInterval(periksa, 30000);
+    document.addEventListener("visibilitychange", periksa);
+    window.addEventListener("focus", periksa);
+    return () => {
+      window.clearInterval(jam);
+      document.removeEventListener("visibilitychange", periksa);
+      window.removeEventListener("focus", periksa);
+    };
+  }, [unit, muat]);
+
+  const baris = data?.unit === unit ? data.baris : null;
+  const jumlahUbah = Object.values(isi).filter((s) => s.ubah).length;
+
+  // peringatan sebelum menutup halaman bila ada isian belum disimpan
+  useEffect(() => {
+    if (!jumlahUbah) return undefined;
+    const tahan = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", tahan);
+    return () => window.removeEventListener("beforeunload", tahan);
+  }, [jumlahUbah]);
+
+  const daftarMks = useMemo(() => [...new Set((baris || []).map((b) => b.t.mks))].filter(Boolean).sort((a, b) => a.localeCompare(b, "id")), [baris]);
+  const tampil = useMemo(() => {
+    const kata = cari.trim().toLowerCase();
+    return (baris || []).filter((b) => {
+      const s = isi[b.id]?.status || "";
+      return (
+        (!mks || b.t.mks === mks) &&
+        (!saring || (saring === "BELUM" ? !s : s === saring)) &&
+        (!kata || [b.t.nama, b.t.rekening, b.t.cif, b.t.rekeningAgf].some((v) => v.toLowerCase().includes(kata)))
+      );
+    });
+  }, [baris, isi, mks, saring, cari]);
+  const hitung = (s) => (baris || []).filter((b) => (isi[b.id]?.status || "") === s).length;
+
+  function ubah(id, patch) {
+    setIsi((cur) => ({ ...cur, [id]: { ...cur[id], ...patch, ubah: true } }));
+  }
+
+  async function simpan({ diam = false, peta = isi } = {}) {
+    const ubahan = Object.entries(peta).filter(([, s]) => s.ubah);
+    if (!ubahan.length) return true;
+    setProses("simpan");
+    setPesan(null);
+    try {
+      for (let i = 0; i < ubahan.length; i += 10) {
+        const hasil = await Promise.all(
+          ubahan.slice(i, i + 10).map(([id, s]) =>
+            supabase.from("agf_kurang").update({ status: s.status || null, keterangan: s.keterangan?.trim() || null }).eq("id", id).select("id"),
+          ),
+        );
+        const gagal = hasil.find((h) => h.error || !h.data?.length);
+        if (gagal) throw gagal.error || new Error("kosong");
+        setIsi((cur) => {
+          const baru = { ...cur };
+          ubahan.slice(i, i + 10).forEach(([id]) => (baru[id] = { ...baru[id], ubah: false }));
+          return baru;
+        });
+      }
+      if (!diam) setPesan({ teks: `${ubahan.length} isian tersimpan.` });
+      return true;
+    } catch (err) {
+      console.error("Simpan AGF Kurang:", err);
+      setPesan({ teks: "Sebagian isian gagal disimpan. Bila sudah lewat pukul 00.00, data kemarin sudah dikosongkan; impor file hari ini. Bila belum, coba simpan lagi.", galat: true });
+      return false;
+    } finally {
+      setProses("");
+    }
+  }
+
+  async function isiSemua() {
+    if (!window.confirm(`Ubah status semua ${baris.length} debitur ${activeUnit.name} menjadi UPGRADE KOL 1? Keterangan tidak berubah.`)) return;
+    const peta = { ...isi };
+    baris.forEach((b) => (peta[b.id] = { ...peta[b.id], status: "UPGRADE KOL 1", ubah: peta[b.id].ubah || peta[b.id].status !== "UPGRADE KOL 1" }));
+    setIsi(peta);
+    if (await simpan({ diam: true, peta })) setPesan({ teks: `Semua ${baris.length} debitur berstatus UPGRADE KOL 1 dan sudah disimpan.` });
+  }
+
+  async function impor(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (jumlahUbah && !window.confirm("Ada isian yang belum disimpan. Simpan dulu sebelum impor?")) return;
+    if (jumlahUbah && !(await simpan({ diam: true }))) return;
+    setProses("impor");
+    setPesan(null);
+    try {
+      const hasil = await bacaFile(file);
+      const { error } = await supabase.rpc("agf_kurang_impor", { p_nama_file: file.name, p_baris: hasil.baris });
+      if (error) throw Object.assign(new Error("Data gagal disimpan ke database."), { asal: error });
+      await muat();
+      setPesan({ teks: `File terbaca: ${teksJumlahPerUnit(hasil.jumlah)}. Isian yang sudah ada tetap dipakai.` });
+    } catch (err) {
+      console.error("Impor AGF Kurang:", err?.asal || err);
+      setPesan({ teks: err.message || "File gagal dibaca.", galat: true });
+    } finally {
+      setProses("");
+    }
+  }
+
+  async function unduh() {
+    if (!(await simpan({ diam: true }))) return;
+    setProses("unduh");
+    try {
+      const [{ saveAs }, blob] = await Promise.all([
+        import("file-saver"),
+        buatExcel(baris.map((b) => ({ data: b.data, status: isi[b.id].status, keterangan: isi[b.id].keterangan?.trim() || null }))),
+      ]);
+      saveAs(blob, `AGF Kurang ${activeUnit.name} ${hariIni().split("-").reverse().join("-")}.xlsx`);
+    } catch (err) {
+      console.error("Unduh AGF Kurang:", err);
+      setPesan({ teks: "File Excel gagal dibuat. Periksa koneksi internet, lalu coba lagi.", galat: true });
+    } finally {
+      setProses("");
+    }
+  }
+
+  const tombol = (
+    <button
+      type="button"
+      onClick={() => input.current?.click()}
+      disabled={!!proses}
+      className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold disabled:opacity-60 sm:flex-none ${
+        baris?.length ? "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50" : "bg-[#174C40] text-white hover:bg-[#123d33]"
+      }`}
+    >
+      {proses === "impor" ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+      {proses === "impor" ? "Membaca file..." : "Impor Excel"}
+    </button>
+  );
+
+  return (
+    <div className={`mx-auto w-full max-w-6xl space-y-4 ${jumlahUbah ? "pb-24" : ""}`}>
+      <input ref={input} type="file" accept=".xlsx,.xls,.xlsb" className="hidden" onChange={impor} aria-label="File AGF Kurang" />
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Laporan AGF Kurang</h1>
+          <p className="mt-0.5 text-sm text-zinc-600">
+            {activeUnit.name}, {tanggalPanjang(hariIni())}
+            {baris?.[0] ? `. Data posisi ${posisi(baris[0].data)}` : ""}
+          </p>
+        </div>
+        {baris?.length ? (
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            {bisaUbah ? (
+              <button
+                type="button"
+                onClick={isiSemua}
+                disabled={!!proses}
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 text-sm font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-60 sm:w-auto"
+              >
+                <CheckCheck size={16} /> Semua UPGRADE KOL 1
+              </button>
+            ) : null}
+            {bisaImpor ? tombol : null}
+            {bisaUbah ? (
+            <button
+              type="button"
+              onClick={unduh}
+              disabled={!!proses}
+              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[#174C40] px-4 text-sm font-semibold text-white hover:bg-[#123d33] disabled:opacity-60 sm:flex-none"
+            >
+              {proses === "unduh" ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Unduh Excel
+            </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {pesan ? (
+        <p
+          role={pesan.galat ? "alert" : "status"}
+          className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${
+            pesan.galat ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-900"
+          }`}
+        >
+          {pesan.galat ? <AlertTriangle size={18} className="mt-0.5 shrink-0" /> : <CheckCircle2 size={18} className="mt-0.5 shrink-0" />}
+          <span className="min-w-0 break-words">{pesan.teks}</span>
+        </p>
+      ) : null}
+
+      {galat ? (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <p>{galat}</p>
+          <button type="button" onClick={muat} className="mt-3 h-11 rounded-lg border border-red-300 bg-white px-4 font-semibold">
+            Coba lagi
+          </button>
+        </div>
+      ) : !baris ? (
+        <p className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-600">
+          <Loader2 size={18} className="animate-spin" /> Memuat data...
+        </p>
+      ) : !baris.length ? (
+        <div className="flex flex-col items-center rounded-2xl border-2 border-dashed border-zinc-300 bg-white px-6 py-10 text-center">
+          <FileSpreadsheet size={28} className="text-zinc-400" />
+          <p className="mt-2 text-sm font-bold text-zinc-900">Belum ada data AGF Kurang hari ini</p>
+          <p className="mb-4 mt-1 max-w-md text-sm text-zinc-600">
+            {bisaImpor
+              ? `Impor file AGF Kurang dari cluster. Sheet2 disaring otomatis ke unit ${units.map((u) => u.shortName).join(" / ")}. Data dikosongkan setiap pukul 00.00.`
+              : peran === "MKS"
+                ? "Belum ada debitur Anda di laporan hari ini. Data muncul setelah Admin mengunggah file AGF Kurang."
+                : "Data muncul setelah Admin mengunggah file AGF Kurang hari ini. Data dikosongkan setiap pukul 00.00."}
+          </p>
+          {bisaImpor ? tombol : null}
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {[
+              ["Debitur", baris.length, ""],
+              ["Upgrade Kol 1", hitung("UPGRADE KOL 1"), "text-emerald-800"],
+              ["Stay Kol 2A", hitung("STAY KOL 2A"), "text-amber-800"],
+              ["Belum diisi", hitung(""), hitung("") ? "text-red-700" : ""],
+            ].map(([label, n, warna]) => (
+              <div key={label} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-3">
+                <p className="text-sm text-zinc-600">{label}</p>
+                <p className={`text-xl font-bold tabular-nums ${warna || "text-zinc-900"}`}>{n}</p>
+              </div>
+            ))}
+          </div>
+
+          <div role="group" aria-label="Tampilan" className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-200/70 p-1 sm:inline-grid">
+            {[
+              ["isi", "Isi data"],
+              ["pratinjau", "Pratinjau hasil"],
+            ].map(([id, teks]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={tab === id}
+                onClick={() => setTab(id)}
+                className={`h-11 rounded-lg px-5 text-sm font-semibold ${tab === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
+              >
+                {teks}
+              </button>
+            ))}
+          </div>
+
+          {tab === "pratinjau" ? (
+            <section aria-label="Pratinjau hasil" className="rounded-xl border border-zinc-200 bg-white p-3">
+              <p className="mb-2 px-1 text-sm text-zinc-600">
+                Sebagian kolom saja yang ditampilkan. File Excel berisi semua kolom A sampai AY seperti file cluster, dengan isian di kolom AX dan AY.
+              </p>
+              <Pratinjau daftar={baris} isian={isi} />
+            </section>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <select value={saring} onChange={(e) => setSaring(e.target.value)} aria-label="Saring isian" className={`${isian} sm:w-48`}>
+                  <option value="">Semua isian</option>
+                  <option value="BELUM">Belum diisi</option>
+                  {STATUS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                {peran === "MKS" ? null : (
+                <select value={mks} onChange={(e) => setMks(e.target.value)} aria-label="Saring MKS" className={`${isian} sm:w-60`}>
+                  <option value="">Semua MKS</option>
+                  {daftarMks.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                )}
+                <div className="relative min-w-0 flex-1">
+                  <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                  <input type="search" value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari nama, rekening, CIF" aria-label="Cari debitur" className={`${isian} pl-9`} />
+                </div>
+              </div>
+              {tampil.length ? (
+                <ul className="grid gap-3 lg:grid-cols-2">
+                  {tampil.map((b) => (
+                    <Kartu key={b.id} b={b} isi={isi[b.id]} lihatSaja={!bisaUbah} onUbah={(patch) => ubah(b.id, patch)} />
+                  ))}
+                </ul>
+              ) : (
+                <p className="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center text-sm text-zinc-600">Tidak ada debitur yang cocok.</p>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {jumlahUbah && bisaUbah ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-lg backdrop-blur lg:left-[var(--lebar-menu,260px)]">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <p className="min-w-0 text-sm font-semibold text-amber-900">{jumlahUbah} isian belum disimpan</p>
+            <button
+              type="button"
+              onClick={() => simpan()}
+              disabled={!!proses}
+              className="inline-flex h-11 shrink-0 items-center gap-2 rounded-lg bg-[#174C40] px-5 text-sm font-bold text-white hover:bg-[#123d33] disabled:opacity-60"
+            >
+              {proses === "simpan" ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Simpan data
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -1,7 +1,9 @@
+import { daftarUnit, namaPendekUnit, namaUnit, unitDariTeks } from "@/lib/unit";
 // Pembaca file Excel "Laporan AGF Cukup Belum Posting" dan pembuat teks laporan.
 // Fungsi di sini murni (tanpa React/Supabase) supaya mudah diuji.
 
-export const NAMA_UNIT = { JKK1: "Jambi Kuamang Kuning 1", JKK2: "Jambi Kuamang Kuning 2" };
+// "JKK1" → "Jambi Kuamang Kuning 1" (Master Data > Unit)
+export const NAMA_UNIT = new Proxy({}, { get: (_, kode) => namaUnit(kode) });
 
 // Nama kolom di file (dinormalisasi) dan huruf kolom sebagai cadangan bila judul tidak ditemukan.
 const KOLOM = {
@@ -79,9 +81,7 @@ export function tanggal(v) {
 }
 
 export function kodeUnitDariMbu(v) {
-  const m = /KUAMANG\s*KUNING\s*(\d)/i.exec(String(v ?? ""));
-  if (!m) return null;
-  return m[1] === "1" ? "JKK1" : m[1] === "2" ? "JKK2" : null;
+  return unitDariTeks(v)?.value || null;
 }
 
 export const bulatRibuan = (n) => Math.ceil(Math.round(n * 100) / 100 / 1000) * 1000;
@@ -94,7 +94,7 @@ export function bacaBaris(rows) {
   const hasil = {
     records: [],
     error: "",
-    stats: { barisData: 0, JKK1: 0, JKK2: 0, unitLain: 0, tanpaRekening: 0, duplikat: 0, kolomHuruf: [], produkLainnya: [] },
+    stats: { barisData: 0, perUnit: {}, unitLain: 0, tanpaRekening: 0, duplikat: 0, kolomHuruf: [], produkLainnya: [] },
   };
   if (!Array.isArray(rows) || rows.length === 0) {
     hasil.error = "Sheet kosong.";
@@ -157,8 +157,9 @@ export function bacaBaris(rows) {
     peta.set(key, rec);
   }
   hasil.records = [...peta.values()];
-  hasil.stats.JKK1 = hasil.records.filter((x) => x.unitCode === "JKK1").length;
-  hasil.stats.JKK2 = hasil.records.filter((x) => x.unitCode === "JKK2").length;
+  hasil.stats.perUnit = Object.fromEntries(
+    daftarUnit().map((u) => [u.value, hasil.records.filter((x) => x.unitCode === u.value).length]),
+  );
   hasil.stats.produkLainnya = [...produkLain].slice(0, 10);
   if (barisJudul < 0 && hasil.records.length === 0) {
     hasil.error = "Judul kolom (mbu_new, acctno, dan seterusnya) tidak ditemukan di sheet ini.";
@@ -184,7 +185,6 @@ export const tanggalPendek = (iso) => {
 };
 
 export function buatLaporan({ template, kodeUnit, tanggalTeks, kum, kur, sertakanNpl = true }) {
-  const no = (/\d/.exec(kodeUnit || "") || ["1"])[0];
   const t1 = (x) => `Pendebetan AGF: ${x.noa} NoA/${juta(x.bade)} jt`;
   const t2 = (x) => `Pendebetan AGF : ${x.noa} NoA / Rp ${juta(x.bade)} Juta`;
 
@@ -205,7 +205,7 @@ export function buatLaporan({ template, kodeUnit, tanggalTeks, kum, kur, sertaka
       "*Urgent mohon Segera laporan Kualitas* :",
       tanggalTeks,
       "",
-      `Unit : MBU Kuamang Kuning ${no}`,
+      `Unit : MBU ${namaPendekUnit(kodeUnit)}`,
       blok("KUM", kum),
       "",
       blok("KUR", kur),
@@ -223,7 +223,7 @@ export function buatLaporan({ template, kodeUnit, tanggalTeks, kum, kur, sertaka
     "Update Kualitas hari ini",
     `Tanggal : ${tanggalTeks}`,
     "",
-    `Unit : Jambi Kuamang Kuning ${no}`,
+    `Unit : ${namaUnit(kodeUnit)}`,
     "",
     blok("KUM", kum),
     "",

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { units, useUnit } from "@/components/UnitContext";
+import { useUnit } from "@/components/UnitContext";
 import { fetchMksOptions, resolveUnit } from "@/app/admin/pk/components/pkData";
 import FormPipeline from "./FormPipeline";
 import { AREA, CLUSTER, ambilPipeline, bulanKini, bulanLama, hapusPipeline, hitungPipeline, juta, namaBulan, tanggalTeks, titik } from "./pipelineData";
@@ -121,7 +121,7 @@ function Lembar({ baris, kodeCabang, bisaUbah, onUbah, onHapus }) {
  * namaMks: diisi untuk akun MKS, datanya otomatis atas namanya.
  */
 export default function RencanaPipeline({ judul = "Rencana Pipeline", kodeUnit, namaMks }) {
-  const { activeUnit } = useUnit();
+  const { activeUnit, units } = useUnit();
   const unit = units.find((u) => u.value === kodeUnit) || activeUnit;
   const kini = bulanKini();
 

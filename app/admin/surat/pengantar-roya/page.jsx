@@ -934,7 +934,6 @@ export default function PengantarRoyaPage() {
         supabase
           .from("unit")
           .select("id,nama_unit,kode_unit")
-          .in("kode_unit", ["JKK1", "JKK2"])
           .eq("status", "AKTIF")
           .order("kode_unit"),
         supabase

@@ -5,6 +5,7 @@ import { FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import { posisiData } from "@/lib/raportmu-lokal";
 import { useRaport } from "./RaportProvider";
 import { jamProses } from "./TombolProses";
+import { gabungLabelUnit } from "@/lib/unit";
 
 const tanggalPanjang = (iso) =>
   iso
@@ -37,7 +38,7 @@ export default function FileRaport() {
           <div className="min-w-0 flex-1 basis-40">
             <p className="text-sm font-bold text-zinc-900">Posisi data {tanggalPanjang(posisiData(raport))}</p>
             <p className="truncate text-xs text-zinc-500" title={raport.name}>
-              {raport.name} · {raport.baris.length.toLocaleString("id-ID")} pinjaman JKK 1 dan JKK 2 · diunggah {jamProses(raport.waktu)}
+              {raport.name} · {raport.baris.length.toLocaleString("id-ID")} pinjaman {gabungLabelUnit()} · diunggah {jamProses(raport.waktu)}
             </p>
           </div>
           <div className="flex gap-2">

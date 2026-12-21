@@ -8,6 +8,7 @@ import { Loader2, MessageCircle } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { KOL_LEBIH_1, prosesKol } from "@/lib/raportmu-lokal";
 import { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } from "./kirimGambar";
+import { cariUnit, labelUnit } from "@/lib/unit";
 
 const DISPLAY_COLUMNS = [
   { excel: "F", index: 5, label: "acctno" },
@@ -34,8 +35,9 @@ function normalize(value) {
     .toLowerCase();
 }
 
+// "JKK 1" → nama unit di Master Data > Unit (sama dengan nama di file RaportMU)
 function getUnitName(unit) {
-  return unit === "JKK 1" ? "Jambi Kuamang Kuning 1" : "Jambi Kuamang Kuning 2";
+  return cariUnit(unit)?.name || "";
 }
 
 function formatDecimalI(value) {
@@ -142,8 +144,8 @@ function getRowKey(row, index) {
 export default function TagihanKol({ file }) {
   const captureRef = useRef(null);
 
-  const { activeUnit } = useUnit();
-  const unitTopbar = activeUnit.value === "JKK2" ? "JKK 2" : "JKK 1";
+  const { activeUnit, units } = useUnit();
+  const unitTopbar = activeUnit.label || labelUnit(activeUnit.value);
   const [unit, setUnit] = useState(unitTopbar);
   // mengikuti unit aktif di bar atas
   useEffect(() => setUnit(unitTopbar), [unitTopbar]);
@@ -227,7 +229,7 @@ export default function TagihanKol({ file }) {
         <div className="space-y-3 border-b border-zinc-200 p-3 sm:px-5 sm:py-4">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-[9rem_9rem_minmax(0,16rem)_auto] sm:justify-start">
             {[
-              ["Unit", unit, setUnit, [["JKK 1", "JKK 1"], ["JKK 2", "JKK 2"]]],
+              ["Unit", unit, setUnit, units.map((u) => [u.label, u.label])],
               ["Kol", kol, setKol, [["", "Semua kol"], ...KOL_LEBIH_1.map((k) => [k, `Kol ${k}`])]],
               ["SGP/MKS", selectedSgp, setSelectedSgp, [["ALL", "Semua SGP/MKS"], ...sgpOptions.map((n) => [n, n])]],
             ].map(([label, nilai, ubah, opsi]) => (

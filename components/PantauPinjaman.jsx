@@ -6,6 +6,7 @@ import DetailPinjaman, { LABEL_UNIT, angka, juta, rupiah, tanggal } from "@/app/
 import Halaman from "@/app/admin/pk/components/Halaman";
 import { infoAktif, muatPinjamanAktif, tanggalPanjang } from "@/lib/raportmu-aktif";
 import { jatuhTempoBerikutnya } from "@/lib/raportmu-lokal";
+import { daftarUnit } from "@/lib/unit";
 
 const PER_HALAMAN = 25;
 const inputCls =
@@ -47,10 +48,10 @@ function Angka({ label, isi, merah }) {
  * pribadi: tampilan akun MKS, tanpa pilihan unit dan SGP (datanya sudah dibatasi database).
  * onAdvis: tombol buat advis di detail.
  */
-export default function PantauPinjaman({ unitAwal = "JKK1", pribadi = false, onAdvis }) {
+export default function PantauPinjaman({ unitAwal = "", pribadi = false, onAdvis }) {
   const [data, setData] = useState(null); // { info, pinjaman }
   const [galat, setGalat] = useState("");
-  const [unit, setUnit] = useState(unitAwal);
+  const [unit, setUnit] = useState(unitAwal || daftarUnit()[0]?.value || "");
   const [mks, setMks] = useState("");
   const [cari, setCari] = useState("");
   const [halaman, setHalaman] = useState(1);
@@ -81,7 +82,7 @@ export default function PantauPinjaman({ unitAwal = "JKK1", pribadi = false, onA
     return () => document.removeEventListener("visibilitychange", cek);
   }, [muat]);
 
-  useEffect(() => setUnit(unitAwal), [unitAwal]);
+  useEffect(() => setUnit(unitAwal || daftarUnit()[0]?.value || ""), [unitAwal]);
   useEffect(() => setMks(""), [unit]);
   useEffect(() => setHalaman(1), [unit, mks, cari]);
 
@@ -150,7 +151,7 @@ export default function PantauPinjaman({ unitAwal = "JKK1", pribadi = false, onA
 
       {pribadi ? null : (
         <div role="group" aria-label="Unit" className="grid grid-cols-2 gap-2 sm:flex">
-          {Object.entries(LABEL_UNIT).map(([kode, nama]) => (
+          {daftarUnit().map((u) => [u.value, u.label]).map(([kode, nama]) => (
             <button
               key={kode}
               type="button"

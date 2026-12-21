@@ -9,6 +9,7 @@ import FileDetailEasyCall from "../components/FileDetailEasyCall";
 import FileRaport from "../components/FileRaport";
 import { useRaport } from "../components/RaportProvider";
 import { easyCallHariIni, simpanHasil } from "../components/simpanHasil";
+import { gabungLabelUnit } from "@/lib/unit";
 
 const Isi = dynamic(() => import("../components/EasyCallModal"));
 
@@ -61,7 +62,7 @@ export default function Page() {
       // hasil Easy Call RaportMU sudah tergantikan, jadi boleh diproses lagi bila perlu
       await bolehLagi("ec").catch((err) => console.error("Tanda proses Easy Call:", err));
       window.dispatchEvent(new Event("raportmu-data-updated"));
-      setSimpan({ jalan: false, pesan: jumlah ? `${jumlah} debitur tersimpan ke Laporan Upgrade.` : "Tidak ada data JKK 1 dan JKK 2 di file ini.", gagal: false });
+      setSimpan({ jalan: false, pesan: jumlah ? `${jumlah} debitur tersimpan ke Laporan Upgrade.` : `Tidak ada data ${gabungLabelUnit()} di file ini.`, gagal: false });
     } catch (err) {
       console.error("Simpan Detail Rek Easy Call:", err);
       setSimpan({ jalan: false, pesan: err?.message || "Gagal disimpan ke Laporan Upgrade.", gagal: true });

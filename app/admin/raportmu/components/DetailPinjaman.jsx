@@ -2,8 +2,10 @@
 
 import { FileText, X } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
+import { labelUnit } from "@/lib/unit";
 
-export const LABEL_UNIT = { JKK1: "JKK 1", JKK2: "JKK 2" };
+// "JKK1" → "JKK 1" (label dari Master Data > Unit)
+export const LABEL_UNIT = new Proxy({}, { get: (_, kode) => (kode ? labelUnit(kode) : undefined) });
 export const angka = (n) => (Number(n) || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 export const juta = (n) => `Rp ${angka(n)} jt`;
 export const rupiah = (n) => `Rp ${angka(Math.round(n))}`;

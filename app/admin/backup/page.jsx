@@ -24,6 +24,7 @@ import {
   FileArchive,
 } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
+import { cariUnit } from "@/lib/unit";
 
 /* =========================================================
    DUMMY DATA
@@ -145,7 +146,8 @@ export default function BackupExportPage() {
     activeUnit?.kode_unit ||
     activeUnit?.kode ||
     activeUnit?.nama_unit ||
-    "JKK1";
+    activeUnit?.value ||
+    "";
 
   /* =======================================================
      FILTER BACKUP
@@ -156,8 +158,8 @@ export default function BackupExportPage() {
 
     return backups.filter((item) => {
       const unitMatch =
-        unitCode === "JKK1" || unitCode === "JKK2"
-          ? item.unit === unitCode
+        cariUnit(unitCode)
+          ? item.unit === cariUnit(unitCode).value
           : true;
 
       const searchMatch =

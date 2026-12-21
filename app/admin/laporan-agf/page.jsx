@@ -32,12 +32,13 @@ import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlo
 import PilihAdvis, { TombolAdvis } from "@/components/admin/PilihAdvis";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
 import { useCeklis } from "@/lib/ceklis";
+import { daftarUnit, labelUnit } from "@/lib/unit";
 
 const PAGE_SIZE = 15;
 const KOLOM_DB =
   "id, unit_id, rekening_pinjaman, cif, nama_debitur, bade, total_tunggakan, tunggakan_bulat, tanggal_jatuh_tempo, kol, produk, jenis_kredit, rek_agf, mks, status, status_diubah_at";
 
-const UNIT_PENDEK = { JKK1: "JKK 1", JKK2: "JKK 2" };
+const UNIT_PENDEK = new Proxy({}, { get: (_, kode) => (kode ? labelUnit(kode) : undefined) });
 
 const STATUS = {
   BELUM_UPGRADE: "Belum upgrade",
@@ -395,7 +396,7 @@ function LaporanAgfPage() {
       const hasil = bacaBaris(baris);
       if (hasil.error) throw new Error(hasil.error);
       if (!hasil.records.length) {
-        throw new Error("Tidak ada data Jambi Kuamang Kuning 1 atau 2 pada kolom mbu_new.");
+        throw new Error(`Tidak ada data ${daftarUnit().map((u) => u.name).join(" / ")} pada kolom mbu_new.`);
       }
       setImp({ fase: "siap", nama: file.name, hasil, catatan });
     } catch (err) {
@@ -411,7 +412,7 @@ function LaporanAgfPage() {
       const { data: units, error: eu } = await supabase
         .from("unit")
         .select("id, kode_unit")
-        .in("kode_unit", ["JKK1", "JKK2"]);
+        .in("kode_unit", daftarUnit().map((u) => u.value));
       if (eu) throw eu;
       const idUnit = Object.fromEntries((units || []).map((u) => [u.kode_unit, u.id]));
       const payload = hasil.records
@@ -575,7 +576,7 @@ function LaporanAgfPage() {
             <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-500">
               {rows.length
                 ? "Ubah kata kunci atau atur ulang filter."
-                : "Unggah file Excel dengan sheet Sudah JT. Data JKK 1 dan JKK 2 dipisah otomatis."}
+                : "Unggah file Excel dengan sheet Sudah JT. Data tiap unit dipisah otomatis."}
             </p>
             {!rows.length ? (
               <button type="button" onClick={() => fileRef.current?.click()} className={`${btnPrimary} mt-4`}>
@@ -790,12 +791,13 @@ function LaporanAgfPage() {
           {imp.fase === "siap" ? (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2">
-                <Stat label="Kuamang Kuning 1" value={`${imp.hasil.stats.JKK1.toLocaleString("id-ID")} data`} />
-                <Stat label="Kuamang Kuning 2" value={`${imp.hasil.stats.JKK2.toLocaleString("id-ID")} data`} />
+                {daftarUnit().map((u) => (
+                  <Stat key={u.value} label={u.shortName} value={`${(imp.hasil.stats.perUnit[u.value] || 0).toLocaleString("id-ID")} data`} />
+                ))}
               </div>
               <ul className="space-y-1.5 text-xs text-zinc-600">
                 <li>
-                  {imp.hasil.stats.unitLain.toLocaleString("id-ID")} baris unit lain dilewati. Hanya unit Kuamang Kuning 1 dan 2 yang disimpan.
+                  {imp.hasil.stats.unitLain.toLocaleString("id-ID")} baris unit lain dilewati. Hanya unit {daftarUnit().map((u) => u.shortName).join(", ")} yang disimpan.
                 </li>
                 {imp.hasil.stats.tanpaRekening ? <li>{imp.hasil.stats.tanpaRekening} baris tanpa nomor rekening dilewati.</li> : null}
                 {imp.hasil.stats.duplikat ? <li>{imp.hasil.stats.duplikat} rekening dobel di file, yang terakhir dipakai.</li> : null}
