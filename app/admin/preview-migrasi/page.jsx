@@ -11,6 +11,7 @@ import DokumenModal from "./DokumenModal";
 import ManualForm from "./ManualForm";
 import ProsesMigrasiModal, { JENIS_MIGRASI } from "./ProsesMigrasiModal";
 import { KIRIM_PREVIEW, ambilKiriman } from "@/lib/agunan-teks";
+import { daftarUnit } from "@/lib/unit";
 
 const PAGE_SIZE = 20;
 const PENGGUNAAN = ["KI", "KMK"];
@@ -401,8 +402,17 @@ export default function PreviewMigrasiPage() {
       : supabase.from("preview_migrasi").insert(data).select("*").single();
     const { data: saved, error: err } = await q;
     if (err) throw new Error(friendlyError(err, "Data gagal disimpan."));
+    const nama = saved.nama_debitur || "tanpa nama";
+    // data manual yang dipindah ke unit lain keluar dari daftar unit ini
+    if (saved.unit_id && unit?.id && saved.unit_id !== unit.id) {
+      setRows((cur) => cur.filter((r) => r.id !== saved.id));
+      const tujuan = daftarUnit().find((u) => u.id === saved.unit_id);
+      toast(`Data ${nama} ${editId ? "dipindah" : "disimpan"} ke unit ${tujuan?.label || "lain"}.`);
+      setManual(null);
+      return;
+    }
     setRows((cur) => (editId ? cur.map((r) => (r.id === editId ? saved : r)) : [saved, ...cur]));
-    toast(editId ? `Data ${saved.nama_debitur || "tanpa nama"} diperbarui.` : `Data ${saved.nama_debitur || "tanpa nama"} ditambahkan.`);
+    toast(editId ? `Data ${nama} diperbarui.` : `Data ${nama} ditambahkan.`);
     setManual(null);
   }
 

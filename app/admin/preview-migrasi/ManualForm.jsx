@@ -6,6 +6,7 @@ import { Dialog, btnGhost, btnPrimary } from "../pk/components/ui";
 import { POSISI_LABEL, STATUS_AGUNAN, daftarApht } from "./migrasiDocs";
 import { JENIS_AGUNAN } from "../pk/components/pkData";
 import { pecahTeks, teksAgunan } from "@/lib/agunan-teks";
+import { daftarUnit } from "@/lib/unit";
 
 const kapitalAwal = (s) => String(s ?? "").replace(/(^|\s)(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
 
@@ -31,11 +32,12 @@ const AGUNAN_KOSONG = () => ({
   nomor_apht: "",
 });
 
-function Isian({ label, children, className = "" }) {
+function Isian({ label, children, className = "", hint = "" }) {
   return (
     <label className={`block ${className}`}>
       <span className="mb-1 block text-xs font-semibold text-zinc-600">{label}</span>
       {children}
+      {hint ? <span className="mt-1 block text-xs font-medium text-amber-700">{hint}</span> : null}
     </label>
   );
 }
@@ -170,7 +172,7 @@ export default function ManualForm({ row, unit, onClose, onSave, onKembalikan })
 
   // huruf awal tiap kata jadi kapital, kecuali nomor PK dan nama di sertifikat (ditulis apa adanya)
   const set = (k) => (e) => {
-    const v = k === "nomor_pk" ? e.target.value : kapitalAwal(e.target.value);
+    const v = k === "nomor_pk" || k === "unit_id" ? e.target.value : kapitalAwal(e.target.value);
     setF((cur) => ({ ...cur, [k]: v }));
   };
   const setAg = (i, k, v0) => {
@@ -257,6 +259,17 @@ export default function ManualForm({ row, unit, onClose, onSave, onKembalikan })
           </div>
         ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
+          {!dariPk ? (
+            <Isian label="Unit" hint={f.unit_id && f.unit_id !== unit?.id ? "Data ini akan pindah ke unit yang dipilih." : ""}>
+              <select value={f.unit_id || unit?.id || ""} onChange={set("unit_id")} className={inputCls}>
+                {[...daftarUnit(), ...(unit && !daftarUnit().some((u) => u.id === unit.id) ? [{ id: unit.id, label: unit.kode_unit, name: unit.nama_unit }] : [])].map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.label} · {u.shortName || u.name}
+                  </option>
+                ))}
+              </select>
+            </Isian>
+          ) : null}
           <Isian label="Nama debitur"><input value={f.nama_debitur} onChange={set("nama_debitur")} className={inputCls} /></Isian>
           <Isian label="Nama MKS"><input value={f.nama_mks} onChange={set("nama_mks")} className={inputCls} /></Isian>
           <Isian label="No. rekening pinjaman"><input value={f.rekening_kredit} onChange={set("rekening_kredit")} inputMode="numeric" className={inputCls} /></Isian>
