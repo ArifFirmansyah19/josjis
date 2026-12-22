@@ -23,6 +23,7 @@ import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import KartuTertunda from "./AgunanTertunda";
 import { labelUnit } from "@/lib/unit";
+import { KIRIM_LEGAL, ambilKiriman } from "@/lib/agunan-teks";
 
 const STATUS_OPTIONS = [
   ["BELUM_LENGKAP", "Belum lengkap"],
@@ -216,6 +217,7 @@ function Section({ title, subtitle, icon: Icon = FileCheck2, children }) {
 
 function FormModal({
   item,
+  awalan = null,
   unit,
   notaris,
   mksList,
@@ -224,20 +226,22 @@ function FormModal({
   saving,
   error,
 }) {
+  // awalan: isian dari halaman lain (mis. Agunan Aktif untuk migrasi ulang), tetap data baru
+  const asal = item || awalan;
   const [form, setForm] = useState(() => ({
     ...EMPTY,
-    ...(item || {}),
+    ...(asal || {}),
 
-    limit_kredit: fmtNum(item?.limit_kredit),
+    limit_kredit: fmtNum(asal?.limit_kredit),
 
-    luas_m2: item?.luas_m2 == null ? "" : fmtNum(item.luas_m2),
+    luas_m2: asal?.luas_m2 == null ? "" : fmtNum(asal.luas_m2),
 
     order_luas_m2:
-      item?.order_luas_m2 == null ? "" : fmtNum(item.order_luas_m2),
+      asal?.order_luas_m2 == null ? "" : fmtNum(asal.order_luas_m2),
 
-    tenor_bulan: item?.tenor_bulan == null ? "" : String(item.tenor_bulan),
+    tenor_bulan: asal?.tenor_bulan == null ? "" : String(asal.tenor_bulan),
 
-    mks_penanggung_jawab_id: item?.mks_penanggung_jawab_id || "",
+    mks_penanggung_jawab_id: asal?.mks_penanggung_jawab_id || "",
   }));
 
   const [candidateLoading, setCandidateLoading] = useState(false);
@@ -423,6 +427,11 @@ function FormModal({
                 {error}
               </div>
             )}
+            {!item && awalan ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+                Terisi dari Agunan Aktif untuk migrasi ulang. Periksa dan lengkapi dulu, lalu simpan.
+              </div>
+            ) : null}
 
             <Section
               title="Data Debitur dan Pinjaman"
@@ -1035,6 +1044,19 @@ export default function DaftarMigrasiLegalPage() {
     loadData();
   }, [loadData]);
 
+  // kiriman dari Agunan Aktif (migrasi ulang): buka formulir tambah yang sudah terisi
+  const [awalan, setAwalan] = useState(null);
+  useEffect(() => {
+    if (!unit) return;
+    const kiriman = ambilKiriman(KIRIM_LEGAL);
+    if (!kiriman) return;
+    setAwalan(kiriman);
+    setEditing(null);
+    setDetail(null);
+    setError("");
+    setFormOpen(true);
+  }, [unit]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
 
@@ -1072,6 +1094,7 @@ export default function DaftarMigrasiLegalPage() {
   }, [records, search, statusFilter, mksList]);
 
   function openAdd() {
+    setAwalan(null);
     setEditing(null);
     setDetail(null);
     setError("");
@@ -1171,6 +1194,7 @@ export default function DaftarMigrasiLegalPage() {
 
       setFormOpen(false);
       setEditing(null);
+      setAwalan(null);
 
       await loadData();
     } catch (e) {
@@ -1538,8 +1562,9 @@ export default function DaftarMigrasiLegalPage() {
 
       {formOpen && (
         <FormModal
-          key={editing?.id || "new"}
+          key={editing?.id || (awalan ? "awalan" : "new")}
           item={editing}
+          awalan={editing ? null : awalan}
           unit={unit}
           notaris={notaris}
           mksList={mksList}
@@ -1547,6 +1572,7 @@ export default function DaftarMigrasiLegalPage() {
             if (!saving) {
               setFormOpen(false);
               setEditing(null);
+              setAwalan(null);
               setError("");
             }
           }}

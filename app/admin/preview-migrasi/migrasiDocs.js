@@ -1,5 +1,5 @@
 // Pembuat dokumen Preview Data Migrasi:
-// 1. Lampiran BAST Dokumen Kredit (xlsx)
+// 1. Lampiran BAST Dokumen Kredit (pdf, portrait)
 // 2. Database Migrasi (xlsx: Cover, template database, Data Mentah)
 // 3. Cover per debitur (pdf, landscape)
 // 4. BAST migrasi ke CO Bungo (docx)
@@ -109,11 +109,25 @@ function tanpaAwalan(text, kata) {
 // - APHT yang sudah selesai (nomor APHT ada) -> "APHT 0045/2026"
 // - APHT belum selesai atau SKMHT -> "CN NO <covernote>", kosong bila covernote belum ada
 // - tidak ada pengikatan -> "-"
+// beberapa APHT -> "APHT 1041/2026, APHT 1045/2026"
+export function daftarApht(text) {
+  const potong = String(text || "")
+    .split(/\s*(?:[,;&\n]|\s\/\s|\bdan\b)\s*|(?=\bAPHT\b)/i)
+    .map((p) => tanpaAwalan(p, "apht"))
+    .flatMap((p) => {
+      const m = p.match(/\S+\/\d{4}\b/g);
+      return m && m.length > 1 ? m : [p];
+    })
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return [...new Set(potong)];
+}
+
 export function dokumenPengikatan(row) {
   const jenis = String(row.jenis_pengikatan || "").toUpperCase();
   if (!jenis) return "-";
-  const apht = tanpaAwalan(row.nomor_apht, "apht");
-  if (jenis.includes("APHT") && apht) return `APHT ${apht}`;
+  const apht = daftarApht(row.nomor_apht);
+  if (jenis.includes("APHT") && apht.length) return apht.map((n) => `APHT ${n}`).join(", ");
   const cn = tanpaAwalan(row.nomor_covernote, "cn|covernote|cover note");
   return cn ? `CN NO ${cn}` : "";
 }
@@ -135,7 +149,8 @@ export function nomorSurat(opts) {
   const tahun = String(opts.tahun || "").trim();
   return {
     lampiran: `${NOMOR_PREFIX}/${urut || "            "}/${tahun}`,
-    docPrefix: `No. ${NOMOR_PREFIX} /`,
+    // nomor kosong: sisakan spasi untuk ditulis tangan; nomor ada: tanpa spasi sebelum garis miring
+    docPrefix: urut ? `No. ${NOMOR_PREFIX}/` : `No. ${NOMOR_PREFIX} /`,
     docNomor: urut,
     docTahun: `/${tahun}`,
     tampil: `${NOMOR_PREFIX}/${urut || "...."}/${tahun}`,
@@ -280,6 +295,76 @@ export async function buatLampiran(model) {
   }
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: XLSX_TYPE });
+}
+
+/** Lampiran BAST dalam PDF A4 tegak (portrait). */
+export async function buatLampiranPdf(model) {
+  const [{ jsPDF }, autoTableMod] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
+  const autoTable = autoTableMod.default || autoTableMod.autoTable;
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+  const kiri = 15;
+  const lebar = 180;
+
+  const judul = `Lampiran BAST Dokumen Kredit No. ${model.nomor.lampiran}`;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.text(judul, kiri, 18);
+  doc.setLineWidth(0.3);
+  doc.line(kiri, 19.2, kiri + Math.max(doc.getTextWidth(judul) + 20, 120), 19.2);
+
+  const kepala = { fillColor: [212, 212, 216], textColor: 0, fontStyle: "bold", halign: "center", valign: "middle", fontSize: 7.5, overflow: "visible" };
+  autoTable(doc, {
+    startY: 25,
+    margin: { left: kiri, right: kiri, top: 15, bottom: 15 },
+    theme: "grid",
+    styles: { font: "helvetica", fontSize: 8, textColor: 0, lineColor: 0, lineWidth: 0.2, cellPadding: 1.2, valign: "middle", overflow: "linebreak" },
+    headStyles: kepala,
+    head: [
+      [
+        { content: "NO", rowSpan: 2 },
+        { content: "NAMA DEBITUR", rowSpan: 2 },
+        { content: "NO. REKENING", rowSpan: 2 },
+        { content: "AGUNAN", colSpan: 2 },
+        { content: "BACKLOG", rowSpan: 2 },
+        { content: "CURRENT", rowSpan: 2 },
+      ],
+      ["UTAMA", "PENGIKATAN"],
+    ],
+    body: model.items.map((it) => [it.no, it.nama || "", String(it.rekening || ""), it.agunanLampiran || "", it.pengikatan || "", "", 1]),
+    columnStyles: {
+      0: { cellWidth: 8, halign: "center" },
+      1: { cellWidth: 30 },
+      2: { cellWidth: 25, halign: "center" },
+      3: { cellWidth: 48 },
+      4: { cellWidth: 36 },
+      5: { cellWidth: 16.5, halign: "center" },
+      6: { cellWidth: 16.5, halign: "center" },
+    },
+    tableWidth: lebar,
+    showHead: "everyPage",
+  });
+
+  // tanda tangan: pindah halaman bila tidak cukup
+  let y = (doc.lastAutoTable?.finalY || 30) + 10;
+  if (y + 40 > 297 - 15) {
+    doc.addPage("a4", "portrait");
+    y = 25;
+  }
+  const blok = (x, peran, pihak, nama, jabatan) => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.text(peran, x, y);
+    doc.text(pihak, x, y + 5);
+    doc.setFont("helvetica", "bold");
+    const n = nama || "";
+    doc.text(n, x, y + 27);
+    if (n) doc.line(x, y + 27.8, x + doc.getTextWidth(n), y + 27.8);
+    doc.setFont("helvetica", "normal");
+    doc.text(doc.splitTextToSize(jabatan || "", 75), x, y + 32.5);
+  };
+  blok(kiri + 8, "Yang Menyerahkan", "Pihak I", model.pihak1.nama, model.pihak1.jabatan);
+  blok(kiri + 112, "Yang Menerima", "Pihak II", model.pihak2.nama, jabatanSingkat(model.pihak2.jabatan));
+  return doc.output("blob");
 }
 
 /* ---------- 2. Database Migrasi ---------- */
@@ -623,7 +708,7 @@ export function namaFile(model) {
   const nomor = fileSafe(model.nomor.docNomor || "");
   const akhir = nomor ? ` ${nomor}` : "";
   return {
-    lampiran: `Lampiran BAST Dokumen Kredit ${kode}${akhir}.xlsx`,
+    lampiran: `Lampiran BAST Dokumen Kredit ${kode}${akhir}.pdf`,
     database: `Database Migrasi ${kode}${akhir}.xlsx`,
     cover: `Cover Dokumen Migrasi ${kode}${akhir}.pdf`,
     bast: `BAST Migrasi ke CO Bungo ${kode}${akhir}.docx`,

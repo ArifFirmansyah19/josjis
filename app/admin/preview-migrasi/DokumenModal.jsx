@@ -7,7 +7,7 @@ import {
   buatBastDocx,
   buatCoverPdf,
   buatDatabase,
-  buatLampiran,
+  buatLampiranPdf,
   buatPembantu,
   buatZip,
   buildModel,
@@ -89,7 +89,7 @@ export default function DokumenModal({ rows, unit, pengawas, mbcm, onClose, toas
   if (!opts.p2Nama.trim()) kurang.push("nama Pihak II");
 
   const pembuat = {
-    lampiran: () => buatLampiran(model),
+    lampiran: () => buatLampiranPdf(model),
     database: () => buatDatabase(model),
     cover: () => buatCoverPdf(model),
     bast: () => buatBastDocx(model),
@@ -210,7 +210,7 @@ export default function DokumenModal({ rows, unit, pengawas, mbcm, onClose, toas
               <p className="text-xs text-amber-700">Lengkapi dulu: {kurang.join(", ")}.</p>
             ) : null}
             <div className="grid gap-2">
-              {tombolUnduh("lampiran", "Lampiran BAST (Excel)")}
+              {tombolUnduh("lampiran", "Lampiran BAST (PDF)")}
               {tombolUnduh("database", "Database Migrasi (Excel)")}
               {tombolUnduh("cover", "Cover semua debitur (PDF)")}
               {tombolUnduh("bast", "BAST ke CO Bungo (Word)")}

@@ -73,6 +73,26 @@ const normalizeUnitCode = (value) =>
     .replace(/\s+/g, "");
 
 // teks (kode/nama unit) → label unit, mis. "JKK 1"
+// jenis order dari data Siatomic saat dipindahkan: Manual (notasi) atau DMS (folder/rak)
+const orderVia = (item) => {
+  const j = String(item?.siklus?.jenis_migrasi || "").toUpperCase();
+  return j === "DMS" ? "DMS" : j === "MANUAL" ? "Manual" : "";
+};
+
+function TandaVia({ item, className = "" }) {
+  const via = orderVia(item);
+  if (!via) return null;
+  return (
+    <span
+      className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+        via === "DMS" ? "bg-violet-50 text-violet-700 border border-violet-100" : "bg-amber-50 text-amber-800 border border-amber-100"
+      } ${className}`}
+    >
+      Order via {via}
+    </span>
+  );
+}
+
 const detectJkk = (value) => cariUnit(value)?.label || unitDariTeks(value)?.label || null;
 
 const resolveJkkFromUnitRow = (row) =>
@@ -410,7 +430,7 @@ export default function HistoryOrderAgunanPage() {
         supabase
           .from("history_order_agunan_item")
           .select(
-            "id, folder_id, unit_id, debitur, rekening_pinjaman, label, agunan_utama, agunan_surat, moral_obligation, keterangan, status_dokumen, mbu, sumber, locked_by_name, locked_at, tanggal_order, moved_by_name",
+            "id, folder_id, unit_id, debitur, rekening_pinjaman, label, agunan_utama, agunan_surat, moral_obligation, keterangan, status_dokumen, mbu, sumber, locked_by_name, locked_at, tanggal_order, moved_by_name, siklus",
           )
           .eq("folder_id", folderId)
           .order("tanggal_order", { ascending: false })
@@ -1445,6 +1465,7 @@ export default function HistoryOrderAgunanPage() {
                                 <span className="inline-block font-bold text-[#003d79] bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded break-all">
                                   {item.label || "-"}
                                 </span>
+                                <TandaVia item={item} className="mt-1 block w-fit" />
                               </td>
                               <td className="py-3 px-2 align-top text-[11px] text-slate-700">
                                 {formatDateTime(item.tanggal_order)}
@@ -1525,8 +1546,11 @@ export default function HistoryOrderAgunanPage() {
                                   {item.keterangan || "Tanpa keterangan"}
                                 </span>
                             </div>
-                            <span className="shrink-0 font-bold text-[11px] text-[#003d79] bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded">
-                              {item.label || "-"}
+                            <span className="flex shrink-0 flex-col items-end gap-1">
+                              <span className="font-bold text-[11px] text-[#003d79] bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded">
+                                {item.label || "-"}
+                              </span>
+                              <TandaVia item={item} />
                             </span>
                           </div>
 

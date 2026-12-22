@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   FileSpreadsheet,
   Loader2,
   RefreshCw,
@@ -35,6 +36,7 @@ import { useCeklis } from "@/lib/ceklis";
 import { daftarUnit, labelUnit } from "@/lib/unit";
 import { BATAS_EASYCALL, simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
 import { CATEGORY_LABEL } from "@/lib/upgrade-kategori";
+import { unduhDokumenAgf } from "./unduhAgf";
 
 const PAGE_SIZE = 15;
 const KOLOM_DB =
@@ -265,6 +267,7 @@ function LaporanAgfPage() {
   const [showHapus, setShowHapus] = useState(false);
   const [menghapus, setMenghapus] = useState(false);
   const [showLaporan, setShowLaporan] = useState(false);
+  const [mengunduh, setMengunduh] = useState(false);
   const [advis, setAdvis] = useState(null);
   const dataBlokir = (r) => ({
     nama: r.nama_debitur,
@@ -532,6 +535,19 @@ function LaporanAgfPage() {
 
   const kodeUnit = unit?.kode_unit || "";
 
+  async function unduhDokumen() {
+    if (!unit || !rows.length) return;
+    setMengunduh(true);
+    try {
+      const h = await unduhDokumenAgf({ rows, unit });
+      toast(`Dokumen diunduh: ${h.total} debitur, ${h.sudah} sudah update.`);
+    } catch (e) {
+      toast(pesanError(e, "Dokumen gagal dibuat."), "error");
+    } finally {
+      setMengunduh(false);
+    }
+  }
+
   const untukAdvis = (r) => ({
     key: r.id,
     statusKini: sudahAdvis.has(r.rekening_pinjaman) ? "advis dibuat hari ini" : "",
@@ -564,7 +580,11 @@ function LaporanAgfPage() {
             <Send size={15} />
             Laporan WA
           </button>
-          <button type="button" onClick={() => muat(true)} disabled={!unit || refreshing} className={btnGhost}>
+          <button type="button" onClick={unduhDokumen} disabled={!unit || !rows.length || mengunduh} className={btnGhost}>
+            {mengunduh ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+            Unduh dokumen
+          </button>
+          <button type="button" onClick={() => muat(true)} disabled={!unit || refreshing} className={`${btnGhost} col-span-2 sm:col-span-1`}>
             <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
             Muat ulang
           </button>

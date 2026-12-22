@@ -64,6 +64,9 @@ export default function DetailOrder({
             {suratBeda ? <Baris label="Agunan di surat">{item.agunan_surat}</Baris> : null}
             <Baris label="Moral obligation">{item.moral_obligation}</Baris>
             <Baris label="Nomor label">{item.label}</Baris>
+            <Baris label="Order via">
+              {item.siklus?.jenis_migrasi === "DMS" ? "DMS" : item.siklus?.jenis_migrasi === "MANUAL" ? "Manual" : "-"}
+            </Baris>
             <Baris label="Status dokumen">{item.status_dokumen}</Baris>
             <Baris label="Unit / MBU">{item.mbu}</Baris>
             <Baris label="Tanggal order">{formatWaktu(item.tanggal_order)}</Baris>

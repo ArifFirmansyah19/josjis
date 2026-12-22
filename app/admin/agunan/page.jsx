@@ -26,9 +26,12 @@ import {
   Table2,
   CheckCircle2,
   FileDown,
+  FileText,
 } from "lucide-react";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
+import { useRouter } from "next/navigation";
+import { KIRIM_LEGAL, KIRIM_PREVIEW, pecahTeks, pisahJaminan, simpanKiriman } from "@/lib/agunan-teks";
 import { cariUnit, daftarUnit, gabungLabelUnit, labelUnit, namaPendekUnit, namaUnitSurat, unitDariTeks } from "@/lib/unit";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
@@ -1409,6 +1412,105 @@ function FormModal({
   );
 }
 
+const JENIS_KREDIT_MIGRASI = ["KUR", "KUM", "KPP", "KSM"];
+
+/** Agunan di teks jaminan utama dan moral obligasi, satu per baris. */
+function daftarAgunanItem(item) {
+  return [
+    ...pisahJaminan(item.jaminan_utama).map((teks) => ({ peran: "UTAMA", teks })),
+    ...pisahJaminan(item.moral_obligasi).map((teks) => ({ peran: "MORAL", teks })),
+  ].map((a) => ({ ...a, ...pecahTeks(a.teks) }));
+}
+
+/**
+ * Migrasi ulang: kirim debitur ke Preview Migrasi, atau satu agunan ke Migrasi Legal.
+ * Halaman tujuan membuka formulir tambah yang sudah terisi untuk diperiksa sebelum disimpan.
+ */
+function MigrasiUlang({ item }) {
+  const router = useRouter();
+  const agunan = daftarAgunanItem(item);
+  const jenisKredit = JENIS_KREDIT_MIGRASI.includes(String(item.jenis_pinjaman || "").toUpperCase())
+    ? String(item.jenis_pinjaman).toUpperCase()
+    : "";
+
+  function kePreview() {
+    simpanKiriman(KIRIM_PREVIEW, {
+      nama_debitur: item.nama_debitur || "",
+      rekening_kredit: item.nomor_rekening_pinjaman || "",
+      nomor_pk: item.nomor_pk || "",
+      jenis_kredit: jenisKredit || "KUR",
+      limit_kredit: item.limit_pinjaman ?? "",
+      nama_mks: item.nama_mks || "",
+      agunan_detail: agunan.map((a) => ({
+        peran: a.peran,
+        jenis: a.jenis,
+        jenis_lainnya: a.jenis_lainnya,
+        nomor: a.nomor,
+        atas_nama: a.atas_nama,
+        teks: a.teks,
+        status: "SIAP_MIGRASI",
+        posisi: "CABANG",
+      })),
+    });
+    router.push("/admin/preview-migrasi");
+  }
+
+  function keLegal(a) {
+    const sert = a.jenis === "SHM" || a.jenis === "SHM_NIB";
+    simpanKiriman(KIRIM_LEGAL, {
+      nama_debitur: String(item.nama_debitur || "").toUpperCase(),
+      rekening_pinjaman: item.nomor_rekening_pinjaman || "",
+      jenis_pinjaman: jenisKredit || "KUR",
+      limit_kredit: item.limit_pinjaman ?? null,
+      jenis_agunan: sert ? a.jenis : "LAINNYA",
+      jenis_agunan_lainnya: sert ? "" : a.jenis === "LAINNYA" ? a.jenis_lainnya : a.teks,
+      nomor_sertifikat: sert ? a.nomor : "",
+      nama_pemilik: a.atas_nama || "",
+      status_legal: a.peran === "MORAL" ? "MORAL" : "APHT",
+      catatan: `Migrasi ulang dari Agunan Aktif: ${a.teks}`,
+    });
+    router.push("/admin/daftar-migrasi-legal");
+  }
+
+  return (
+    <section className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+      <h3 className="text-sm font-bold text-slate-800">Migrasi ulang</h3>
+      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+        Data terisi otomatis di halaman tujuan. Periksa dan lengkapi dulu sebelum disimpan.
+      </p>
+      <button
+        type="button"
+        onClick={kePreview}
+        className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800"
+      >
+        <FileText size={15} />
+        Kirim ke Preview Migrasi
+      </button>
+      {agunan.length ? (
+        <div className="mt-3 space-y-2">
+          <p className="text-xs font-semibold text-slate-600">Kirim ke Migrasi Legal (satu agunan per data)</p>
+          {agunan.map((a, i) => (
+            <button
+              key={`${a.peran}-${i}`}
+              type="button"
+              onClick={() => keLegal(a)}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
+            >
+              <span className="min-w-0">
+                <span className="block break-words font-semibold text-slate-800">{a.teks}</span>
+                <span className="text-[11px] text-slate-500">{a.peran === "MORAL" ? "Moral obligasi" : "Jaminan utama"}</span>
+              </span>
+              <span className="shrink-0 text-xs font-semibold text-emerald-700">Migrasi Legal</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-3 text-xs text-slate-500">Belum ada jaminan yang tercatat untuk dikirim ke Migrasi Legal.</p>
+      )}
+    </section>
+  );
+}
+
 function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
   const rows = [
     ["Nomor Urut", item.nomor_urut],
@@ -1476,6 +1578,7 @@ function DetailModal({ item, isAdmin, onClose, onEdit, onDelete }) {
               <p className="whitespace-pre-wrap">{item.keterangan_warning}</p>
             </div>
           )}
+          {isAdmin ? <MigrasiUlang item={item} /> : null}
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-slate-800">
               <Users size={16} />

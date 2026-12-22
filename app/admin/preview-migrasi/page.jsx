@@ -10,6 +10,7 @@ import { POSISI_LABEL, STATUS_AGUNAN, ddmmyyyy, titleName } from "./migrasiDocs"
 import DokumenModal from "./DokumenModal";
 import ManualForm from "./ManualForm";
 import ProsesMigrasiModal, { JENIS_MIGRASI } from "./ProsesMigrasiModal";
+import { KIRIM_PREVIEW, ambilKiriman } from "@/lib/agunan-teks";
 
 const PAGE_SIZE = 20;
 const PENGGUNAAN = ["KI", "KMK"];
@@ -314,6 +315,13 @@ export default function PreviewMigrasiPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unitKey, load, loadPejabat]);
+
+  // kiriman dari Agunan Aktif (migrasi ulang): buka formulir tambah yang sudah terisi
+  useEffect(() => {
+    if (!unit) return;
+    const kiriman = ambilKiriman(KIRIM_PREVIEW);
+    if (kiriman) setManual({ row: { ...kiriman, sumber: "MANUAL", dari_agunan_aktif: true } });
+  }, [unit]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

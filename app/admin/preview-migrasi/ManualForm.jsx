@@ -3,8 +3,13 @@
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Dialog, btnGhost, btnPrimary } from "../pk/components/ui";
-import { POSISI_LABEL, STATUS_AGUNAN } from "./migrasiDocs";
+import { POSISI_LABEL, STATUS_AGUNAN, daftarApht } from "./migrasiDocs";
 import { JENIS_AGUNAN } from "../pk/components/pkData";
+import { pecahTeks, teksAgunan } from "@/lib/agunan-teks";
+
+const kapitalAwal = (s) => String(s ?? "").replace(/(^|\s)(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
+
+export { teksAgunan };
 
 const inputCls =
   "h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
@@ -36,27 +41,6 @@ function Isian({ label, children, className = "" }) {
 }
 
 const rapi = (v) => String(v ?? "").trim().replace(/\s+/g, " ");
-
-/** Tulisan agunan, sama dengan di database: "SHM NO 250 AN AHMADI". */
-export function teksAgunan(a) {
-  const jenis =
-    a.jenis === "SHM_NIB" ? "SHM NIB" : a.jenis === "LAINNYA" ? rapi(a.jenis_lainnya) || "AGUNAN" : rapi(a.jenis).replace(/_/g, " ") || "AGUNAN";
-  const nomor = rapi(a.nomor);
-  const nama = rapi(a.atas_nama);
-  return `${jenis}${nomor ? ` NO ${nomor}` : ""}${nama ? ` AN ${nama}` : ""}`.toUpperCase();
-}
-
-/** Pecah tulisan lama ("SHM NO 250 AN AHMADI") ke kolom jenis, nomor, atas nama. */
-function pecahTeks(teks) {
-  const t = rapi(teks).toUpperCase();
-  if (!t) return {};
-  const m = /^(.*?)(?:\s+NO\.?\s+(.+?))?(?:\s+AN\.?\s+(.+))?$/.exec(t);
-  const jenisTeks = rapi(m?.[1]);
-  const jenis = jenisTeks === "SHM NIB" ? "SHM_NIB" : ["SHM", "BPKB"].includes(jenisTeks) ? jenisTeks : "LAINNYA";
-  const hasil = { jenis, jenis_lainnya: jenis === "LAINNYA" ? jenisTeks : "", nomor: rapi(m?.[2]), atas_nama: rapi(m?.[3]) };
-  // tulisan yang tidak bisa dipecah dipakai utuh
-  return teksAgunan(hasil) === t ? hasil : { jenis: "LAINNYA", jenis_lainnya: t, nomor: "", atas_nama: "" };
-}
 
 function awal(row, unit) {
   return {
@@ -126,7 +110,7 @@ export function keBaris(f, unit) {
     }));
   const gabung = (peran) => agunan.filter((a) => a.peran === peran).map((a) => a.teks).join("; ") || "-";
   const ikat = [...new Set(agunan.map((a) => a.pengikatan).filter(Boolean))].join(" / ") || null;
-  const apht = [...new Set(agunan.map((a) => a.nomor_apht).filter(Boolean))].join(" / ") || null;
+  const apht = [...new Set(agunan.flatMap((a) => daftarApht(a.nomor_apht)))].join(", ") || null;
   const angka = (v) => {
     if (String(v ?? "").trim() === "") return null;
     const n = Number(String(v).replace(/[^\d.-]/g, ""));
@@ -184,9 +168,15 @@ export default function ManualForm({ row, unit, onClose, onSave, onKembalikan })
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
-  const set = (k) => (e) => setF((cur) => ({ ...cur, [k]: e.target.value }));
-  const setAg = (i, k, v) =>
+  // huruf awal tiap kata jadi kapital, kecuali nomor PK dan nama di sertifikat (ditulis apa adanya)
+  const set = (k) => (e) => {
+    const v = k === "nomor_pk" ? e.target.value : kapitalAwal(e.target.value);
+    setF((cur) => ({ ...cur, [k]: v }));
+  };
+  const setAg = (i, k, v0) => {
+    const v = k === "atas_nama" ? v0 : kapitalAwal(v0);
     setF((cur) => ({ ...cur, agunan: cur.agunan.map((a, j) => (j === i ? { ...a, [k]: v } : a)) }));
+  };
   const adaIkat = f.agunan.some((a) => a.pengikatan);
 
   async function simpan(e) {
@@ -211,7 +201,7 @@ export default function ManualForm({ row, unit, onClose, onSave, onKembalikan })
 
   return (
     <Dialog
-      title={dariPk ? "Isi data manual" : row ? "Ubah data manual" : "Tambah data manual"}
+      title={dariPk ? "Isi data manual" : row?.id ? "Ubah data manual" : "Tambah data manual"}
       subtitle={unit ? `Unit ${unit.kode_unit}` : ""}
       onClose={onClose}
       busy={saving}
@@ -233,6 +223,11 @@ export default function ManualForm({ row, unit, onClose, onSave, onKembalikan })
           Kolom yang belum diketahui boleh dikosongkan dan bisa dilengkapi nanti. Untuk proses migrasi ke Siatomic, nama debitur,
           nomor rekening pinjaman, dan jenis kredit perlu sudah terisi.
         </p>
+        {row?.dari_agunan_aktif ? (
+          <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-relaxed text-emerald-900">
+            Terisi dari Agunan Aktif untuk migrasi ulang. Periksa dan lengkapi dulu, lalu Simpan.
+          </p>
+        ) : null}
         {dariPk ? (
           <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs leading-relaxed text-sky-900">
             Data ini dari Data PK. Isian yang Anda ubah di sini disimpan sebagai isian manual dan tetap dipakai walau data PK
