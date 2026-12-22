@@ -67,7 +67,13 @@ export function rincianBlokir(b) {
 const teksStatus = (r) =>
   r.status === "UPGRADE_LAIN" && CATEGORY_LABEL[r.kategori_upgrade] ? CATEGORY_LABEL[r.kategori_upgrade] : STATUS_TEKS[r.status] || r.status || "-";
 
-export async function unduhDokumenAgf({ rows, unit }) {
+const stempelHari = () => {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, "0")}${String(d.getMonth() + 1).padStart(2, "0")}${d.getFullYear()}`;
+};
+
+/** Unduh laporan: format "pdf" (A4 landscape) atau "excel". */
+export async function unduhDokumenAgf({ rows, unit, format = "excel" }) {
   const cari = petaBlokir(await ambilBlokir(unit.kode_unit));
   const urut = [...rows].sort(
     (a, b) =>
@@ -75,6 +81,7 @@ export async function unduhDokumenAgf({ rows, unit }) {
       String(a.mks || "").localeCompare(String(b.mks || ""), "id") ||
       String(a.nama_debitur || "").localeCompare(String(b.nama_debitur || ""), "id"),
   );
+  if (format === "pdf") return unduhPdf({ urut, cari, unit });
 
   const mod = await import("exceljs/dist/exceljs.min.js");
   const ExcelJS = mod.default || mod;
@@ -174,4 +181,116 @@ export async function unduhDokumenAgf({ rows, unit }) {
   const { saveAs } = await import("file-saver");
   saveAs(new Blob([await wb.xlsx.writeBuffer()], { type: XLSX_TYPE }), `AGF Cukup Belum Posting ${unit.kode_unit} ${stempel}.xlsx`);
   return { total: urut.length, sudah };
+}
+
+/* ---------------- PDF A4 landscape ---------------- */
+
+const rp = (n) => (n == null ? "-" : Math.round(Number(n) || 0).toLocaleString("id-ID"));
+const rp2 = (n) => (Number(n) || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export async function buatPdfAgf({ urut, cari, unit }) {
+  const [{ jsPDF }, autoTableMod] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
+  const autoTable = autoTableMod.default || autoTableMod.autoTable;
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
+  const kiri = 10;
+  const sudah = urut.filter((r) => r.status !== "BELUM_UPGRADE").length;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.setTextColor(23, 76, 64);
+  doc.text(`LAPORAN AGF CUKUP BELUM POSTING — ${unit.kode_unit} ${unit.nama_unit || ""}`.trim(), kiri, 13);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(82, 82, 91);
+  doc.text(`Dicetak ${tglId(new Date().toISOString())} · ${urut.length} debitur · ${sudah} sudah update · ${urut.length - sudah} belum update`, kiri, 18);
+  doc.setTextColor(0);
+
+  const total = { bade: 0, tunggakan: 0, awal: 0, dibuka: 0, akhir: 0 };
+  const warna = [];
+  const body = urut.map((r, i) => {
+    const bl = rincianBlokir(cari(r));
+    const udah = r.status !== "BELUM_UPGRADE";
+    warna.push(udah);
+    total.bade += angka(r.bade);
+    total.tunggakan += angka(r.tunggakan_bulat);
+    total.awal += bl.awal || 0;
+    total.dibuka += bl.dibuka || 0;
+    total.akhir += bl.akhir || 0;
+    return [
+      i + 1,
+      r.nama_debitur || "",
+      `${r.rekening_pinjaman || ""}\n${r.rek_agf || ""}`,
+      r.mks || "",
+      [r.jenis_kredit, r.kol ? `Kol ${r.kol}` : ""].filter(Boolean).join(" · "),
+      rp2(r.bade),
+      rp(r.tunggakan_bulat),
+      udah ? `Sudah update\n${teksStatus(r)}` : "Belum update",
+      rp(bl.awal),
+      rp(bl.dibuka),
+      rp(bl.akhir),
+      bl.ket,
+    ];
+  });
+
+  const kanan = { halign: "right" };
+  autoTable(doc, {
+    startY: 22,
+    margin: { left: kiri, right: kiri, top: 12, bottom: 12 },
+    theme: "grid",
+    styles: { font: "helvetica", fontSize: 7.2, cellPadding: 1.1, lineColor: [212, 212, 216], lineWidth: 0.15, textColor: 20, valign: "middle", overflow: "linebreak" },
+    headStyles: { fillColor: [23, 76, 64], textColor: 255, fontStyle: "bold", halign: "center", fontSize: 7.2 },
+    footStyles: { fillColor: [244, 244, 245], textColor: 20, fontStyle: "bold" },
+    head: [["No", "Nama Debitur", "Rek. Pinjaman / Rek. AGF", "MKS", "Jenis", "Bade", "Tunggakan", "Update", "Blokiran Awal", "Dibuka", "Blokiran Akhir", "Keterangan"]],
+    body,
+    foot: [["", "JUMLAH", "", "", "", rp2(total.bade), rp(total.tunggakan), `${sudah} sudah / ${urut.length - sudah} belum`, rp(total.awal), rp(total.dibuka), rp(total.akhir), ""]],
+    columnStyles: {
+      0: { cellWidth: 8, halign: "center" },
+      1: { cellWidth: 34 },
+      2: { cellWidth: 26 },
+      3: { cellWidth: 28 },
+      4: { cellWidth: 16, halign: "center" },
+      5: { cellWidth: 22, ...kanan },
+      6: { cellWidth: 17, ...kanan },
+      7: { cellWidth: 24, halign: "center" },
+      8: { cellWidth: 19, ...kanan },
+      9: { cellWidth: 17, ...kanan },
+      10: { cellWidth: 19, ...kanan },
+      11: { cellWidth: "auto" },
+    },
+    showHead: "everyPage",
+    showFoot: "lastPage",
+    didParseCell: (d) => {
+      if (d.section !== "body") return;
+      const udah = warna[d.row.index];
+      d.cell.styles.fillColor = udah ? [220, 252, 231] : [254, 243, 199];
+      if (d.column.index === 7) {
+        d.cell.styles.fontStyle = "bold";
+        d.cell.styles.textColor = udah ? [22, 101, 52] : [180, 83, 9];
+      }
+      if ([8, 9, 10].includes(d.column.index) && d.cell.raw === "-") d.cell.styles.halign = "center";
+      if (d.column.index === 11 && /^Tidak buka/.test(String(d.cell.raw))) {
+        d.cell.styles.fontStyle = "italic";
+        d.cell.styles.textColor = [113, 113, 122];
+      }
+    },
+  });
+
+  // keterangan & nomor halaman
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i += 1) {
+    doc.setPage(i);
+    doc.setFont("helvetica", "italic");
+    doc.setFontSize(7);
+    doc.setTextColor(113, 113, 122);
+    doc.text("Hijau = sudah update, kuning = belum update. Nominal blokir dari List Pembukaan Blokir.", kiri, 203);
+    doc.text(`Halaman ${i} dari ${n}`, 297 - kiri, 203, { align: "right" });
+  }
+  return { blob: doc.output("blob"), total: urut.length, sudah };
+}
+
+async function unduhPdf(data) {
+  const h = await buatPdfAgf(data);
+  const { saveAs } = await import("file-saver");
+  saveAs(h.blob, `AGF Cukup Belum Posting ${data.unit.kode_unit} ${stempelHari()}.pdf`);
+  return { total: h.total, sudah: h.sudah };
 }

@@ -271,6 +271,7 @@ function LaporanAgfPage() {
   const [menghapus, setMenghapus] = useState(false);
   const [showLaporan, setShowLaporan] = useState(false);
   const [mengunduh, setMengunduh] = useState(false);
+  const [pilihUnduh, setPilihUnduh] = useState(false);
   const router = useRouter();
   const [advis, setAdvis] = useState(null);
   const dataBlokir = (r) => ({
@@ -539,11 +540,12 @@ function LaporanAgfPage() {
 
   const kodeUnit = unit?.kode_unit || "";
 
-  async function unduhDokumen() {
+  async function unduhDokumen(format) {
     if (!unit || !rows.length) return;
+    setPilihUnduh(false);
     setMengunduh(true);
     try {
-      const h = await unduhDokumenAgf({ rows, unit });
+      const h = await unduhDokumenAgf({ rows, unit, format });
       toast(`Dokumen diunduh: ${h.total} debitur, ${h.sudah} sudah update.`);
     } catch (e) {
       toast(pesanError(e, "Dokumen gagal dibuat."), "error");
@@ -584,10 +586,39 @@ function LaporanAgfPage() {
             <Send size={15} />
             Laporan WA
           </button>
-          <button type="button" onClick={unduhDokumen} disabled={!unit || !rows.length || mengunduh} className={btnGhost}>
-            {mengunduh ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-            Unduh dokumen
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setPilihUnduh((v) => !v)}
+              disabled={!unit || !rows.length || mengunduh}
+              aria-expanded={pilihUnduh}
+              className={`${btnGhost} w-full`}
+            >
+              {mengunduh ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+              Unduh dokumen
+            </button>
+            {pilihUnduh ? (
+              <>
+                <button type="button" aria-label="Tutup pilihan" className="fixed inset-0 z-40 cursor-default" onClick={() => setPilihUnduh(false)} />
+                <div className="absolute right-0 top-full z-50 mt-1 w-56 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-lg">
+                  <button type="button" onClick={() => unduhDokumen("pdf")} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-zinc-800 hover:bg-zinc-50">
+                    <FileText size={16} className="text-red-600" />
+                    <span>
+                      PDF
+                      <span className="block text-[11px] font-normal text-zinc-500">A4 mendatar, siap cetak</span>
+                    </span>
+                  </button>
+                  <button type="button" onClick={() => unduhDokumen("excel")} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-zinc-800 hover:bg-zinc-50">
+                    <FileSpreadsheet size={16} className="text-emerald-700" />
+                    <span>
+                      Excel
+                      <span className="block text-[11px] font-normal text-zinc-500">Bisa diolah lagi</span>
+                    </span>
+                  </button>
+                </div>
+              </>
+            ) : null}
+          </div>
           <button type="button" onClick={() => muat(true)} disabled={!unit || refreshing} className={`${btnGhost} col-span-2 sm:col-span-1`}>
             <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
             Muat ulang

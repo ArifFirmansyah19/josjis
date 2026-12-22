@@ -21,7 +21,7 @@ const PROSES = {
   BAST: ["BAST", "Arsip lama, menunya sudah tidak ada"],
   SURAT_KELUAR: ["Nomor surat keluar", "Surat Keluar Unit", "/admin/surat-keluar"],
   MIGRASI_LAMA: ["Migrasi versi lama", "Arsip lama, menunya sudah tidak ada"],
-  BLOKIR: ["Pembukaan blokir", "Database PK › List Pembukaan Blokir", "/admin/blokiran"],
+  BLOKIR: ["Pembukaan blokir", "List Pembukaan Blokir", "/admin/blokiran"],
   REQUEST_ORDER: ["Permintaan order agunan MKS", "Arsip permintaan order"],
   AGUNAN_LUNAS: ["Agunan lunas", "Agunan › Agunan Lunas", "/admin/agunan-lunas"],
   DRAFT_SERAH_TERIMA: ["Draf serah terima agunan", "Agunan › Serah Terima Agunan Lunas", "/admin/penyerahan-agunan-lunas"],

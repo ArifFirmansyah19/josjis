@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, MessageCircle, RefreshCw, Search, ShieldCheck, Upload, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardList, FileSpreadsheet, Trash2, Loader2, MessageCircle, RefreshCw, Search, ShieldCheck, Upload, X } from "lucide-react";
 import { useDaftarUnit, useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { JENIS_KREDIT } from "@/app/admin/rumus/amfs/amfsHitung";
-import { PLAN_AMFS_AWAL, bacaFileCoverAjk, muatCoverAjk, olahCoverAjk, simpanCoverAjk } from "@/lib/cover-ajk";
+import { PLAN_AMFS_AWAL, SIMPAN_EMAIL_PIC, hapusOrderAmfs, bacaFileCoverAjk, muatCoverAjk, olahCoverAjk, simpanCoverAjk } from "@/lib/cover-ajk";
+import OrderAmfsModal, { statusOrder, unduhExcelOrderAmfs } from "@/components/admin/OrderAmfs";
 import { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } from "@/app/admin/raportmu/components/kirimGambar";
 
 const SIMPAN_PLAN = "josjis_cover_ajk_plan_amfs";
@@ -176,7 +177,7 @@ function KirimTabel({ baris, unitNama, plan, onClose }) {
   );
 }
 
-function Kartu({ b, plan, dipilih, onPilih, onTandai, menandai }) {
+function Kartu({ b, plan, dipilih, onPilih, onTandai, menandai, kurangOrder, onOrder }) {
   const lengkap = !b.kurang.length;
   const warna = b.ditandai ? "border-emerald-400 bg-emerald-50" : "border-zinc-200 bg-white";
   return (
@@ -221,6 +222,12 @@ function Kartu({ b, plan, dipilih, onPilih, onTandai, menandai }) {
         <Data label="MKS" isi={b.mks || "-"} />
         {b.pk?.nomor_pk ? <Data label="Nomor PK" isi={b.pk.nomor_pk} lebar /> : null}
       </dl>
+      {b.raportBeda && !b.pk ? (
+        <p className="mt-2 flex gap-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-snug text-amber-900">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          RaportMU masih pinjaman lama ({b.raport?.[43]}). Isi tanggal mulai dan tenor di Data order AMFS.
+        </p>
+      ) : null}
 
       <div className="mt-3 border-t border-zinc-100 pt-3">
         <p className="mb-2 text-xs font-semibold text-zinc-700">Premi kalkulator</p>
@@ -253,8 +260,20 @@ function Kartu({ b, plan, dipilih, onPilih, onTandai, menandai }) {
         )}
       </div>
 
+      <button
+        type="button"
+        onClick={onOrder}
+        className={`mt-3 flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 text-left text-sm font-semibold ${
+          kurangOrder.length ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100" : "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
+        }`}
+      >
+        <ClipboardList size={17} className="shrink-0" />
+        <span className="flex-1">Data order AMFS</span>
+        <span className="shrink-0 text-xs font-bold">{kurangOrder.length ? `Kurang ${kurangOrder.length}` : "Lengkap"}</span>
+      </button>
+
       <label
-        className={`mt-3 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 text-sm font-semibold ${
+        className={`mt-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 text-sm font-semibold ${
           b.ditandai ? "border-emerald-500 bg-emerald-600 text-white" : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
         }`}
       >
@@ -291,6 +310,20 @@ export default function CoverAjk({ peran = "ADMIN" }) {
   const [dipilih, setDipilih] = useState(() => new Set());
   const [bukaKirim, setBukaKirim] = useState(false);
   const [menandai, setMenandai] = useState(() => new Set());
+  const [emailPic, setEmailPic] = useState("");
+  const [orderId, setOrderId] = useState(null);
+
+  useEffect(() => {
+    try {
+      setEmailPic(localStorage.getItem(SIMPAN_EMAIL_PIC) || "");
+    } catch {}
+  }, []);
+  const ubahEmailPic = (v) => {
+    setEmailPic(v);
+    try {
+      localStorage.setItem(SIMPAN_EMAIL_PIC, v);
+    } catch {}
+  };
 
   useEffect(() => {
     try {
@@ -381,6 +414,32 @@ export default function CoverAjk({ peran = "ADMIN" }) {
       setPesan({ teks: `Tanda ${b.nama_debitur} gagal disimpan. Coba lagi.`, galat: true });
     }
   }
+  const kurangOrderPer = useMemo(() => new Map(semua.map((b) => [b.id, statusOrder(b, emailPic)])), [semua, emailPic]);
+  const orderBuka = orderId ? semua.find((b) => b.id === orderId) : null;
+  function orderTersimpan(data, jenis) {
+    setSumber((cur) => (cur ? { ...cur, baris: cur.baris.map((r) => (r.id === data.id ? { ...r, ...data } : r)) } : cur));
+    setOrderId(null);
+    setPesan({ teks: jenis === "hapus" ? "Data order AMFS debitur ini dihapus." : "Data order AMFS tersimpan." });
+  }
+  const [yakinHapusSemua, setYakinHapusSemua] = useState(false);
+  const [menghapus, setMenghapus] = useState(false);
+  async function hapusSemuaOrder(daftar) {
+    setMenghapus(true);
+    try {
+      const ids = daftar.map((b) => b.id);
+      const n = await hapusOrderAmfs(ids);
+      const set = new Set(ids);
+      setSumber((cur) => (cur ? { ...cur, baris: cur.baris.map((r) => (set.has(r.id) ? { ...r, order_amfs: {}, order_amfs_at: null } : r)) } : cur));
+      setPesan({ teks: `Data order AMFS ${n} debitur dihapus. Isian kembali ke data PK / RaportMU.` });
+    } catch (err) {
+      console.error("Hapus semua order AMFS:", err);
+      setPesan({ teks: "Data order AMFS gagal dihapus. Coba lagi.", galat: true });
+    } finally {
+      setMenghapus(false);
+      setYakinHapusSemua(false);
+    }
+  }
+
   const daftarMks = useMemo(
     () => [...new Set(semua.map((b) => b.mks).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id")),
     [semua],
@@ -409,11 +468,15 @@ export default function CoverAjk({ peran = "ADMIN" }) {
                 ? b.hanyaMagi
                 : saring === "KURANG"
                   ? b.kurang.length > 0
-                  : true,
+                  : saring === "ORDER_LENGKAP"
+                    ? !kurangOrderPer.get(b.id)?.length
+                    : saring === "ORDER_KURANG"
+                      ? kurangOrderPer.get(b.id)?.length > 0
+                      : true,
       )
       .filter((b) => !q || [b.nama_debitur, b.acctno, b.nik, b.mks, b.rekening_agf].some((v) => String(v || "").toLowerCase().includes(q)))
       .sort((a, b) => urutBulan(b.bulan) - urutBulan(a.bulan) || String(a.nama_debitur).localeCompare(String(b.nama_debitur), "id"));
-  }, [semua, cari, bulan, saring, mksPilih]);
+  }, [semua, cari, bulan, saring, mksPilih, kurangOrderPer]);
 
   // ganti unit / muat ulang: pilihan lama dibuang
   useEffect(() => setDipilih(new Set()), [sumber]);
@@ -566,6 +629,8 @@ export default function CoverAjk({ peran = "ADMIN" }) {
               <option value="NON_PK">Tidak ada di PK</option>
               <option value="MAGI">Hanya AII MAGI</option>
               <option value="KURANG">Belum bisa dihitung</option>
+              <option value="ORDER_LENGKAP">Data order AMFS lengkap</option>
+              <option value="ORDER_KURANG">Data order AMFS kurang</option>
             </select>
             <select value={plan} onChange={(e) => ubahPlan(e.target.value)} className={isian} aria-label="Jenis kredit kalkulator AMFS">
               {JENIS_KREDIT.map((j) => (
@@ -576,9 +641,62 @@ export default function CoverAjk({ peran = "ADMIN" }) {
             </select>
           </section>
 
+          <section className="grid gap-2 rounded-xl border border-sky-200 bg-sky-50/60 p-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <label className="block min-w-0">
+              <span className="mb-1 block text-xs font-semibold text-sky-900">Email PIC aktif untuk order AMFS (no 28, semua debitur)</span>
+              <input
+                type="email"
+                value={emailPic}
+                onChange={(e) => ubahEmailPic(e.target.value.trim())}
+                placeholder="nama@bankmandiri.co.id;nama@gmail.com"
+                className={isian}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => unduhExcelOrderAmfs(tampil, emailPic, activeUnit?.name)}
+              disabled={!tampil.length}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-sky-300 bg-white px-4 text-sm font-semibold text-sky-900 hover:bg-sky-50 disabled:opacity-50"
+            >
+              <FileSpreadsheet size={16} /> Unduh data order ({tampil.length})
+            </button>
+            {bisaUnggah && tampil.some((b) => Object.keys(b.order_amfs || {}).length) ? (
+              yakinHapusSemua ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2 sm:col-span-2">
+                  <p className="min-w-0 basis-full text-xs font-semibold text-red-800 sm:flex-1 sm:basis-auto">
+                    Hapus isian manual order AMFS {tampil.filter((b) => Object.keys(b.order_amfs || {}).length).length} debitur yang tampil? Data Cover AJK-nya tetap ada.
+                  </p>
+                  <button type="button" onClick={() => setYakinHapusSemua(false)} disabled={menghapus} className="h-11 flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-700 sm:flex-none">
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => hapusSemuaOrder(tampil.filter((b) => Object.keys(b.order_amfs || {}).length))}
+                    disabled={menghapus}
+                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60 sm:flex-none"
+                  >
+                    {menghapus ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />} Hapus semua
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setYakinHapusSemua(true)}
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50 sm:col-span-2 sm:justify-self-end"
+                >
+                  <Trash2 size={16} /> Hapus semua data order
+                </button>
+              )
+            ) : null}
+            <p className="text-[11px] text-sky-900/80 sm:col-span-2">
+              {tampil.filter((b) => !kurangOrderPer.get(b.id)?.length).length} dari {tampil.length} debitur datanya sudah lengkap untuk form AMFS.
+              Tempat lahir dan SPPK 1–3 belum ada di data mana pun, jadi diisi lewat tombol Data order AMFS di tiap kartu.
+            </p>
+          </section>
+
           <p className="text-xs text-zinc-600">
-            {tampil.length} debitur ditampilkan{posisi ? ` · data posisi ${tgl(posisi)}` : ""}. Usia dan tenor dari PK; bila tidak
-            ada di PK, tenor dan tanggal mulai dari RaportMU dan tanggal lahir dari NIK. Premi AMFS sebelum diskon usia.
+            {tampil.length} debitur ditampilkan{posisi ? ` · data posisi ${tgl(posisi)}` : ""}. Usia dan tenor dari PK atau isian manual; bila tidak
+            ada, dari RaportMU (hanya bila nomor aplikasinya sama) dan tanggal lahir dari NIK. Premi AMFS sebelum diskon usia.
           </p>
 
           {tampil.length ? (
@@ -597,6 +715,8 @@ export default function CoverAjk({ peran = "ADMIN" }) {
                     onPilih={() => ubahPilih(b.id)}
                     onTandai={() => tandai(b)}
                     menandai={menandai.has(b.id)}
+                    kurangOrder={kurangOrderPer.get(b.id) || []}
+                    onOrder={() => setOrderId(b.id)}
                   />
                 ))}
               </div>
@@ -629,6 +749,10 @@ export default function CoverAjk({ peran = "ADMIN" }) {
             <MessageCircle size={16} /> Kirim foto tabel
           </button>
         </div>
+      ) : null}
+
+      {orderBuka ? (
+        <OrderAmfsModal b={orderBuka} emailPic={emailPic} bisaUbah={bisaUnggah} onClose={() => setOrderId(null)} onSaved={orderTersimpan} />
       ) : null}
 
       {bukaKirim && terpilih.length ? (

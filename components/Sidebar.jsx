@@ -54,6 +54,7 @@ const mainMenus = [
   { label: "Dashboard", href: "/admin/dashboard", icon: Home },
   { label: "My Work", href: "/admin/my-work", icon: BriefcaseBusiness },
   { label: "Advis", href: "/admin/advis", icon: FileText },
+  { label: "List Pembukaan Blokir", href: "/admin/blokiran", icon: LockKeyhole },
   { label: "Assesoir PK", href: "/admin/assesoir-pk", icon: Files },
   {
     label: "Pelunasan Pinjaman",
@@ -83,11 +84,6 @@ const menuSections = [
         label: "Memo Aktivasi",
         href: "/admin/surat/memo-aktivasi",
         icon: ClipboardList,
-      },
-      {
-        label: "List Pembukaan Blokir",
-        href: "/admin/blokiran",
-        icon: LockKeyhole,
       },
     ],
   },
@@ -180,6 +176,7 @@ const menuSections = [
       { label: "BAST User ID", href: "/admin/surat/bast-user-id", icon: KeyRound },
       { label: "BAST Agunan Lunas", href: "/admin/bast-agunan-lunas", icon: FileCheck },
       { label: "BAST Moral Obligasi", href: "/admin/surat/bast-moral", icon: FileSignature },
+      { label: "BAST Pengambilan Agunan", href: "/admin/surat/bast-ambil-agunan", icon: Package },
     ],
   },
   {
