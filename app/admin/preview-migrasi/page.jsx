@@ -122,6 +122,8 @@ function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, 
             </div>
             {row.sumber === "MANUAL" ? (
               <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">Input sendiri</span>
+            ) : row.isian_manual ? (
+              <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Diisi manual</span>
             ) : null}
           </div>
           {row.dimigrasi_at ? <TandaMigrasi row={row} /> : null}
@@ -183,7 +185,7 @@ function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, 
                 </option>
               ))}
             </select>
-            {row.sumber === "MANUAL" && !row.dimigrasi_at ? (
+            {!row.dimigrasi_at ? (
               <button
                 type="button"
                 onClick={onEdit}
@@ -365,13 +367,49 @@ export default function PreviewMigrasiPage() {
 
   async function simpanManual(data) {
     const editId = manual?.row?.id;
+    // data dari PK: hanya kolom yang diubah, disimpan juga sebagai isian manual
+    if (manual?.row?.sumber === "PK") {
+      const beda = data.beda || {};
+      if (!Object.keys(beda).length) {
+        toast("Tidak ada isian yang berubah.");
+        setManual(null);
+        return;
+      }
+      const isian = { ...(manual.row.isian_manual || {}), ...beda };
+      const { data: saved, error: err } = await supabase
+        .from("preview_migrasi")
+        .update({ ...beda, isian_manual: isian, updated_at: new Date().toISOString() })
+        .eq("id", editId)
+        .select("*")
+        .single();
+      if (err) throw new Error(friendlyError(err, "Data gagal disimpan."));
+      setRows((cur) => cur.map((r) => (r.id === editId ? saved : r)));
+      toast(`Isian manual ${saved.nama_debitur || "debitur"} disimpan.`);
+      setManual(null);
+      return;
+    }
     const q = editId
       ? supabase.from("preview_migrasi").update(data).eq("id", editId).select("*").single()
       : supabase.from("preview_migrasi").insert(data).select("*").single();
     const { data: saved, error: err } = await q;
     if (err) throw new Error(friendlyError(err, "Data gagal disimpan."));
     setRows((cur) => (editId ? cur.map((r) => (r.id === editId ? saved : r)) : [saved, ...cur]));
-    toast(editId ? `Data ${saved.nama_debitur} diperbarui.` : `Data ${saved.nama_debitur} ditambahkan.`);
+    toast(editId ? `Data ${saved.nama_debitur || "tanpa nama"} diperbarui.` : `Data ${saved.nama_debitur || "tanpa nama"} ditambahkan.`);
+    setManual(null);
+  }
+
+  /** Buang isian manual, ambil lagi dari Data PK. */
+  async function kembalikanPk(row) {
+    const { error: err } = await supabase
+      .from("preview_migrasi")
+      .update({ isian_manual: null, updated_at: new Date().toISOString() })
+      .eq("id", row.id);
+    if (err) throw new Error(friendlyError(err, "Isian manual gagal dibuang."));
+    const { error: err2 } = await supabase.rpc("kirim_pk_ke_preview_migrasi", { p_pk_id: row.pk_id });
+    if (err2) throw new Error(friendlyError(err2, "Data PK gagal dimuat ulang."));
+    const { data: saved } = await supabase.from("preview_migrasi").select("*").eq("id", row.id).single();
+    if (saved) setRows((cur) => cur.map((r) => (r.id === row.id ? saved : r)));
+    toast(`${row.nama_debitur} kembali memakai data PK.`);
     setManual(null);
   }
 
@@ -544,6 +582,8 @@ export default function PreviewMigrasiPage() {
                       {(curPage - 1) * PAGE_SIZE + i + 1}
                       {row.sumber === "MANUAL" ? (
                         <span className="mt-1 block rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-800">Input sendiri</span>
+                      ) : row.isian_manual ? (
+                        <span className="mt-1 block rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">Diisi manual</span>
                       ) : null}
                       {row.dimigrasi_at ? <div className="mt-1"><TandaMigrasi row={row} /></div> : null}
                     </td>
@@ -578,12 +618,12 @@ export default function PreviewMigrasiPage() {
                     ))}
                     <td className="px-3 py-2.5">
                       <div className="flex justify-end gap-1.5">
-                        {row.sumber === "MANUAL" && !row.dimigrasi_at ? (
+                        {!row.dimigrasi_at ? (
                           <button
                             type="button"
                             onClick={() => setManual({ row })}
                             aria-label={`Ubah ${row.nama_debitur}`}
-                            title="Ubah data manual"
+                            title={row.sumber === "PK" ? "Isi data manual" : "Ubah data manual"}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 transition hover:bg-zinc-50 hover:text-zinc-800"
                           >
                             <Pencil size={15} />
@@ -681,7 +721,9 @@ export default function PreviewMigrasiPage() {
         />
       ) : null}
 
-      {manual && unit ? <ManualForm row={manual.row} unit={unit} onClose={() => setManual(null)} onSave={simpanManual} /> : null}
+      {manual && unit ? (
+        <ManualForm row={manual.row} unit={unit} onClose={() => setManual(null)} onSave={simpanManual} onKembalikan={kembalikanPk} />
+      ) : null}
 
       {hapus ? (
         <ConfirmDialog

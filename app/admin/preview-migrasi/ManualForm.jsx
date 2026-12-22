@@ -4,12 +4,19 @@ import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Dialog, btnGhost, btnPrimary } from "../pk/components/ui";
 import { POSISI_LABEL, STATUS_AGUNAN } from "./migrasiDocs";
+import { JENIS_AGUNAN } from "../pk/components/pkData";
 
 const inputCls =
   "h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
 
 const AGUNAN_KOSONG = () => ({
   peran: "UTAMA",
+  jenis: "SHM",
+  jenis_lainnya: "",
+  nomor: "",
+  atas_nama: "",
+  luas: "",
+  desa: "",
   teks: "",
   tanggal_terbit: "",
   posisi: "CABANG",
@@ -26,6 +33,29 @@ function Isian({ label, children, className = "" }) {
       {children}
     </label>
   );
+}
+
+const rapi = (v) => String(v ?? "").trim().replace(/\s+/g, " ");
+
+/** Tulisan agunan, sama dengan di database: "SHM NO 250 AN AHMADI". */
+export function teksAgunan(a) {
+  const jenis =
+    a.jenis === "SHM_NIB" ? "SHM NIB" : a.jenis === "LAINNYA" ? rapi(a.jenis_lainnya) || "AGUNAN" : rapi(a.jenis).replace(/_/g, " ") || "AGUNAN";
+  const nomor = rapi(a.nomor);
+  const nama = rapi(a.atas_nama);
+  return `${jenis}${nomor ? ` NO ${nomor}` : ""}${nama ? ` AN ${nama}` : ""}`.toUpperCase();
+}
+
+/** Pecah tulisan lama ("SHM NO 250 AN AHMADI") ke kolom jenis, nomor, atas nama. */
+function pecahTeks(teks) {
+  const t = rapi(teks).toUpperCase();
+  if (!t) return {};
+  const m = /^(.*?)(?:\s+NO\.?\s+(.+?))?(?:\s+AN\.?\s+(.+))?$/.exec(t);
+  const jenisTeks = rapi(m?.[1]);
+  const jenis = jenisTeks === "SHM NIB" ? "SHM_NIB" : ["SHM", "BPKB"].includes(jenisTeks) ? jenisTeks : "LAINNYA";
+  const hasil = { jenis, jenis_lainnya: jenis === "LAINNYA" ? jenisTeks : "", nomor: rapi(m?.[2]), atas_nama: rapi(m?.[3]) };
+  // tulisan yang tidak bisa dipecah dipakai utuh
+  return teksAgunan(hasil) === t ? hasil : { jenis: "LAINNYA", jenis_lainnya: t, nomor: "", atas_nama: "" };
 }
 
 function awal(row, unit) {
@@ -47,7 +77,15 @@ function awal(row, unit) {
     notaris: row?.notaris || "",
     nomor_covernote: row?.nomor_covernote || "",
     agunan: (Array.isArray(row?.agunan_detail) && row.agunan_detail.length ? row.agunan_detail : [AGUNAN_KOSONG()]).map(
-      (a) => ({ ...AGUNAN_KOSONG(), ...a, tanggal_terbit: a.tanggal_terbit || "", nomor_apht: a.nomor_apht || "" }),
+      (a) => ({
+        ...AGUNAN_KOSONG(),
+        ...(a.jenis ? {} : pecahTeks(a.teks)),
+        ...a,
+        tanggal_terbit: a.tanggal_terbit || "",
+        nomor_apht: a.nomor_apht || "",
+        luas: a.luas ?? "",
+        desa: a.desa || "",
+      }),
     ),
     unit_id: row?.unit_id || unit?.id,
   };
@@ -56,10 +94,29 @@ function awal(row, unit) {
 // ubah isian formulir menjadi baris tabel preview_migrasi
 export function keBaris(f, unit) {
   const agunan = f.agunan
-    .filter((a) => String(a.teks).trim())
+    .map((a) => ({ ...a, teks: teksAgunan(a) }))
+    // agunan disimpan bila ada satu saja isiannya; kolom lain boleh kosong
+    .filter(
+      (a) =>
+        rapi(a.nomor) ||
+        rapi(a.atas_nama) ||
+        (a.jenis === "LAINNYA" && rapi(a.jenis_lainnya)) ||
+        a.tanggal_terbit ||
+        rapi(a.luas) ||
+        rapi(a.desa) ||
+        rapi(a.nomor_apht),
+    )
     .map((a) => ({
+      // data tambahan dari PK (pk_agunan_id, tanggal APHT, dst.) tetap dibawa
+      ...Object.fromEntries(Object.entries(a).filter(([k]) => !(k in AGUNAN_KOSONG()))),
       peran: a.peran,
-      teks: String(a.teks).trim().toUpperCase(),
+      jenis: a.jenis,
+      jenis_lainnya: a.jenis === "LAINNYA" ? rapi(a.jenis_lainnya).toUpperCase() : "",
+      nomor: rapi(a.nomor).toUpperCase(),
+      atas_nama: rapi(a.atas_nama).toUpperCase(),
+      luas: rapi(a.luas),
+      desa: rapi(a.desa),
+      teks: a.teks,
       tanggal_terbit: a.tanggal_terbit || null,
       posisi: a.posisi,
       posisi_keterangan: a.posisi === "LAINNYA" ? a.posisi_keterangan || null : null,
@@ -70,13 +127,17 @@ export function keBaris(f, unit) {
   const gabung = (peran) => agunan.filter((a) => a.peran === peran).map((a) => a.teks).join("; ") || "-";
   const ikat = [...new Set(agunan.map((a) => a.pengikatan).filter(Boolean))].join(" / ") || null;
   const apht = [...new Set(agunan.map((a) => a.nomor_apht).filter(Boolean))].join(" / ") || null;
-  const angka = (v) => (String(v ?? "").trim() === "" ? null : Number(String(v).replace(/[^\d.-]/g, "")));
+  const angka = (v) => {
+    if (String(v ?? "").trim() === "") return null;
+    const n = Number(String(v).replace(/[^\d.-]/g, ""));
+    return Number.isFinite(n) ? n : null;
+  };
   const kur = f.jenis_kredit === "KUR";
   return {
     sumber: "MANUAL",
     unit_id: f.unit_id || unit.id,
     nama_mks: f.nama_mks.trim() || null,
-    nama_debitur: f.nama_debitur.trim().toUpperCase(),
+    nama_debitur: f.nama_debitur.trim().toUpperCase() || null,
     rekening_kredit: f.rekening_kredit.trim() || null,
     cif: f.cif.trim() || null,
     tanggal_aplikasi: f.tanggal_aplikasi || null,
@@ -100,7 +161,25 @@ export function keBaris(f, unit) {
   };
 }
 
-export default function ManualForm({ row, unit, onClose, onSave }) {
+/**
+ * Kolom yang diubah dibanding data awal baris (untuk data dari PK: disimpan sebagai isian manual,
+ * kolom lain tetap mengikuti data PK).
+ */
+export function kolomBerubah(row, f, unit) {
+  const lama = keBaris(awal(row, unit), unit);
+  const baru = keBaris(f, unit);
+  const beda = {};
+  Object.keys(baru).forEach((k) => {
+    if (["sumber", "unit_id", "updated_at"].includes(k)) return;
+    if (JSON.stringify(baru[k] ?? null) !== JSON.stringify(lama[k] ?? null)) beda[k] = baru[k];
+  });
+  return beda;
+}
+
+export default function ManualForm({ row, unit, onClose, onSave, onKembalikan }) {
+  const dariPk = row?.sumber === "PK";
+  const adaIsianManual = dariPk && row?.isian_manual && Object.keys(row.isian_manual).length > 0;
+  const [kembali, setKembali] = useState(false);
   const [f, setF] = useState(() => awal(row, unit));
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -112,14 +191,18 @@ export default function ManualForm({ row, unit, onClose, onSave }) {
 
   async function simpan(e) {
     e.preventDefault();
-    if (!f.nama_debitur.trim()) {
-      setErr("Nama debitur wajib diisi.");
+    // kolom boleh kosong; hanya formulir yang benar-benar kosong yang ditolak
+    const adaIsi =
+      [f.nama_debitur, f.rekening_kredit, f.cif, f.nomor_pk, f.nomor_aplikasi].some((v) => String(v || "").trim()) ||
+      f.agunan.some((a) => String(a.nomor || a.atas_nama || a.jenis_lainnya || "").trim());
+    if (!dariPk && !adaIsi) {
+      setErr("Isi minimal satu data, misalnya nama debitur atau nomor rekening.");
       return;
     }
     setSaving(true);
     setErr("");
     try {
-      await onSave(keBaris(f, unit));
+      await onSave(dariPk ? { beda: kolomBerubah(row, f, unit) } : keBaris(f, unit));
     } catch (er) {
       setErr(er?.message || "Data gagal disimpan.");
       setSaving(false);
@@ -128,7 +211,7 @@ export default function ManualForm({ row, unit, onClose, onSave }) {
 
   return (
     <Dialog
-      title={row ? "Ubah data manual" : "Tambah data manual"}
+      title={dariPk ? "Isi data manual" : row ? "Ubah data manual" : "Tambah data manual"}
       subtitle={unit ? `Unit ${unit.kode_unit}` : ""}
       onClose={onClose}
       busy={saving}
@@ -146,8 +229,40 @@ export default function ManualForm({ row, unit, onClose, onSave }) {
     >
       <form id="form-manual-migrasi" onSubmit={simpan} className="space-y-5">
         {err ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p> : null}
+        <p className="rounded-lg bg-zinc-50 px-3 py-2 text-xs leading-relaxed text-zinc-600">
+          Kolom yang belum diketahui boleh dikosongkan dan bisa dilengkapi nanti. Untuk proses migrasi ke Siatomic, nama debitur,
+          nomor rekening pinjaman, dan jenis kredit perlu sudah terisi.
+        </p>
+        {dariPk ? (
+          <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs leading-relaxed text-sky-900">
+            Data ini dari Data PK. Isian yang Anda ubah di sini disimpan sebagai isian manual dan tetap dipakai walau data PK
+            berubah. Kolom yang tidak diubah tetap mengikuti Data PK.
+            {adaIsianManual ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="font-semibold">Sudah ada isian manual: {Object.keys(row.isian_manual).length} kolom.</span>
+                <button
+                  type="button"
+                  disabled={saving || kembali}
+                  onClick={async () => {
+                    setKembali(true);
+                    setErr("");
+                    try {
+                      await onKembalikan(row);
+                    } catch (er) {
+                      setErr(er?.message || "Data gagal dikembalikan.");
+                      setKembali(false);
+                    }
+                  }}
+                  className={`${btnGhost} !h-9 !px-3 !text-xs`}
+                >
+                  {kembali ? "Mengembalikan..." : "Kembalikan ke data PK"}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Isian label="Nama debitur *"><input value={f.nama_debitur} onChange={set("nama_debitur")} className={inputCls} /></Isian>
+          <Isian label="Nama debitur"><input value={f.nama_debitur} onChange={set("nama_debitur")} className={inputCls} /></Isian>
           <Isian label="Nama MKS"><input value={f.nama_mks} onChange={set("nama_mks")} className={inputCls} /></Isian>
           <Isian label="No. rekening pinjaman"><input value={f.rekening_kredit} onChange={set("rekening_kredit")} inputMode="numeric" className={inputCls} /></Isian>
           <Isian label="CIF"><input value={f.cif} onChange={set("cif")} inputMode="numeric" className={inputCls} /></Isian>
@@ -193,18 +308,63 @@ export default function ManualForm({ row, unit, onClose, onSave }) {
           </div>
           {f.agunan.map((a, i) => (
             <div key={i} className="grid gap-3 rounded-xl border border-zinc-200 p-3 sm:grid-cols-6">
+              <div className="flex items-center justify-between gap-2 sm:col-span-6">
+                <p className="min-w-0 text-xs font-bold text-zinc-700">
+                  Agunan {i + 1}
+                  <span className="ml-2 break-words font-mono font-normal text-zinc-500">{teksAgunan(a)}</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setF((c) => ({ ...c, agunan: c.agunan.filter((_, j) => j !== i) }))}
+                  aria-label={`Hapus agunan ${i + 1}`}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
               <Isian label="Peran" className="sm:col-span-2">
                 <select value={a.peran} onChange={(e) => setAg(i, "peran", e.target.value)} className={inputCls}>
                   <option value="UTAMA">Utama</option>
                   <option value="MORAL">Moral</option>
                 </select>
               </Isian>
-              <Isian label="Agunan (mis. SHM NO 250 AN AHMADI)" className="sm:col-span-4">
-                <input value={a.teks} onChange={(e) => setAg(i, "teks", e.target.value.toUpperCase())} className={inputCls} />
+              <Isian label="Jenis agunan" className="sm:col-span-2">
+                <select value={a.jenis} onChange={(e) => setAg(i, "jenis", e.target.value)} className={inputCls}>
+                  {JENIS_AGUNAN.map((j) => (
+                    <option key={j.value} value={j.value}>
+                      {j.label}
+                    </option>
+                  ))}
+                </select>
               </Isian>
-              <Isian label="Tanggal terbit" className="sm:col-span-2">
+              {a.jenis === "LAINNYA" ? (
+                <Isian label="Nama jenis agunan" className="sm:col-span-2">
+                  <input value={a.jenis_lainnya} onChange={(e) => setAg(i, "jenis_lainnya", e.target.value.toUpperCase())} placeholder="mis. AJB" className={inputCls} />
+                </Isian>
+              ) : (
+                <div className="hidden sm:col-span-2 sm:block" />
+              )}
+              <Isian label={a.jenis === "BPKB" ? "Nomor BPKB" : "Nomor sertifikat"} className="sm:col-span-2">
+                <input value={a.nomor} onChange={(e) => setAg(i, "nomor", e.target.value.toUpperCase())} placeholder="mis. 250" className={inputCls} />
+              </Isian>
+              <Isian label="Atas nama" className="sm:col-span-4">
+                <input value={a.atas_nama} onChange={(e) => setAg(i, "atas_nama", e.target.value.toUpperCase())} placeholder="mis. AHMADI" className={inputCls} />
+              </Isian>
+              <Isian label="Tanggal pembukuan / terbit" className="sm:col-span-2">
                 <input type="date" value={a.tanggal_terbit} onChange={(e) => setAg(i, "tanggal_terbit", e.target.value)} className={inputCls} />
               </Isian>
+              {a.jenis === "BPKB" ? (
+                <div className="hidden sm:col-span-4 sm:block" />
+              ) : (
+                <>
+                  <Isian label="Luas (m²)" className="sm:col-span-2">
+                    <input inputMode="decimal" value={a.luas} onChange={(e) => setAg(i, "luas", e.target.value)} placeholder="mis. 9.648" className={inputCls} />
+                  </Isian>
+                  <Isian label="Desa / kelurahan" className="sm:col-span-2">
+                    <input value={a.desa} onChange={(e) => setAg(i, "desa", e.target.value)} className={inputCls} />
+                  </Isian>
+                </>
+              )}
               <Isian label="Posisi agunan" className="sm:col-span-2">
                 <select value={a.posisi} onChange={(e) => setAg(i, "posisi", e.target.value)} className={inputCls}>
                   {Object.entries(POSISI_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -228,24 +388,20 @@ export default function ManualForm({ row, unit, onClose, onSave }) {
                 </select>
               </Isian>
               {a.pengikatan === "APHT" ? (
-                <Isian label="Nomor APHT (boleh kosong)" className="sm:col-span-3">
+                <Isian label="Nomor APHT (boleh kosong)" className="sm:col-span-4">
                   <input placeholder="APHT 0465/2026" value={a.nomor_apht} onChange={(e) => setAg(i, "nomor_apht", e.target.value)} className={inputCls} />
                 </Isian>
-              ) : (
-                <div className="hidden sm:col-span-3 sm:block" />
-              )}
-              <div className="flex items-end sm:col-span-1">
-                <button
-                  type="button"
-                  onClick={() => setF((c) => ({ ...c, agunan: c.agunan.filter((_, j) => j !== i) }))}
-                  aria-label="Hapus agunan"
-                  className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
+              ) : null}
             </div>
           ))}
+          <button
+            type="button"
+            onClick={() => setF((c) => ({ ...c, agunan: [...c.agunan, AGUNAN_KOSONG()] }))}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-emerald-300 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+          >
+            <Plus size={16} />
+            Tambah agunan lagi
+          </button>
         </div>
 
         {adaIkat ? (

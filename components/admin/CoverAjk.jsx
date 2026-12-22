@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Loader2, MessageCircle, RefreshCw, Search, ShieldCheck, Upload, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, MessageCircle, RefreshCw, Search, ShieldCheck, Upload, X } from "lucide-react";
 import { useDaftarUnit, useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { JENIS_KREDIT } from "@/app/admin/rumus/amfs/amfsHitung";
@@ -176,17 +176,18 @@ function KirimTabel({ baris, unitNama, plan, onClose }) {
   );
 }
 
-function Kartu({ b, plan, dipilih, onPilih }) {
+function Kartu({ b, plan, dipilih, onPilih, onTandai, menandai }) {
   const lengkap = !b.kurang.length;
+  const warna = b.ditandai ? "border-emerald-400 bg-emerald-50" : "border-zinc-200 bg-white";
   return (
-    <article className={`flex min-w-0 flex-col rounded-xl border bg-white p-4 ${dipilih ? "border-emerald-500 ring-1 ring-emerald-500" : "border-zinc-200"}`}>
+    <article className={`flex min-w-0 flex-col rounded-xl border p-4 ${warna} ${dipilih ? "ring-2 ring-emerald-600" : ""}`}>
       <div className="flex items-start justify-between gap-2">
         <label className="-m-2 flex size-11 shrink-0 cursor-pointer items-center justify-center">
           <input
             type="checkbox"
             checked={dipilih}
             onChange={onPilih}
-            aria-label={`Pilih ${b.nama_debitur || b.acctno}`}
+            aria-label={`Pilih ${b.nama_debitur || b.acctno} untuk dikirim`}
             className="size-5 accent-emerald-700"
           />
         </label>
@@ -251,6 +252,23 @@ function Kartu({ b, plan, dipilih, onPilih }) {
           <p className="text-xs text-red-700">Belum bisa dihitung: {b.kurang.join(", ")} tidak ditemukan.</p>
         )}
       </div>
+
+      <label
+        className={`mt-3 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 text-sm font-semibold ${
+          b.ditandai ? "border-emerald-500 bg-emerald-600 text-white" : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={Boolean(b.ditandai)}
+          disabled={menandai}
+          onChange={onTandai}
+          className="size-5 accent-emerald-800"
+          aria-label={`Tandai ${b.nama_debitur || b.acctno}`}
+        />
+        <span className="flex-1">{b.ditandai ? "Sudah ditandai" : "Tandai"}</span>
+        {menandai ? <Loader2 size={16} className="animate-spin" /> : b.ditandai ? <CheckCircle2 size={18} /> : null}
+      </label>
     </article>
   );
 }
@@ -272,6 +290,7 @@ export default function CoverAjk({ peran = "ADMIN" }) {
   const [mksPilih, setMksPilih] = useState("");
   const [dipilih, setDipilih] = useState(() => new Set());
   const [bukaKirim, setBukaKirim] = useState(false);
+  const [menandai, setMenandai] = useState(() => new Set());
 
   useEffect(() => {
     try {
@@ -343,6 +362,25 @@ export default function CoverAjk({ peran = "ADMIN" }) {
   }
 
   const semua = useMemo(() => (sumber ? olahCoverAjk(sumber, plan) : []), [sumber, plan]);
+
+  // centang "Tandai": tersimpan di database, kartu berubah hijau
+  async function tandai(b) {
+    const nilai = !b.ditandai;
+    const ganti = (v) =>
+      setSumber((cur) => (cur ? { ...cur, baris: cur.baris.map((r) => (r.id === b.id ? { ...r, ditandai: v } : r)) } : cur));
+    ganti(nilai);
+    setMenandai((cur) => new Set(cur).add(b.id));
+    const { error } = await supabase.rpc("tandai_cover_ajk", { p_id: b.id, p_tandai: nilai });
+    setMenandai((cur) => {
+      const baru = new Set(cur);
+      baru.delete(b.id);
+      return baru;
+    });
+    if (error) {
+      ganti(!nilai);
+      setPesan({ teks: `Tanda ${b.nama_debitur} gagal disimpan. Coba lagi.`, galat: true });
+    }
+  }
   const daftarMks = useMemo(
     () => [...new Set(semua.map((b) => b.mks).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id")),
     [semua],
@@ -363,7 +401,11 @@ export default function CoverAjk({ peran = "ADMIN" }) {
             ? Boolean(b.pk)
             : saring === "NON_PK"
               ? !b.pk
-              : saring === "MAGI"
+              : saring === "TANDAI"
+                ? Boolean(b.ditandai)
+                : saring === "BELUM_TANDAI"
+                  ? !b.ditandai
+                  : saring === "MAGI"
                 ? b.hanyaMagi
                 : saring === "KURANG"
                   ? b.kurang.length > 0
@@ -399,6 +441,7 @@ export default function CoverAjk({ peran = "ADMIN" }) {
       magi: jumlah(tampil, (b) => (b.magi?.valid ? b.magi.premi : 0)),
       amfs: jumlah(tampil, (b) => (b.amfs?.valid ? b.amfs.premi : 0)),
       pk: tampil.filter((b) => b.pk).length,
+      tandai: tampil.filter((b) => b.ditandai).length,
       hanyaMagi: tampil.filter((b) => b.hanyaMagi).length,
     };
   }, [tampil]);
@@ -475,6 +518,7 @@ export default function CoverAjk({ peran = "ADMIN" }) {
               <p className="text-xs text-zinc-500">Debitur</p>
               <p className="text-lg font-bold tabular-nums text-zinc-900">{ringkas.noa} NoA</p>
               <p className="text-xs text-zinc-500">Limit {juta(ringkas.limit)}</p>
+              <p className="text-xs font-semibold text-emerald-700">{ringkas.tandai} sudah ditandai</p>
             </div>
             <div className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3.5 py-3">
               <p className="text-xs text-zinc-500">Ditemukan di PK</p>
@@ -516,6 +560,8 @@ export default function CoverAjk({ peran = "ADMIN" }) {
             </select>
             <select value={saring} onChange={(e) => setSaring(e.target.value)} className={isian} aria-label="Saring">
               <option value="">Semua debitur</option>
+              <option value="TANDAI">Sudah ditandai</option>
+              <option value="BELUM_TANDAI">Belum ditandai</option>
               <option value="PK">Ada di PK</option>
               <option value="NON_PK">Tidak ada di PK</option>
               <option value="MAGI">Hanya AII MAGI</option>
@@ -539,11 +585,19 @@ export default function CoverAjk({ peran = "ADMIN" }) {
             <>
               <label className="flex min-h-11 items-center gap-3 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-700">
                 <input type="checkbox" checked={semuaTampilDipilih} onChange={pilihSemuaTampil} className="size-5 accent-emerald-700" />
-                Pilih semua yang tampil ({tampil.length})
+                Pilih semua yang tampil untuk dikirim ({tampil.length})
               </label>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {tampil.map((b) => (
-                  <Kartu key={b.id} b={b} plan={plan} dipilih={dipilih.has(b.id)} onPilih={() => ubahPilih(b.id)} />
+                  <Kartu
+                    key={b.id}
+                    b={b}
+                    plan={plan}
+                    dipilih={dipilih.has(b.id)}
+                    onPilih={() => ubahPilih(b.id)}
+                    onTandai={() => tandai(b)}
+                    menandai={menandai.has(b.id)}
+                  />
                 ))}
               </div>
             </>
