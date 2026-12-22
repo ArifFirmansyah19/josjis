@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, Hash, Loader2, Plus, RefreshCw, Save, Search, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
@@ -24,6 +24,7 @@ import {
   tanggalPanjang,
 } from "./lmapDocs";
 import { cariUnit, labelUnit, warnaUnit } from "@/lib/unit";
+import { KIRIM_LMAP, ambilKiriman } from "@/lib/agunan-teks";
 
 // label & warna lencana unit dari Master Data > Unit
 const UNIT_GAYA = new Proxy(
@@ -747,6 +748,7 @@ export default function UnderlyingLmapPage() {
   const [edit, setEdit] = useState(null); // { draft } | { draft: null }
   const [hapus, setHapus] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const kirimanSudah = useRef(false);
 
   const muat = useCallback(async (u) => {
     if (!u) return;
@@ -783,6 +785,58 @@ export default function UnderlyingLmapPage() {
       alive = false;
     };
   }, [kode, muat]);
+
+  // debitur yang dikirim dari AGF Cukup Belum Posting: buka surat baru berisi debitur itu
+  useEffect(() => {
+    if (!unit || loading || kirimanSudah.current) return;
+    kirimanSudah.current = true; // dibaca sekali saja
+    const kiriman = ambilKiriman(KIRIM_LMAP);
+    if (!kiriman?.rows?.length) return;
+    if (kiriman.unit_id && kiriman.unit_id !== unit.id) {
+      toast("Debitur AGF yang dikirim berasal dari unit lain. Pilih unit yang sama lalu kirim ulang.", "error");
+      return;
+    }
+    (async () => {
+      // rekening tabungan cadangan dari Database PK
+      const rek = [...new Set(kiriman.rows.map((r) => r.rekening_pinjaman).filter(Boolean))];
+      const pk = [];
+      for (let i = 0; i < rek.length; i += 200) {
+        const { data } = await supabase.from("pk").select("rekening_kredit, cif, rekening_tabungan").in("rekening_kredit", rek.slice(i, i + 200));
+        pk.push(...(data || []));
+      }
+      const items = kiriman.rows.map((r) => {
+        const p = pk.find((x) => x.rekening_kredit === r.rekening_pinjaman);
+        const asli = Number(r.total_tunggakan) || 0;
+        return {
+          key: uid(),
+          sumber: "AGF",
+          agf_id: r.id || null,
+          cif: r.cif || p?.cif || "",
+          rekening: r.rekening_pinjaman || "",
+          nama: String(r.nama_debitur || "").toUpperCase(),
+          rek_tabungan: r.rek_agf || p?.rekening_tabungan || "",
+          tunggakan_asli: asli,
+          nominal: bulatkanNaik(asli) || Number(r.tunggakan_bulat) || 0,
+          keterangan: "Angsuran",
+          dipilih: true,
+        };
+      });
+      setEdit({
+        draft: {
+          id: null,
+          unit_id: unit.id,
+          tanggal: hariIni(),
+          nomor_urut: null,
+          tahun: null,
+          ttd_nama: pengawas?.nama || "",
+          ttd_jabatan: pengawas?.jabatan || "",
+          items,
+        },
+      });
+      toast(`${items.length} debitur dari AGF Cukup dimasukkan ke surat baru. Periksa lalu simpan.`);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit, loading]);
 
   function onSaved(row) {
     setRows((cur) => (cur.some((x) => x.id === row.id) ? cur.map((x) => (x.id === row.id ? { ...x, ...row } : x)) : [row, ...cur]));

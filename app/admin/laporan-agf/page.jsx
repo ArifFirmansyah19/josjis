@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  FileText,
   Loader2,
   RefreshCw,
   Search,
@@ -37,6 +38,8 @@ import { daftarUnit, labelUnit } from "@/lib/unit";
 import { BATAS_EASYCALL, simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
 import { CATEGORY_LABEL } from "@/lib/upgrade-kategori";
 import { unduhDokumenAgf } from "./unduhAgf";
+import { useRouter } from "next/navigation";
+import { KIRIM_LMAP, simpanKiriman } from "@/lib/agunan-teks";
 
 const PAGE_SIZE = 15;
 const KOLOM_DB =
@@ -268,6 +271,7 @@ function LaporanAgfPage() {
   const [menghapus, setMenghapus] = useState(false);
   const [showLaporan, setShowLaporan] = useState(false);
   const [mengunduh, setMengunduh] = useState(false);
+  const router = useRouter();
   const [advis, setAdvis] = useState(null);
   const dataBlokir = (r) => ({
     nama: r.nama_debitur,
@@ -860,6 +864,30 @@ function LaporanAgfPage() {
         teksHapus="Statusnya kembali menjadi Belum upgrade."
         onAdvisDibuat={(ids) => tandaiAdvis(rows.filter((r) => ids.includes(r.id)).map((r) => r.rekening_pinjaman), true)}
         onKosongkan={() => setStatus(terpilih.map((r) => r.id), "BELUM_UPGRADE")}
+        aksiLain={{
+          label: (
+            <span className="inline-flex items-center gap-1.5">
+              <FileText size={15} /> LMAP
+            </span>
+          ),
+          judul: "Masukkan debitur yang diceklis ke template Underlying LMAP",
+          onClick: () => {
+            const kirim = terpilih.map((r) => ({
+              id: r.id,
+              rekening_pinjaman: r.rekening_pinjaman,
+              nama_debitur: r.nama_debitur,
+              cif: r.cif,
+              rek_agf: r.rek_agf,
+              total_tunggakan: r.total_tunggakan,
+              tunggakan_bulat: r.tunggakan_bulat,
+            }));
+            if (!simpanKiriman(KIRIM_LMAP, { unit_id: unit?.id, rows: kirim })) {
+              toast("Browser menolak menyimpan data sementara. Coba lagi.", "error");
+              return;
+            }
+            router.push("/admin/surat/underlying-lmap");
+          },
+        }}
       />
 
       {pilihJenis ? (

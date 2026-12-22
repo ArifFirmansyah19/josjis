@@ -34,7 +34,13 @@ const BUCKET = "dokumen-penyerahan-agunan-lunas";
 const PAGE_SIZE = 20;
 
 const DRAFT_COLUMNS =
-  "id, unit_id, nama_debitur, nomor_rekening_pinjaman, nomor_pk, nomor_bast, tanggal_bast, created_at, updated_at, jenis:payload->>jenis, ringkasan:payload->ringkasan";
+  "id, unit_id, nama_debitur, nomor_rekening_pinjaman, nomor_pk, nomor_bast, tanggal_bast, created_at, updated_at, jenis:payload->>jenis, ringkasan:payload->ringkasan, agunan_lunas:agunan_lunas_id(nama_mks)";
+
+// MKS penanggung jawab dari data Agunan Lunas; kosong bila memang tidak diisi
+const namaMks = (item) => {
+  const a = Array.isArray(item?.agunan_lunas) ? item.agunan_lunas[0] : item?.agunan_lunas;
+  return String(a?.nama_mks || "").trim();
+};
 
 // Agunan yang dipakai lagi di pinjaman lain: tanpa BAST penyerahan, cukup foto bukti.
 const isPindah = (item) => item?.jenis === "PINDAH_PINJAMAN";
@@ -402,6 +408,12 @@ const DraftCard = memo(function DraftCard({
           <p className="mt-0.5 break-all text-xs text-zinc-500">
             {namaDraft(item)}
           </p>
+          <p className="mt-1 text-xs text-zinc-600">
+            MKS:{" "}
+            <span className="font-semibold text-zinc-800">
+              {namaMks(item) ? titleCase(namaMks(item)) : "-"}
+            </span>
+          </p>
         </div>
         <span
           className={cx(
@@ -551,6 +563,10 @@ function DetailModal({ item, onClose }) {
               }
             />
             <InfoRow label="Nomor PK" value={deb.nomor_pk || item.nomor_pk} />
+            <InfoRow
+              label="MKS penanggung jawab"
+              value={namaMks(item) ? titleCase(namaMks(item)) : ""}
+            />
           </dl>
         </section>
 
