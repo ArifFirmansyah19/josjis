@@ -1,20 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronRight, Download, FileSpreadsheet, FileText, Loader2, MessageCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
+import { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } from "@/app/admin/raportmu/components/kirimGambar";
 import { useUnit } from "@/components/UnitContext";
 import { FormBukaBlokir, kirimBlokir, rp } from "@/components/admin/BukaBlokir";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
+import { belumDibuka, blokiranSekarang, sudahDitutup, teksStatus, unduhBlokir } from "./unduhBlokir";
 
 const pilihan =
   "h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:h-10 sm:text-sm";
 
-const sudahDitutup = (r) => r.status_pengembalian === "DONE";
-// pengajuan dari MKS yang blokirannya belum dibuka Admin
-const belumDibuka = (r) => r.status_dibuka !== "DONE";
-const blokiranSekarang = (r) =>
-  sudahDitutup(r) || belumDibuka(r) ? Number(r.blokiran_awal) : Number(r.blokiran_awal) - Number(r.blokiran_dibuka);
+const STATUS = [
+  ["", "Semua"],
+  ["belum", "Belum ditutup"],
+  ["pengajuan", "Pengajuan MKS"],
+  ["sudah", "Sudah ditutup"],
+];
+const cocokStatus = (r, s) =>
+  !s || (s === "sudah" ? sudahDitutup(r) : s === "pengajuan" ? !sudahDitutup(r) && belumDibuka(r) : !sudahDitutup(r) && !belumDibuka(r));
+const inisial = (nama) =>
+  String(nama || "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((k) => k[0])
+    .join("")
+    .toUpperCase();
 
 const tanggal = (v) =>
   v ? new Date(v.length === 10 ? `${v}T00:00:00+07:00` : v).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" }) : "-";
@@ -48,6 +61,10 @@ function DaftarBlokir({ unit }) {
   const [dibukaId, setDibukaId] = useState(null);
   const [manual, setManual] = useState(false);
   const [pesan, setPesan] = useState("");
+  const [menuUnduh, setMenuUnduh] = useState(false);
+  const [mengunduh, setMengunduh] = useState(false);
+  const [dipilih, setDipilih] = useState(() => new Set());
+  const [bukaKirim, setBukaKirim] = useState(false);
   useCariUrl((teks) => {
     setCari(teks);
     setMks("");
@@ -88,7 +105,7 @@ function DaftarBlokir({ unit }) {
     return rows.filter(
       (r) =>
         (!mks || r.mks_id === mks) &&
-        (!status || sudahDitutup(r) === (status === "sudah")) &&
+        cocokStatus(r, status) &&
         (!kata ||
           [r.nama_debitur, r.nomor_rekening_pinjaman, r.nomor_rekening_tabungan, r.nama_mks, r.tujuan_bb].some((v) =>
             String(v || "").toLowerCase().includes(kata),
@@ -96,133 +113,310 @@ function DaftarBlokir({ unit }) {
     );
   }, [rows, cari, mks, status]);
 
+  // jumlah per status mengikuti MKS dan pencarian yang dipilih
+  const jumlahStatus = useMemo(() => {
+    const kata = cari.trim().toLowerCase();
+    const dasar = rows.filter(
+      (r) =>
+        (!mks || r.mks_id === mks) &&
+        (!kata ||
+          [r.nama_debitur, r.nomor_rekening_pinjaman, r.nomor_rekening_tabungan, r.nama_mks, r.tujuan_bb].some((v) =>
+            String(v || "").toLowerCase().includes(kata),
+          )),
+    );
+    return Object.fromEntries(STATUS.map(([k]) => [k, dasar.filter((r) => cocokStatus(r, k)).length]));
+  }, [rows, cari, mks]);
+
+  const terpilih = useMemo(() => rows.filter((r) => dipilih.has(r.id)), [rows, dipilih]);
+  const semuaDipilih = hasil.length > 0 && hasil.every((r) => dipilih.has(r.id));
+  const ubahPilih = (id) =>
+    setDipilih((cur) => {
+      const baru = new Set(cur);
+      if (baru.has(id)) baru.delete(id);
+      else baru.add(id);
+      return baru;
+    });
+  const pilihSemua = () =>
+    setDipilih((cur) => {
+      const baru = new Set(cur);
+      hasil.forEach((r) => (semuaDipilih ? baru.delete(r.id) : baru.add(r.id)));
+      return baru;
+    });
+
   const masihBuka = hasil.filter((r) => !sudahDitutup(r) && !belumDibuka(r));
+  const nilaiBuka = masihBuka.reduce((s, r) => s + Number(r.blokiran_dibuka), 0);
   const dibuka = rows.find((r) => r.id === dibukaId);
 
+  async function unduh(format) {
+    setMenuUnduh(false);
+    setMengunduh(true);
+    try {
+      await unduhBlokir(format, hasil, unit.name, {
+        status: STATUS.find(([k]) => k === status && k)?.[1] || "",
+        mks: daftarMks.find(([id]) => id === mks)?.[1] || "",
+        cari: cari.trim(),
+      });
+      setPesan(`${format === "pdf" ? "PDF" : "Excel"} ${hasil.length} data diunduh.`);
+    } catch (err) {
+      console.error("Unduh blokir:", err);
+      setError("File gagal dibuat. Coba lagi.");
+    } finally {
+      setMengunduh(false);
+    }
+  }
+
+  const ikonBtn =
+    "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white ring-1 ring-white/25 transition active:scale-95 disabled:opacity-50 sm:rounded-xl";
+
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-52">
-          <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">List Pembukaan Blokir</h1>
-          <p className="mt-0.5 text-sm text-zinc-500">{unit.name}</p>
-        </div>
-        <div className="flex shrink-0 gap-2">
-        {admin ? (
-          <button
-            type="button"
-            onClick={() => setManual(true)}
-            className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-[#174C40] px-3.5 text-sm font-semibold text-white hover:bg-[#123d33] sm:h-10"
-          >
-            <Plus size={16} /> Tambah manual
+    <div className="mx-auto w-full max-w-5xl space-y-3 pb-24 sm:space-y-4 lg:pb-6">
+      {/* kepala gaya aplikasi */}
+      <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#174C40] to-[#0f3a30] p-4 text-white shadow-sm sm:p-5">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-emerald-100/80">{unit.name}</p>
+            <h1 className="text-xl font-bold tracking-tight">List Pembukaan Blokir</h1>
+          </div>
+          <button type="button" onClick={() => setMenuUnduh(true)} disabled={!hasil.length || mengunduh} aria-label="Unduh PDF atau Excel" className={ikonBtn}>
+            {mengunduh ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
           </button>
-        ) : null}
-        <button
-          type="button"
-          onClick={muat}
-          disabled={memuat}
-          aria-label="Muat ulang"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 sm:h-10 sm:w-10"
-        >
-          <RefreshCw size={16} className={memuat ? "animate-spin" : ""} />
-        </button>
+          <button type="button" onClick={muat} disabled={memuat} aria-label="Muat ulang" className={ikonBtn}>
+            <RefreshCw size={18} className={memuat ? "animate-spin" : ""} />
+          </button>
+          {admin ? (
+            <button
+              type="button"
+              onClick={() => setManual(true)}
+              className="hidden h-11 shrink-0 items-center gap-1.5 rounded-xl bg-white px-4 text-sm font-bold text-[#174C40] transition hover:bg-emerald-50 active:scale-95 lg:inline-flex"
+            >
+              <Plus size={16} /> Tambah manual
+            </button>
+          ) : null}
         </div>
-      </div>
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          {[
+            ["Data", `${hasil.length}`],
+            ["Belum ditutup", `${masihBuka.length}`],
+            ["Nilai dibuka", rp(nilaiBuka)],
+          ].map(([k, v]) => (
+            <div key={k} className="min-w-0 rounded-2xl bg-white/10 px-3 py-2.5 ring-1 ring-white/15">
+              <p className="truncate text-[11px] text-emerald-100/80">{k}</p>
+              <p className="break-words text-sm font-bold tabular-nums sm:text-base">{v}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {pesan ? (
-        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+        <p role="status" className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200">
           {pesan}
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-200 bg-white p-3 lg:grid-cols-[minmax(0,1.6fr)_1fr_1fr]">
-        <div className="relative col-span-2 lg:col-span-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-          <input
-            type="search"
-            value={cari}
-            onChange={(e) => setCari(e.target.value)}
-            placeholder="Cari nama atau rekening"
-            aria-label="Cari data blokir"
-            className={`${pilihan} pl-9`}
-          />
+      {/* cari dan saring */}
+      <div className="space-y-2">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="search"
+              value={cari}
+              onChange={(e) => setCari(e.target.value)}
+              placeholder="Cari nama atau rekening"
+              aria-label="Cari data blokir"
+              className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-4 text-base shadow-sm ring-1 ring-zinc-200 outline-none focus:ring-2 focus:ring-emerald-600 sm:text-sm"
+            />
+          </div>
+          <select
+            value={mks}
+            onChange={(e) => setMks(e.target.value)}
+            aria-label="MKS"
+            className="h-12 w-32 shrink-0 rounded-full border-0 bg-white px-4 text-sm font-medium shadow-sm ring-1 ring-zinc-200 outline-none focus:ring-2 focus:ring-emerald-600 sm:w-48"
+          >
+            <option value="">Semua MKS</option>
+            {daftarMks.map(([id, nama]) => (
+              <option key={id} value={id}>
+                {nama}
+              </option>
+            ))}
+          </select>
         </div>
-        <select value={mks} onChange={(e) => setMks(e.target.value)} aria-label="MKS" className={pilihan}>
-          <option value="">Semua MKS</option>
-          {daftarMks.map(([id, nama]) => (
-            <option key={id} value={id}>
-              {nama}
-            </option>
+        <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" role="tablist" aria-label="Status">
+          {STATUS.map(([k, l]) => (
+            <button
+              key={k || "semua"}
+              type="button"
+              role="tab"
+              aria-selected={status === k}
+              onClick={() => setStatus(k)}
+              className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition active:scale-95 ${
+                status === k ? "bg-[#174C40] text-white shadow-sm" : "bg-white text-zinc-700 ring-1 ring-zinc-200"
+              }`}
+            >
+              {l}
+              <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${status === k ? "bg-white/20" : "bg-zinc-100 text-zinc-600"}`}>{jumlahStatus[k] ?? 0}</span>
+            </button>
           ))}
-        </select>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status" className={pilihan}>
-          <option value="">Semua status</option>
-          <option value="belum">Belum ditutup</option>
-          <option value="sudah">Sudah ditutup</option>
-        </select>
+        </div>
       </div>
 
-      {error ? <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
+      {error ? <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">{error}</p> : null}
 
       {memuat && !rows.length ? (
         <div className="space-y-2" aria-busy="true">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-24 animate-pulse rounded-xl bg-zinc-200/70" />
+            <div key={i} className="h-28 animate-pulse rounded-2xl bg-zinc-200/70" />
           ))}
         </div>
-      ) : error && !rows.length ? null : (
+      ) : error && !rows.length ? null : hasil.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-10 text-center text-sm text-zinc-500">
+          {rows.length
+            ? "Tidak ada data yang cocok dengan pilihan ini."
+            : "Belum ada blokiran yang dibuka. Tambahkan lewat tombol Buka blokir di data AGF, Kol > 1, Easy Call, Pinjaman Aktif, atau Tambah manual."}
+        </div>
+      ) : (
         <>
-          <p className="text-sm text-zinc-600">
-            <b className="text-zinc-900">{hasil.length}</b> data, {masihBuka.length} belum ditutup senilai{" "}
-            <b className="text-zinc-900">{rp(masihBuka.reduce((s, r) => s + Number(r.blokiran_dibuka), 0))}</b>
-          </p>
-          {hasil.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-300 bg-white px-4 py-10 text-center text-sm text-zinc-500">
-              {rows.length
-                ? "Tidak ada data yang cocok dengan pilihan ini."
-                : "Belum ada blokiran yang dibuka. Tambahkan lewat tombol Buka blokir di data AGF, Kol > 1, Easy Call, Pinjaman Aktif, atau Tambah manual."}
-            </div>
-          ) : (
-            <ul className="divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white">
-              {hasil.map((r) => (
-                <li key={r.id}>
-                  <button
-                    type="button"
-                    onClick={() => setDibukaId(r.id)}
-                    className="w-full px-4 py-3.5 text-left hover:bg-zinc-50 focus-visible:bg-zinc-50 focus-visible:outline-none lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)_7.5rem] lg:items-center lg:gap-6"
-                  >
-                    <span className="flex items-start justify-between gap-3">
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-zinc-900">{r.nama_debitur}</span>
-                        <span className="block truncate text-xs text-zinc-500">
-                          {r.nama_mks} · {tanggal(r.tanggal)}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={pilihSemua}
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-zinc-700 ring-1 ring-zinc-200 transition active:scale-95"
+          >
+            <span className={`flex h-5 w-5 items-center justify-center rounded-full ${semuaDipilih ? "bg-emerald-600 text-white" : "ring-2 ring-zinc-300"}`}>
+              {semuaDipilih ? <Check size={13} strokeWidth={3} /> : null}
+            </span>
+            {semuaDipilih ? "Batal pilih semua" : `Pilih semua (${hasil.length})`}
+          </button>
+          <p className="text-xs text-zinc-500">Ketuk lingkaran nama untuk memilih</p>
+        </div>
+        <ul className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+          {hasil.map((r) => {
+            const tutup = sudahDitutup(r);
+            const ajukan = belumDibuka(r);
+            const warna = tutup ? "bg-emerald-100 text-emerald-800" : ajukan ? "bg-zinc-200 text-zinc-700" : "bg-amber-100 text-amber-900";
+            return (
+              <li key={r.id} className={`relative min-w-0 rounded-2xl ${dipilih.has(r.id) ? "ring-2 ring-emerald-600" : ""}`}>
+                {/* ketuk lingkaran untuk memilih debitur yang akan dikirim */}
+                <button
+                  type="button"
+                  onClick={() => ubahPilih(r.id)}
+                  aria-pressed={dipilih.has(r.id)}
+                  aria-label={`Pilih ${r.nama_debitur} untuk dikirim`}
+                  className="absolute left-3.5 top-3.5 z-10 flex h-11 w-11 items-center justify-center rounded-full transition active:scale-90"
+                >
+                  {dipilih.has(r.id) ? (
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-600 text-white">
+                      <Check size={20} strokeWidth={3} />
+                    </span>
+                  ) : (
+                    <span className={`flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold ${warna}`}>{inisial(r.nama_debitur)}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (dipilih.size ? ubahPilih(r.id) : setDibukaId(r.id))}
+                  className="w-full rounded-2xl bg-white p-3.5 text-left shadow-sm ring-1 ring-zinc-200/80 transition hover:ring-zinc-300 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                >
+                  <span className="flex items-center gap-3">
+                    <span className="h-11 w-11 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold text-zinc-900">{r.nama_debitur}</span>
+                      <span className="block truncate text-xs text-zinc-500">
+                        {r.nama_mks} · {tanggal(r.tanggal)}
+                      </span>
+                    </span>
+                    <Status row={r} />
+                    <ChevronRight size={18} className="hidden shrink-0 text-zinc-300 sm:block" />
+                  </span>
+                  <span className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-zinc-50 p-2.5">
+                    {[
+                      ["Awal", r.blokiran_awal],
+                      ["Dibuka", ajukan ? null : r.blokiran_dibuka],
+                      ["Sekarang", blokiranSekarang(r)],
+                    ].map(([k, v], i) => (
+                      <span key={k} className={`min-w-0 ${i ? "border-l border-zinc-200 pl-2" : ""}`}>
+                        <span className="block text-[11px] text-zinc-500">{k}</span>
+                        <span className={`block break-words text-sm font-semibold tabular-nums ${i === 2 ? "text-[#174C40]" : "text-zinc-900"}`}>
+                          {v === null ? "-" : rp(v)}
                         </span>
                       </span>
-                      <span className="lg:hidden">
-                        <Status row={r} />
-                      </span>
-                    </span>
-                    <span className="mt-2.5 grid grid-cols-3 gap-2 lg:mt-0">
-                      {[
-                        ["Awal", r.blokiran_awal],
-                        ["Dibuka", r.blokiran_dibuka],
-                        ["Sekarang", blokiranSekarang(r)],
-                      ].map(([k, v]) => (
-                        <span key={k} className="min-w-0">
-                          <span className="block text-xs text-zinc-500">{k}</span>
-                          <span className="block break-words text-sm font-semibold tabular-nums text-zinc-900">{rp(v)}</span>
-                        </span>
-                      ))}
-                    </span>
-                    <span className="hidden justify-self-end lg:block">
-                      <Status row={r} />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+                    ))}
+                  </span>
+                  {r.tujuan_bb ? <span className="mt-2 block truncate text-xs text-zinc-500">{r.tujuan_bb}</span> : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
         </>
       )}
+
+      {/* bilah pilihan: kirim foto tabel per SGP */}
+      {dipilih.size ? (
+        <div className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl items-center gap-2 rounded-2xl bg-zinc-900 p-2 pl-4 text-white shadow-2xl lg:sticky lg:inset-x-auto lg:bottom-3">
+          <p className="min-w-0 flex-1 text-sm font-semibold">{terpilih.length} dipilih</p>
+          <button type="button" onClick={() => setDipilih(new Set())} aria-label="Hapus pilihan" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-300 hover:bg-white/10">
+            <X size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setBukaKirim(true)}
+            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-500 px-4 text-sm font-bold text-white transition active:scale-95"
+          >
+            <MessageCircle size={17} /> Kirim foto
+          </button>
+        </div>
+      ) : null}
+
+      {/* tombol tambah mengambang di HP */}
+      {admin && !dipilih.size ? (
+        <button
+          type="button"
+          onClick={() => setManual(true)}
+          aria-label="Tambah manual"
+          className="fixed bottom-5 right-4 z-40 inline-flex h-14 items-center gap-2 rounded-2xl bg-[#174C40] px-5 text-sm font-bold text-white shadow-lg shadow-emerald-900/30 transition active:scale-95 lg:hidden"
+        >
+          <Plus size={20} /> Tambah
+        </button>
+      ) : null}
+
+      {menuUnduh ? (
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-zinc-950/40 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && setMenuUnduh(false)}>
+          <LapisKembali tutup={() => setMenuUnduh(false)} />
+          <div role="dialog" aria-modal="true" aria-label="Pilih format unduhan" className="w-full rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-sm sm:rounded-3xl">
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
+            <p className="text-base font-bold text-zinc-900">Unduh {hasil.length} data</p>
+            <p className="mt-0.5 text-xs text-zinc-500">Sesuai pencarian dan saringan yang sedang dipakai.</p>
+            <div className="mt-3 space-y-2">
+              {[
+                ["pdf", FileText, "PDF", "A4 mendatar, siap cetak", "text-red-600 bg-red-50"],
+                ["excel", FileSpreadsheet, "Excel", "Bisa diolah lagi", "text-emerald-700 bg-emerald-50"],
+              ].map(([k, Ikon, l, ket, warna]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => unduh(k)}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-3 text-left ring-1 ring-zinc-200 transition hover:bg-zinc-50 active:scale-[0.98]"
+                >
+                  <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${warna}`}>
+                    <Ikon size={20} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-zinc-900">{l}</span>
+                    <span className="block text-xs text-zinc-500">{ket}</span>
+                  </span>
+                  <ChevronRight size={18} className="text-zinc-300" />
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => setMenuUnduh(false)} className="mt-3 h-12 w-full rounded-2xl text-sm font-semibold text-zinc-600 hover:bg-zinc-50">
+              Batal
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {bukaKirim && terpilih.length ? <KirimFoto baris={terpilih} unitNama={unit.name} onClose={() => setBukaKirim(false)} /> : null}
 
       {manual ? (
         <FormBukaBlokir
@@ -247,6 +441,153 @@ function DaftarBlokir({ unit }) {
           onBerubah={(baru) => setRows((cur) => cur.map((r) => (r.id === baru.id ? { ...r, ...baru } : r)))}
         />
       ) : null}
+    </div>
+  );
+}
+
+/* foto tabel per SGP (MKS) untuk dikirim ke WhatsApp, seperti Kol > 1 */
+function KirimFoto({ baris, unitNama, onClose }) {
+  const tabel = useRef(null);
+  const grup = useMemo(() => {
+    const peta = new Map();
+    [...baris]
+      .sort((a, b) => String(a.nama_mks).localeCompare(String(b.nama_mks), "id") || String(a.nama_debitur).localeCompare(String(b.nama_debitur), "id"))
+      .forEach((r) => {
+        const k = r.nama_mks || "Tanpa MKS";
+        if (!peta.has(k)) peta.set(k, []);
+        peta.get(k).push(r);
+      });
+    return [...peta.entries()];
+  }, [baris]);
+  const [aktif, setAktif] = useState(0);
+  const [kirim, setKirim] = useState(false);
+  const [galat, setGalat] = useState("");
+  const [terkirim, setTerkirim] = useState(() => new Set());
+  const [sgp, isi] = grup[Math.min(aktif, grup.length - 1)];
+  const total = (f) => isi.reduce((n, r) => n + (Number(f(r)) || 0), 0);
+  const angka = (n) => Math.round(Number(n) || 0).toLocaleString("id-ID");
+
+  async function kirimWa() {
+    setKirim(true);
+    setGalat("");
+    try {
+      const ok = await kirimGambarWa({
+        elemen: tabel.current,
+        namaFile: `Pembukaan-Blokir-${namaFileSgp(sgp)}.png`,
+        judul: `Pembukaan Blokir - ${sgp}`,
+        teks: `${unitNama} • ${sgp}`,
+        pesan: [`*LIST PEMBUKAAN BLOKIR*`, "", `*Unit:* ${unitNama}`, `*SGP:* ${sgp}`, `*Jumlah:* ${isi.length} debitur`].join("\n"),
+      });
+      if (!ok) setGalat(TANPA_GAMBAR);
+      setTerkirim((c) => new Set(c).add(sgp));
+    } catch (err) {
+      if (err?.name !== "AbortError") setGalat(err?.message || "Gambar gagal dibuat atau dikirim.");
+    } finally {
+      setKirim(false);
+    }
+  }
+
+  const th = "whitespace-nowrap border border-zinc-300 bg-zinc-100 px-2.5 py-1.5 text-left font-semibold text-zinc-800";
+  const td = "whitespace-nowrap border border-zinc-200 px-2.5 py-1.5 text-zinc-800";
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-zinc-950/40 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Kirim foto tabel">
+      <LapisKembali tutup={onClose} />
+      <div className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl bg-white sm:rounded-3xl">
+        <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
+        <div className="flex items-start justify-between gap-3 px-4 py-3">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-zinc-900">Kirim foto tabel</h2>
+            <p className="text-xs text-zinc-500">
+              {baris.length} debitur · {grup.length} SGP{grup.length > 1 ? " · satu foto per SGP" : ""}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} disabled={kirim} aria-label="Tutup" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100">
+            <X size={18} />
+          </button>
+        </div>
+        {grup.length > 1 ? (
+          <div className="flex gap-2 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">
+            {grup.map(([nama, daftar], i) => (
+              <button
+                key={nama}
+                type="button"
+                onClick={() => setAktif(i)}
+                className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ${
+                  i === aktif ? "bg-[#174C40] text-white" : "bg-zinc-100 text-zinc-700"
+                }`}
+              >
+                {terkirim.has(nama) ? <Check size={14} strokeWidth={3} /> : null}
+                {nama} <span className="text-[11px] opacity-80">{daftar.length}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="min-h-0 flex-1 overflow-auto bg-zinc-50 p-3">
+          <div ref={tabel} className="inline-block min-w-full bg-white p-3">
+            <div className="mb-2 flex items-end justify-between gap-4 border-b border-zinc-200 pb-2">
+              <div>
+                <div className="text-sm font-semibold text-zinc-900">List Pembukaan Blokir</div>
+                <div className="text-xs text-zinc-600">
+                  {unitNama} • SGP {sgp}
+                </div>
+              </div>
+              <div className="text-xs text-zinc-600">{isi.length} debitur</div>
+            </div>
+            <table className="w-full border-collapse text-xs">
+              <thead>
+                <tr>
+                  {["No", "Tanggal", "Nama", "Rek. Pinjaman", "Rek. Tabungan", "Blokiran Awal", "Dibuka", "Sekarang", "Status", "Keterangan"].map((h) => (
+                    <th key={h} className={th}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {isi.map((r, i) => (
+                  <tr key={r.id}>
+                    <td className={`${td} text-center`}>{i + 1}</td>
+                    <td className={td}>{tanggal(r.tanggal)}</td>
+                    <td className={td}>{r.nama_debitur}</td>
+                    <td className={td}>{r.nomor_rekening_pinjaman || "-"}</td>
+                    <td className={td}>{r.nomor_rekening_tabungan || "-"}</td>
+                    <td className={`${td} text-right`}>{angka(r.blokiran_awal)}</td>
+                    <td className={`${td} text-right`}>{belumDibuka(r) ? "-" : angka(r.blokiran_dibuka)}</td>
+                    <td className={`${td} text-right font-semibold`}>{angka(blokiranSekarang(r))}</td>
+                    <td className={td}>{teksStatus(r)}</td>
+                    <td className={td}>{r.tujuan_bb || "-"}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td className={`${td} font-semibold`} colSpan={5}>
+                    Jumlah
+                  </td>
+                  <td className={`${td} text-right font-semibold`}>{angka(total((r) => r.blokiran_awal))}</td>
+                  <td className={`${td} text-right font-semibold`}>{angka(total((r) => (belumDibuka(r) ? 0 : r.blokiran_dibuka)))}</td>
+                  <td className={`${td} text-right font-semibold`}>{angka(total(blokiranSekarang))}</td>
+                  <td className={td} colSpan={2} />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className="space-y-2 border-t border-zinc-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {galat ? (
+            <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+              {galat}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            onClick={kirimWa}
+            disabled={kirim}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#174C40] text-sm font-semibold text-white transition hover:bg-[#123d33] active:scale-[0.98] disabled:opacity-60"
+          >
+            {kirim ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />}
+            {kirim ? "Membuat gambar..." : `Kirim foto SGP ${sgp} ke WhatsApp`}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -280,8 +621,9 @@ function Detail({ row, admin, unitKode, onClose, onBerubah }) {
         role="dialog"
         aria-modal="true"
         aria-label={`Detail blokir ${row.nama_debitur}`}
-        className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-lg sm:rounded-2xl"
+        className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-lg sm:rounded-3xl"
       >
+        <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3.5">
           <div className="min-w-0">
             <h2 className="break-words text-base font-bold text-zinc-900">{row.nama_debitur}</h2>

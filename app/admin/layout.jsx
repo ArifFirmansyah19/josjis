@@ -21,5 +21,5 @@ export default async function AdminLayout({ children }) {
     redirect("/ganti-password");
   }
 
-  return <DashboardLayout>{children}</DashboardLayout>;
+  return <DashboardLayout peran={profile.role}>{children}</DashboardLayout>;
 }

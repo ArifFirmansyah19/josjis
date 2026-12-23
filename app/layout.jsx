@@ -19,6 +19,14 @@ export const metadata = {
   },
 };
 
+// layar penuh sampai poni dan garis bawah HP; warna bilah status mengikuti hijau JOSJIS
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#174C40",
+};
+
 export default function RootLayout({ children }) {
   return (
     <html lang="id">

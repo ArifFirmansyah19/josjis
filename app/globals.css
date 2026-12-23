@@ -152,3 +152,84 @@ body {
     translate: 0 -6px;
   }
 }
+
+/* ===== Tampilan HP gaya aplikasi (semua halaman Admin, MKS, Pengawas) ===== */
+:root {
+  --nav-bawah: 0px;
+}
+@media (max-width: 1023px) {
+  .ada-nav-bawah {
+    /* tinggi navigasi bawah + garis bawah HP */
+    --nav-bawah: calc(4rem + env(safe-area-inset-bottom));
+  }
+  /* isi halaman tidak tertutup navigasi bawah */
+  .ada-nav-bawah .isi-halaman {
+    padding-bottom: calc(var(--nav-bawah) + 1.25rem);
+  }
+  /* bilah aksi, tombol mengambang, dan toast di bagian bawah halaman naik di atas navigasi bawah
+     (jendela pop-up layar penuh tidak ikut, karena menutupi navigasi) */
+  .ada-nav-bawah .isi-halaman :is(.fixed, .sticky).bottom-0:not(.inset-0, .inset-0 *) {
+    bottom: var(--nav-bawah);
+    padding-bottom: 0.75rem;
+  }
+  .ada-nav-bawah .isi-halaman :is(.fixed, .sticky).bottom-2:not(.inset-0, .inset-0 *) {
+    bottom: calc(var(--nav-bawah) + 0.5rem);
+  }
+  .ada-nav-bawah .isi-halaman :is(.fixed, .sticky).bottom-3:not(.inset-0, .inset-0 *) {
+    bottom: calc(var(--nav-bawah) + 0.75rem);
+  }
+  .ada-nav-bawah .isi-halaman :is(.fixed, .sticky).bottom-4:not(.inset-0, .inset-0 *) {
+    bottom: calc(var(--nav-bawah) + 1rem);
+  }
+  .ada-nav-bawah .isi-halaman :is(.fixed, .sticky).bottom-5:not(.inset-0, .inset-0 *) {
+    bottom: calc(var(--nav-bawah) + 1.25rem);
+  }
+  .nav-bawah {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+@media (max-width: 639px) {
+  /* latar lembut, kartu putih dengan bayangan tipis, sudut lebih membulat */
+  .app-ui {
+    background-color: #f2f4f3;
+  }
+  :is(.app-ui, .mks-ui) .isi-halaman .rounded-xl {
+    border-radius: 1rem;
+  }
+  :is(.app-ui, .mks-ui) .isi-halaman .rounded-lg {
+    border-radius: 0.75rem;
+  }
+  :is(.app-ui, .mks-ui) .isi-halaman :is(div, section, article, li, ul, form, details).bg-white:is(.border, .ring-1) {
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.04);
+  }
+  /* jendela yang muncul dari bawah: sudut atas membulat seperti lembar aplikasi */
+  :is(.app-ui, .mks-ui) .rounded-t-2xl {
+    border-top-left-radius: 1.5rem;
+    border-top-right-radius: 1.5rem;
+  }
+  /* judul halaman sedikit lebih besar dan tegas */
+  :is(.app-ui, .mks-ui) .isi-halaman h1 {
+    letter-spacing: -0.01em;
+  }
+  /* tabel lebar bisa digeser halus dengan jari */
+  :is(.app-ui, .mks-ui) .overflow-x-auto,
+  :is(.app-ui, .mks-ui) .overflow-auto {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+}
+
+/* dibuka sebagai aplikasi (PWA): tidak memantul saat ditarik, teks tombol tidak terpilih */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+  :is(.app-ui, .mks-ui) :is(button, [role="button"], [role="tab"], .nav-bawah a) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}

@@ -13,8 +13,8 @@ export default function manifest() {
     display: "standalone",
     orientation: "portrait-primary",
 
-    background_color: "#ffffff",
-    theme_color: "#006b3f",
+    background_color: "#f7f7f5",
+    theme_color: "#174C40",
 
     icons: [
       {

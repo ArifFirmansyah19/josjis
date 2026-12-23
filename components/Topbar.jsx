@@ -32,14 +32,14 @@ export default function Topbar({ onMenuClick }) {
   );
 
   return (
-    <header className="sticky top-0 z-30 shrink-0 border-b border-zinc-200 bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-30 shrink-0 border-b border-zinc-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
       {/* Baris utama */}
-      <div className="flex h-16 items-center gap-2 px-2 sm:h-20 sm:gap-3 sm:px-6 lg:px-8">
-        {/* Hamburger */}
+      <div className="flex h-16 items-center gap-2 px-3 sm:h-20 sm:gap-3 sm:px-6 lg:px-8">
+        {/* Hamburger: di HP menu dibuka dari tab Menu di navigasi bawah */}
         <button
           type="button"
           onClick={onMenuClick}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 lg:hidden"
+          className="hidden"
           aria-label="Buka menu"
         >
           <Menu className="h-5 w-5" />

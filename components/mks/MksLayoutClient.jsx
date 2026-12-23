@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import FotoAkun from "@/components/akun/FotoAkun";
 import { useAkun } from "@/lib/akun";
 import { PencatatHalaman, useKembali } from "@/lib/kembali";
+import NavBawah from "@/components/NavBawah";
 import {
   Archive,
   BarChart3,
@@ -219,7 +220,7 @@ export default function MksLayoutClient({ peran = "MKS", nama, unitNama, childre
   }, [buka]);
 
   return (
-    <div className="mks-ui flex min-h-screen w-full bg-slate-50 text-zinc-900" style={{ "--lebar-menu": "250px" }}>
+    <div className="mks-ui ada-nav-bawah flex min-h-screen w-full bg-slate-50 text-zinc-900" style={{ "--lebar-menu": "250px" }}>
       <PencatatHalaman />
       {/* overlay HP */}
       <button
@@ -250,14 +251,14 @@ export default function MksLayoutClient({ peran = "MKS", nama, unitNama, childre
 
       <div className="flex min-h-screen min-w-0 flex-1 flex-col overflow-x-clip">
         {/* topbar (gaya header dashboard) */}
-        <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200 bg-white/95 backdrop-blur">
-          <div className="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 lg:px-6">
+        <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+          <div className="flex h-16 items-center justify-between gap-2 px-3 sm:px-4 lg:px-6">
             <div className="flex min-w-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setBuka(true)}
                 aria-label="Buka menu"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 lg:hidden"
+                className="hidden"
               >
                 <Menu size={21} />
               </button>
@@ -293,8 +294,10 @@ export default function MksLayoutClient({ peran = "MKS", nama, unitNama, childre
           </div>
         </header>
 
-        <div className="w-full min-w-0 flex-1">{children}</div>
+        <div className="isi-halaman w-full min-w-0 flex-1">{children}</div>
       </div>
+
+      <NavBawah peran={peran} onMenu={() => setBuka(true)} menuTerbuka={buka} />
     </div>
   );
 }
