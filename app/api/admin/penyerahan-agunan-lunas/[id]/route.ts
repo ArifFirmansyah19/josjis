@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const BUCKET = "dokumen-penyerahan-agunan-lunas";
-const MAX_PDF_SIZE = 500 * 1024;
+// PDF bukti berisi sampai 12 foto yang sudah dikompres
+const MAX_PDF_SIZE = 4 * 1024 * 1024;
 
 const NO_CACHE_HEADERS = {
   "Cache-Control": "private, no-store, max-age=0",
@@ -131,7 +132,7 @@ async function readAndValidatePdf(
     return {
       ok: false,
       message:
-        "Ukuran PDF melebihi batas maksimal 500 KB. Kompres dokumen terlebih dahulu.",
+        "Ukuran PDF melebihi batas maksimal 4 MB. Kurangi jumlah foto terlebih dahulu.",
       status: 413,
     };
   }
@@ -159,7 +160,7 @@ async function readAndValidatePdf(
   if (buffer.length === 0 || buffer.length > MAX_PDF_SIZE) {
     return {
       ok: false,
-      message: "Ukuran PDF tidak valid atau melebihi batas 500 KB.",
+      message: "Ukuran PDF tidak valid atau melebihi batas 4 MB.",
       status: 413,
     };
   }
@@ -232,6 +233,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     const formData = await request.formData();
+    // edit foto bukti saja: data BAST lain tidak diubah
+    const hanyaDokumen = String(formData.get("hanyaDokumen") ?? "") === "1";
+    const jumlahFotoRaw = String(formData.get("jumlahFoto") ?? "").trim();
+    const jumlahFoto = jumlahFotoRaw ? Number(jumlahFotoRaw) : null;
+    if (jumlahFoto !== null && (!Number.isInteger(jumlahFoto) || jumlahFoto < 1 || jumlahFoto > 50)) {
+      return fail("Jumlah foto tidak valid.", 400);
+    }
 
     const namaDebitur = String(formData.get("namaDebitur") ?? "").trim();
     const nomorRekening = String(
@@ -239,18 +247,18 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     ).trim();
     const tanggal = String(formData.get("tanggalPenyerahan") ?? "").trim();
 
-    if (!namaDebitur || namaDebitur.length > 200) {
+    if (!hanyaDokumen && (!namaDebitur || namaDebitur.length > 200)) {
       return fail("Nama debitur wajib diisi, maksimal 200 karakter.", 400);
     }
 
-    if (!nomorRekening || nomorRekening.length > 100) {
+    if (!hanyaDokumen && (!nomorRekening || nomorRekening.length > 100)) {
       return fail(
         "Nomor rekening pinjaman wajib diisi, maksimal 100 karakter.",
         400,
       );
     }
 
-    if (!isValidDate(tanggal)) {
+    if (!hanyaDokumen && !isValidDate(tanggal)) {
       return fail("Tanggal penyerahan tidak valid.", 400);
     }
 
@@ -270,6 +278,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     const replacementFile =
       fileEntry instanceof File && fileEntry.name.trim() ? fileEntry : null;
+
+    if (hanyaDokumen && !replacementFile) {
+      return fail("Dokumen pengganti wajib dikirim.", 400);
+    }
 
     let replacementBuffer: Buffer | null = null;
     let safeOriginalName: string | null = null;
@@ -306,18 +318,21 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     // Nomor surat, unit, dan relasi surat tidak boleh berubah.
-    const updatePayload: Record<string, string | number> = {
-      nama_debitur: namaDebitur,
-      nomor_rekening_pinjaman: nomorRekening,
-      tanggal_penyerahan: tanggal,
-      updated_at: new Date().toISOString(),
-    };
+    const updatePayload: Record<string, string | number> = hanyaDokumen
+      ? { updated_at: new Date().toISOString() }
+      : {
+          nama_debitur: namaDebitur,
+          nomor_rekening_pinjaman: nomorRekening,
+          tanggal_penyerahan: tanggal,
+          updated_at: new Date().toISOString(),
+        };
 
     if (replacementFile && uploadedPath && replacementBuffer) {
       updatePayload.dokumen_path = uploadedPath;
       updatePayload.nama_file_asli = safeOriginalName ?? "dokumen.pdf";
       updatePayload.tipe_file_asli = "application/pdf";
       updatePayload.ukuran_file_bytes = replacementBuffer.length;
+      if (jumlahFoto !== null) updatePayload.jumlah_foto = jumlahFoto;
     }
 
     const { data: updated, error: updateError } = await supabaseAdmin
@@ -335,6 +350,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           "tahun_surat",
           "nomor_urut_surat",
           "surat_keluar_id",
+          "dokumen_path",
+          "jumlah_foto",
           "nama_file_asli",
           "tipe_file_asli",
           "ukuran_file_bytes",
@@ -385,7 +402,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     return NextResponse.json(
       {
         success: true,
-        message: replacementFile
+        message: hanyaDokumen
+          ? "Foto bukti berhasil diperbarui."
+          : replacementFile
           ? "Data BAST dan dokumen berhasil diperbarui."
           : "Data BAST berhasil diperbarui.",
         data: updated,

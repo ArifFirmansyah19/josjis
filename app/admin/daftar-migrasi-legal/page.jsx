@@ -1263,14 +1263,14 @@ export default function DaftarMigrasiLegalPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs font-medium text-zinc-600 sm:flex-none">
+          <span className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs font-medium text-zinc-600">
             Unit: {activeUnit?.name || unit}
           </span>
 
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700"
+            className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 sm:flex-none"
           >
             <Plus size={17} />
             Tambah Data

@@ -24,7 +24,9 @@ import {
   CreditCard,
   LoaderCircle,
   Pencil,
+  ImagePlus,
 } from "lucide-react";
+import EditFotoBukti from "./EditFotoBukti";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { useCariUrl } from "@/lib/cari-url";
@@ -488,6 +490,7 @@ export default function PenyerahanAgunanLunasPage() {
 
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [editFoto, setEditFoto] = useState(null);
 
   const [previewUrl, setPreviewUrl] = useState("");
   const [previewName, setPreviewName] = useState("");
@@ -1329,7 +1332,7 @@ export default function PenyerahanAgunanLunasPage() {
                       />
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-2">
+                        <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => openDetail(item.id)}
@@ -1337,7 +1340,7 @@ export default function PenyerahanAgunanLunasPage() {
                           >
                             {item.nama_debitur || "-"}
                           </button>
-                          <span className="max-w-full break-all rounded-md bg-[#EEF4F1] px-2 py-1 text-xs font-semibold tabular-nums text-[#174C40] sm:shrink-0">
+                          <span className="shrink-0 rounded-md bg-[#EEF4F1] px-2 py-1 text-xs font-semibold tabular-nums text-[#174C40]">
                             {formatNomorBast(item)}
                           </span>
                         </div>
@@ -1742,6 +1745,16 @@ export default function PenyerahanAgunanLunasPage() {
                   >
                     Tutup
                   </button>
+                  {isAdmin && detail.dokumen_path ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditFoto(detail)}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 text-sm font-semibold text-amber-900"
+                    >
+                      <ImagePlus className="h-4 w-4" />
+                      Edit foto bukti
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => previewDocument(detail)}
@@ -1765,6 +1778,26 @@ export default function PenyerahanAgunanLunasPage() {
           </section>
         </div>
       )}
+
+      {editFoto ? (
+        <EditFotoBukti
+          detail={editFoto}
+          ambilUrl={getSignedUrl}
+          onClose={() => setEditFoto(null)}
+          onTersimpan={(baru, peringatan) => {
+            listCache.clear();
+            extraCache.delete(baru.id);
+            setData((rows) => rows.map((r) => (r.id === baru.id ? { ...r, ...baru } : r)));
+            setDetail((cur) => (cur && cur.id === baru.id ? { ...cur, ...baru } : cur));
+            setEditFoto(null);
+            showToast(
+              peringatan
+                ? `Foto bukti diperbarui (${baru.jumlah_foto} foto), tapi PDF lama belum terhapus dari penyimpanan.`
+                : `Foto bukti diperbarui: ${baru.jumlah_foto} foto.`,
+            );
+          }}
+        />
+      ) : null}
 
       {/* PREVIEW PDF: scroll layar belakang terkunci, area PDF tetap menerima sentuhan */}
       {isPreviewOpen && (

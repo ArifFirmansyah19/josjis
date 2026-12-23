@@ -576,17 +576,17 @@ function LaporanAgfPage() {
             {unit ? `${unit.kode_unit} · ${unit.nama_unit}` : "Unggah file Excel harian, lalu tandai debitur yang didebet AGF."}
           </p>
         </div>
-        <div className="grid grid-cols-6 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <input ref={fileRef} type="file" accept=".xlsx,.xls" className="sr-only" onChange={pilihFile} tabIndex={-1} aria-hidden="true" />
-          <button type="button" onClick={() => fileRef.current?.click()} className={`${btnPrimary} order-first col-span-4 !h-11 sm:order-none sm:col-span-1 sm:!h-10`}>
+          <button type="button" onClick={() => fileRef.current?.click()} className={`${btnPrimary} order-first col-span-2 !h-11 sm:order-none sm:col-span-1 sm:!h-10`}>
             <Upload size={16} />
             Unggah Excel
           </button>
-          <button type="button" onClick={() => setShowLaporan(true)} disabled={!unit} className={`${btnGhost} order-3 col-span-3 sm:order-none`}>
+          <button type="button" onClick={() => setShowLaporan(true)} disabled={!unit} className={btnGhost}>
             <Send size={15} />
             Laporan WA
           </button>
-          <div className="relative order-4 col-span-3 sm:order-none">
+          <div className="relative">
             <button
               type="button"
               onClick={() => setPilihUnduh((v) => !v)}
@@ -619,25 +619,18 @@ function LaporanAgfPage() {
               </>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={() => muat(true)}
-            disabled={!unit || refreshing}
-            aria-label="Muat ulang"
-            className={`${btnGhost} order-1 col-span-1 !px-0 sm:order-none sm:!px-3`}
-          >
+          <button type="button" onClick={() => muat(true)} disabled={!unit || refreshing} className={`${btnGhost} col-span-2 sm:col-span-1`}>
             <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
-            <span className="hidden sm:inline">Muat ulang</span>
+            Muat ulang
           </button>
           <button
             type="button"
             onClick={() => setShowHapus(true)}
             disabled={!unit || !rows.length}
-            aria-label={`Hapus data ${UNIT_PENDEK[unit?.kode_unit] || ""}`}
-            className={`${btnGhost} order-2 col-span-1 !px-0 !text-red-700 hover:!bg-red-50 sm:order-none sm:!px-3`}
+            className={`${btnGhost} col-span-2 !text-red-700 hover:!bg-red-50 sm:col-span-1`}
           >
             <Trash2 size={15} />
-            <span className="hidden sm:inline">Hapus data {UNIT_PENDEK[unit?.kode_unit] || ""}</span>
+            Hapus data {UNIT_PENDEK[unit?.kode_unit] || ""}
           </button>
         </div>
       </div>

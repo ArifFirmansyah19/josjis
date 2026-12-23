@@ -285,11 +285,10 @@ export default function MksLayoutClient({ peran = "MKS", nama, unitNama, childre
                 type="button"
                 onClick={logout}
                 disabled={keluar}
-                aria-label="Keluar"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-slate-200 text-xs font-semibold text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-60 sm:h-auto sm:w-auto sm:rounded-lg sm:px-3 sm:py-2"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-60 sm:px-3"
               >
-                <LogOut size={16} />
-                <span className="hidden sm:inline">{keluar ? "Keluar..." : "Keluar"}</span>
+                <LogOut size={15} />
+                <span>{keluar ? "Keluar..." : "Keluar"}</span>
               </button>
             </div>
           </div>

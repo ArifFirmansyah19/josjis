@@ -1345,11 +1345,11 @@ export default function PendingNotarisPage() {
             </h1>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={loadData}
               disabled={loading}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
@@ -1359,7 +1359,7 @@ export default function PendingNotarisPage() {
 
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+              className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
             >
               <Upload className="h-4 w-4" />
               Import Excel
@@ -1368,7 +1368,7 @@ export default function PendingNotarisPage() {
             <button
               onClick={exportExcel}
               disabled={!records.length || mengunduh}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
             >
               {mengunduh ? (
                 <RefreshCw className="h-4 w-4 animate-spin" />
@@ -1383,7 +1383,7 @@ export default function PendingNotarisPage() {
                 setForm(EMPTY_FORM(unit));
                 setPkModal(true);
               }}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"
+              className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"
             >
               <Database className="h-4 w-4" />
               Ambil dari PK
@@ -1391,7 +1391,7 @@ export default function PendingNotarisPage() {
 
             <button
               onClick={openCreate}
-              className="order-first col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 sm:order-none sm:col-span-1 text-sm font-semibold text-white hover:bg-blue-800"
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
             >
               <Plus className="h-4 w-4" />
               Input Manual
