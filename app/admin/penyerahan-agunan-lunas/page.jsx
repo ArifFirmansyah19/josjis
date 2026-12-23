@@ -1329,7 +1329,7 @@ export default function PenyerahanAgunanLunasPage() {
                       />
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-2">
                           <button
                             type="button"
                             onClick={() => openDetail(item.id)}
@@ -1337,7 +1337,7 @@ export default function PenyerahanAgunanLunasPage() {
                           >
                             {item.nama_debitur || "-"}
                           </button>
-                          <span className="shrink-0 rounded-md bg-[#EEF4F1] px-2 py-1 text-xs font-semibold tabular-nums text-[#174C40]">
+                          <span className="max-w-full break-all rounded-md bg-[#EEF4F1] px-2 py-1 text-xs font-semibold tabular-nums text-[#174C40] sm:shrink-0">
                             {formatNomorBast(item)}
                           </span>
                         </div>

@@ -2265,12 +2265,12 @@ export default function BastAgunanLunasPage() {
               )}
             </Section>
 
-            <div className="sticky bottom-2 z-20 flex flex-col gap-2 rounded-2xl border border-zinc-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:flex-wrap sm:justify-end">
+            <div className="sticky bottom-2 z-20 grid grid-cols-2 gap-2 rounded-2xl border border-zinc-200 bg-white/95 p-2 shadow-lg backdrop-blur sm:flex sm:flex-row sm:flex-wrap sm:justify-end sm:p-3">
               <button
                 type="button"
                 onClick={saveDraft}
                 disabled={savingDraft}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 sm:order-last"
+                className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 sm:order-last sm:py-3"
               >
                 {savingDraft ? (
                   <Loader2 size={17} className="animate-spin" />
@@ -2286,16 +2286,17 @@ export default function BastAgunanLunasPage() {
               <button
                 type="button"
                 onClick={printPdf}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-5 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 sm:px-5 sm:py-3"
               >
                 <FileText size={17} />
-                Cetak / Simpan PDF
+                <span className="sm:hidden">Cetak</span>
+                <span className="hidden sm:inline">Cetak / Simpan PDF</span>
               </button>
               <button
                 type="button"
                 onClick={downloadPdf}
                 disabled={downloading}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-3 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60 sm:px-5 sm:py-3"
               >
                 {downloading ? (
                   <Loader2 size={17} className="animate-spin" />

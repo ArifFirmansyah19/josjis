@@ -154,6 +154,14 @@ body {
 }
 
 /* ===== Tampilan HP gaya aplikasi (semua halaman Admin, MKS, Pengawas) ===== */
+/* tombol ikon di HP minimal 44px lebar supaya mudah ditekan jari (kelas min-w-* tetap berlaku) */
+@layer base {
+  @media (max-width: 1023px) {
+    :is(.app-ui, .mks-ui) :where(button, [role="button"]) {
+      min-width: 44px;
+    }
+  }
+}
 :root {
   --nav-bawah: 0px;
 }

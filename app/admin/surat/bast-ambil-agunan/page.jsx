@@ -85,7 +85,7 @@ function PihakForm({ judul, ket, p, daftarPer, units, onPilihUnit, onChange }) {
             key={k}
             type="button"
             onClick={() => onPilihUnit(k)}
-            className={`min-h-9 flex-1 rounded-md px-2 py-2 ${p.sumber === k ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500"}`}
+            className={`min-h-11 flex-1 rounded-md px-2 py-2 ${p.sumber === k ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500"}`}
           >
             {l}
           </button>
