@@ -18,6 +18,7 @@ import {
   X,
   Eye,
   FolderOpen,
+  Clock,
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
@@ -486,6 +487,14 @@ const DraftCard = memo(function DraftCard({
             </button>
             <button
               type="button"
+              onClick={() => onProcess(item, true)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              <Clock size={15} />
+              Bukti Menyusul
+            </button>
+            <button
+              type="button"
               onClick={() => onDelete(item)}
               aria-label="Hapus draft"
               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
@@ -711,7 +720,7 @@ function TombolFoto({ disabled, onKamera, onGaleri }) {
 /* ------------------------------------------------------------
  * Modal proses bukti penyerahan
  * ---------------------------------------------------------- */
-function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
+function ProcessModal({ item, unitId, menyusul = false, onClose, onDone, notifyErr }) {
   const pindah = isPindah(item);
   const [photos, setPhotos] = useState([]);
   const [compressing, setCompressing] = useState(0);
@@ -904,21 +913,67 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
     }
   }
 
+  async function saveMenyusul() {
+    if (busy) return;
+    if (!pindah) {
+      if (!rekening.trim())
+        return notifyErr("Nomor rekening pinjaman wajib diisi.");
+      if (!tanggal) return notifyErr("Tanggal penyerahan wajib diisi.");
+    }
+    if (
+      !window.confirm(
+        `Proses ${titleCase(item.nama_debitur)} tanpa bukti dulu?\n\n- Data debitur dihapus dari Agunan Lunas.\n- Data masuk ke Serah Terima Agunan Lunas dengan tanda "Bukti belum diunggah".\n- Foto bukti bisa diunggah nanti lewat tombol "Unggah bukti" di Serah Terima Agunan Lunas.`,
+      )
+    )
+      return;
+    setSaving(true);
+    setStage("Menyimpan data...");
+    try {
+      const dasar = {
+        p_draft_id: item.id,
+        p_dokumen_path: null,
+        p_bukti_menyusul: true,
+      };
+      const { data, error } = pindah
+        ? await supabase.rpc("proses_pindah_pinjaman_agunan_lunas", dasar)
+        : await supabase.rpc("proses_draft_penyerahan_agunan_lunas", {
+            ...dasar,
+            p_tanggal_penyerahan: tanggal,
+            p_nomor_rekening_pinjaman: rekening.trim(),
+          });
+      if (error) throw error;
+      onDone(item, data, 0);
+    } catch (error) {
+      notifyErr(friendlyError(error, "Data gagal diproses."));
+    } finally {
+      setSaving(false);
+      setStage("");
+    }
+  }
+
   return (
     <ModalShell
       wide
       busy={busy}
-      title={pindah ? "Pindah ke Pinjaman Lain" : "Proses Bukti Penyerahan"}
+      title={
+        menyusul
+          ? "Proses, Bukti Menyusul"
+          : pindah
+            ? "Pindah ke Pinjaman Lain"
+            : "Proses Bukti Penyerahan"
+      }
       subtitle={`${titleCase(item.nama_debitur)} • ${pindah ? item.nomor_rekening_pinjaman || "-" : item.nomor_bast}`}
       onClose={onClose}
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-zinc-500">
-            {photos.length > 0
+            {menyusul
+              ? "Foto bukti diunggah nanti"
+              : photos.length > 0
               ? `${photos.length} foto • perkiraan ukuran ${formatBytes(totalBytes)}`
               : "Belum ada foto"}
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -927,6 +982,24 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
             >
               Batal
             </button>
+            <button
+              type="button"
+              onClick={saveMenyusul}
+              disabled={busy}
+              className={
+                menyusul
+                  ? "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:flex-none"
+                  : "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50 sm:flex-none"
+              }
+            >
+              {saving && menyusul ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Clock size={16} />
+              )}
+              {saving && menyusul ? stage || "Menyimpan..." : menyusul ? "Proses tanpa bukti" : "Bukti menyusul"}
+            </button>
+            {!menyusul && (
             <button
               type="button"
               onClick={save}
@@ -940,18 +1013,28 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
               )}
               {saving ? stage || "Menyimpan..." : "Simpan Bukti"}
             </button>
+            )}
           </div>
         </div>
       }
     >
       <div className="space-y-5">
+        {menyusul ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+          Data langsung dipindah ke Serah Terima Agunan Lunas{pindah ? "" : " dan nomor surat dicatat"}, tetapi diberi tanda{" "}
+          <strong>Bukti belum diunggah</strong>. <strong>Data debitur ini juga dihapus dari Agunan Lunas</strong>.
+          Setelah foto bukti diunggah di Serah Terima Agunan Lunas, tanda itu hilang.
+        </div>
+        ) : (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
           Setelah disimpan, data pindah ke halaman Penyerahan Agunan Lunas dan
           hilang dari draft.{" "}
           <strong>Data debitur ini juga dihapus dari Agunan Lunas</strong> dan
           tidak dapat dikembalikan. Foto dikompres otomatis dan digabung menjadi
-          satu PDF.
+          satu PDF. Belum punya foto? Pilih <strong>Bukti menyusul</strong>,
+          fotonya diunggah nanti di Serah Terima Agunan Lunas.
         </div>
+        )}
 
         {!pindah && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -982,6 +1065,7 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
           </div>
         )}
 
+        {!menyusul && (
         <div>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-zinc-800">
@@ -1109,6 +1193,7 @@ function ProcessModal({ item, unitId, onClose, onDone, notifyErr }) {
             </ul>
           )}
         </div>
+        )}
       </div>
     </ModalShell>
   );
@@ -1322,7 +1407,10 @@ export default function DraftPenyerahanAgunanLunasPage() {
   }
 
   const handleDetail = useCallback((item) => setDetail(item), []);
-  const handleProcess = useCallback((item) => setProcessing(item), []);
+  const handleProcess = useCallback(
+    (item, menyusul = false) => setProcessing({ item, menyusul }),
+    [],
+  );
   const handleDelete = useCallback((item) => setDeleting(item), []);
 
   function handleDone(item, result, size) {
@@ -1332,6 +1420,12 @@ export default function DraftPenyerahanAgunanLunasPage() {
     const nomor = result?.nomor_urut_surat
       ? ` (surat ${result.nomor_urut_surat}/${result.tahun_surat})`
       : "";
+    if (result?.bukti_menyusul) {
+      showToast(
+        `${titleCase(item.nama_debitur)} diproses${nomor}. Bukti belum diunggah — unggah nanti di Serah Terima Agunan Lunas.`,
+      );
+      return;
+    }
     showToast(
       `Bukti ${isPindah(item) ? "pindah pinjaman" : "penyerahan"} ${titleCase(item.nama_debitur)} tersimpan${nomor}, PDF ${formatBytes(size)}. Data pindah ke Penyerahan Agunan Lunas${result?.agunan_lunas_dihapus ? " dan dihapus dari Agunan Lunas" : ""}.`,
     );
@@ -1493,7 +1587,8 @@ export default function DraftPenyerahanAgunanLunasPage() {
       {detail && <DetailModal item={detail} onClose={() => setDetail(null)} />}
       {processing && unitId && (
         <ProcessModal
-          item={processing}
+          item={processing.item}
+          menyusul={processing.menyusul}
           unitId={unitId}
           onClose={() => setProcessing(null)}
           onDone={handleDone}

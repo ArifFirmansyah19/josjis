@@ -44,6 +44,10 @@ export async function GET(request: NextRequest, context: RouteContext) {
     return fail("Anda tidak memiliki akses ke dokumen ini.", 403);
   }
 
+  if (!record.dokumen_path) {
+    return fail("Bukti belum diunggah untuk data ini.", 404);
+  }
+
   const { data: file, error: downloadError } = await supabaseAdmin.storage
     .from(BUCKET)
     .download(record.dokumen_path);

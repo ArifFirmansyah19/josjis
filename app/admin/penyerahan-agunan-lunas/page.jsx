@@ -76,7 +76,7 @@ async function resolveUnitId(unit) {
   return row.id;
 }
 
-async function queryPage({ unitId, q, page }) {
+async function queryPage({ unitId, q, page, status = "SEMUA" }) {
   const from = (page - 1) * PAGE_SIZE;
   let request = supabase
     .from("serah_terima_agunan_lunas")
@@ -96,9 +96,40 @@ async function queryPage({ unitId, q, page }) {
     );
   }
 
+  if (status === "LENGKAP") request = request.not("dokumen_path", "is", null);
+  else if (status === "BELUM") request = request.is("dokumen_path", null);
+
   const { data, error, count } = await request;
   if (error) throw error;
   return { rows: data ?? [], total: count ?? 0 };
+}
+
+async function hitungBelumLengkap(unitId) {
+  const { count, error } = await supabase
+    .from("serah_terima_agunan_lunas")
+    .select("id", { count: "exact", head: true })
+    .eq("unit_id", unitId)
+    .is("dokumen_path", null);
+  if (error) throw error;
+  return count ?? 0;
+}
+
+const FILTER_STATUS = [
+  { id: "SEMUA", label: "Semua" },
+  { id: "LENGKAP", label: "Lengkap" },
+  { id: "BELUM", label: "Belum lengkap" },
+];
+
+function TandaBelumBukti({ className = "", pendek = false }) {
+  return (
+    <span
+      title="Bukti belum diunggah"
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ${className}`}
+    >
+      <AlertTriangle className="h-3 w-3 shrink-0" />
+      {pendek ? "Belum ada bukti" : "Bukti belum diunggah"}
+    </span>
+  );
 }
 
 async function getSignedUrl(path) {
@@ -471,6 +502,8 @@ export default function PenyerahanAgunanLunasPage() {
   const [detailExtraLoading, setDetailExtraLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("SEMUA");
+  const [jumlahBelum, setJumlahBelum] = useState(0);
   useCariUrl((cari) => setSearch(cari));
   const [page, setPage] = useState(1);
 
@@ -539,7 +572,7 @@ export default function PenyerahanAgunanLunasPage() {
       }
 
       const ticket = ++reqRef.current;
-      const key = `${unitKey}|${query}|${page}`;
+      const key = `${unitKey}|${query}|${status}|${page}`;
       const cached = listCache.get(key);
       const toPagination = (total) => ({
         page,
@@ -563,7 +596,10 @@ export default function PenyerahanAgunanLunasPage() {
         const unitId = await resolveUnitId(activeUnit);
         if (!unitId) throw new Error("Unit kerja tidak ditemukan.");
 
-        const result = await queryPage({ unitId, q: query, page });
+        const result = await queryPage({ unitId, q: query, page, status });
+        hitungBelumLengkap(unitId)
+          .then((n) => ticket === reqRef.current && setJumlahBelum(n))
+          .catch(() => {});
         if (ticket !== reqRef.current) return;
 
         listCache.set(key, { ...result, ts: Date.now() });
@@ -573,9 +609,9 @@ export default function PenyerahanAgunanLunasPage() {
         // Muat halaman berikutnya diam-diam agar tombol Berikutnya instan
         const totalPages = Math.ceil(result.total / PAGE_SIZE);
         if (page < totalPages) {
-          const nextKey = `${unitKey}|${query}|${page + 1}`;
+          const nextKey = `${unitKey}|${query}|${status}|${page + 1}`;
           if (!listCache.has(nextKey)) {
-            queryPage({ unitId, q: query, page: page + 1 })
+            queryPage({ unitId, q: query, page: page + 1, status })
               .then((next) =>
                 listCache.set(nextKey, { ...next, ts: Date.now() }),
               )
@@ -600,7 +636,7 @@ export default function PenyerahanAgunanLunasPage() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [unitKey, query, page],
+    [unitKey, query, page, status],
   );
 
   useEffect(() => {
@@ -838,6 +874,10 @@ export default function PenyerahanAgunanLunasPage() {
 
   async function previewDocument(item) {
     if (!item?.id) return;
+    if (!item.dokumen_path) {
+      setError("Bukti untuk data ini belum diunggah.");
+      return;
+    }
 
     setPreviewUrl("");
     setPreviewName(
@@ -880,6 +920,10 @@ export default function PenyerahanAgunanLunasPage() {
 
   async function downloadDocument(item) {
     if (!item?.id) return;
+    if (!item.dokumen_path) {
+      setError("Bukti untuk data ini belum diunggah.");
+      return;
+    }
 
     setError("");
 
@@ -1177,6 +1221,52 @@ export default function PenyerahanAgunanLunasPage() {
         </button>
       </form>
 
+      <div
+        role="tablist"
+        aria-label="Saring kelengkapan bukti"
+        className="flex flex-wrap gap-2"
+      >
+        {FILTER_STATUS.map((opsi) => {
+          const aktif = status === opsi.id;
+          const belum = opsi.id === "BELUM";
+          return (
+            <button
+              key={opsi.id}
+              type="button"
+              role="tab"
+              aria-selected={aktif}
+              onClick={() => {
+                if (aktif) return;
+                setSelectedIds([]);
+                setPage(1);
+                setStatus(opsi.id);
+              }}
+              className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors ${
+                aktif
+                  ? belum
+                    ? "border-amber-500 bg-amber-500 text-white"
+                    : "border-[#174C40] bg-[#174C40] text-white"
+                  : belum && jumlahBelum > 0
+                    ? "border-amber-300 bg-amber-50 text-amber-900"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+              }`}
+            >
+              {belum ? <AlertTriangle className="h-4 w-4" /> : null}
+              {opsi.label}
+              {belum && jumlahBelum > 0 ? (
+                <span
+                  className={`rounded-full px-1.5 text-xs tabular-nums ${
+                    aktif ? "bg-white/25" : "bg-amber-200"
+                  }`}
+                >
+                  {jumlahBelum}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
       {error && (
         <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
@@ -1215,6 +1305,11 @@ export default function PenyerahanAgunanLunasPage() {
               {query
                 ? `${pagination.total} hasil untuk “${query}”`
                 : `${pagination.total} data`}
+              {status === "LENGKAP"
+                ? " lengkap"
+                : status === "BELUM"
+                  ? " belum lengkap"
+                  : ""}
               {" · "}
               {activeUnit?.label || labelUnit(activeUnit?.value)}
             </p>
@@ -1344,6 +1439,9 @@ export default function PenyerahanAgunanLunasPage() {
                             {formatNomorBast(item)}
                           </span>
                         </div>
+                        {!item.dokumen_path ? (
+                          <TandaBelumBukti className="mt-1.5" />
+                        ) : null}
 
                         <dl className="mt-2 space-y-1 text-[13px] text-zinc-600">
                           <div className="flex items-center gap-2">
@@ -1368,6 +1466,28 @@ export default function PenyerahanAgunanLunasPage() {
                           </div>
                         </dl>
 
+                        {!item.dokumen_path ? (
+                          <div className="mt-3 flex items-center gap-2">
+                            <MobileAction
+                              label="Detail"
+                              onClick={() => openDetail(item.id)}
+                            >
+                              <Eye className="h-4 w-4" />
+                            </MobileAction>
+                            {isAdmin ? (
+                              <button
+                                type="button"
+                                onClick={() => setEditFoto(item)}
+                                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-3 text-sm font-semibold text-white hover:bg-amber-600"
+                              >
+                                <ImagePlus className="h-4 w-4" />
+                                Unggah bukti
+                              </button>
+                            ) : (
+                              <TandaBelumBukti className="flex-1 justify-center py-2" />
+                            )}
+                          </div>
+                        ) : (
                         <div className="mt-3 grid grid-cols-3 gap-2">
                           <MobileAction
                             label="Detail"
@@ -1389,6 +1509,7 @@ export default function PenyerahanAgunanLunasPage() {
                             <Download className="h-4 w-4" />
                           </MobileAction>
                         </div>
+                        )}
 
                         {isAdmin && (
                           <button
@@ -1480,6 +1601,9 @@ export default function PenyerahanAgunanLunasPage() {
                           {formatTanggal(item.tanggal_penyerahan)}
                         </td>
                         <td className="px-3 py-3.5 align-middle">
+                          {!item.dokumen_path ? (
+                            <TandaBelumBukti pendek />
+                          ) : (
                           <div
                             className="flex items-center gap-2 text-zinc-600"
                             title={item.nama_file_asli || "Dokumen penyerahan"}
@@ -1494,6 +1618,7 @@ export default function PenyerahanAgunanLunasPage() {
                                 : ""}
                             </span>
                           </div>
+                          )}
                         </td>
                         <td className="py-3.5 pl-3 pr-5 align-middle">
                           <div className="flex justify-end gap-1">
@@ -1503,19 +1628,31 @@ export default function PenyerahanAgunanLunasPage() {
                             >
                               <Eye className="h-4 w-4" />
                             </IconButton>
-                            <IconButton
-                              label={`Preview ${item.nama_debitur}`}
-                              onClick={() => previewDocument(item)}
-                              disabled={previewLoading}
-                            >
-                              <FileText className="h-4 w-4" />
-                            </IconButton>
-                            <IconButton
-                              label={`Unduh ${item.nama_debitur}`}
-                              onClick={() => downloadDocument(item)}
-                            >
-                              <Download className="h-4 w-4" />
-                            </IconButton>
+                            {item.dokumen_path ? (
+                              <>
+                                <IconButton
+                                  label={`Preview ${item.nama_debitur}`}
+                                  onClick={() => previewDocument(item)}
+                                  disabled={previewLoading}
+                                >
+                                  <FileText className="h-4 w-4" />
+                                </IconButton>
+                                <IconButton
+                                  label={`Unduh ${item.nama_debitur}`}
+                                  onClick={() => downloadDocument(item)}
+                                >
+                                  <Download className="h-4 w-4" />
+                                </IconButton>
+                              </>
+                            ) : isAdmin ? (
+                              <IconButton
+                                label={`Unggah bukti ${item.nama_debitur}`}
+                                onClick={() => setEditFoto(item)}
+                                className="text-amber-700 hover:bg-amber-50"
+                              >
+                                <ImagePlus className="h-4 w-4" />
+                              </IconButton>
+                            ) : null}
                             {isAdmin && (
                               <IconButton
                                 label={`Hapus ${item.nama_debitur}`}
@@ -1634,6 +1771,17 @@ export default function PenyerahanAgunanLunasPage() {
               </div>
             ) : detail ? (
               <>
+                {!detail.dokumen_path ? (
+                  <div className="mx-4 mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 sm:mx-6">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <p>
+                      <strong>Bukti belum diunggah.</strong>{" "}
+                      {isAdmin
+                        ? "Tekan “Unggah bukti” untuk menambahkan foto. Tanda ini hilang setelah bukti tersimpan."
+                        : "Admin perlu mengunggah foto bukti penyerahan."}
+                    </p>
+                  </div>
+                ) : null}
                 <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:p-6">
                   <DetailField
                     label="Nama Debitur"
@@ -1755,6 +1903,18 @@ export default function PenyerahanAgunanLunasPage() {
                       Edit foto bukti
                     </button>
                   ) : null}
+                  {isAdmin && !detail.dokumen_path ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditFoto(detail)}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-semibold text-white"
+                    >
+                      <ImagePlus className="h-4 w-4" />
+                      Unggah bukti
+                    </button>
+                  ) : null}
+                  {detail.dokumen_path ? (
+                  <>
                   <button
                     type="button"
                     onClick={() => previewDocument(detail)}
@@ -1772,6 +1932,8 @@ export default function PenyerahanAgunanLunasPage() {
                     <Download className="h-4 w-4" />
                     Unduh PDF
                   </button>
+                  </>
+                  ) : null}
                 </div>
               </>
             ) : null}
@@ -1785,11 +1947,19 @@ export default function PenyerahanAgunanLunasPage() {
           ambilUrl={getSignedUrl}
           onClose={() => setEditFoto(null)}
           onTersimpan={(baru, peringatan) => {
+            const tadinyaKosong = !editFoto?.dokumen_path;
+            if (tadinyaKosong) setJumlahBelum((n) => Math.max(0, n - 1));
             listCache.clear();
             extraCache.delete(baru.id);
             setData((rows) => rows.map((r) => (r.id === baru.id ? { ...r, ...baru } : r)));
             setDetail((cur) => (cur && cur.id === baru.id ? { ...cur, ...baru } : cur));
             setEditFoto(null);
+            if (tadinyaKosong) {
+              if (status === "BELUM")
+                setData((rows) => rows.filter((r) => r.id !== baru.id));
+              showToast(`Bukti tersimpan (${baru.jumlah_foto} foto). Data sudah lengkap.`);
+              return;
+            }
             showToast(
               peringatan
                 ? `Foto bukti diperbarui (${baru.jumlah_foto} foto), tapi PDF lama belum terhapus dari penyimpanan.`

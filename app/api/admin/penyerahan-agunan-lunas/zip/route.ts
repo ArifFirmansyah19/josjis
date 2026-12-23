@@ -134,6 +134,10 @@ export async function POST(request: NextRequest) {
       return fail("Anda tidak memiliki akses ke salah satu dokumen.", 403);
     }
 
+    if (!records.some((record) => Boolean(record.dokumen_path))) {
+      return fail("Data yang dipilih belum punya bukti yang diunggah.", 400);
+    }
+
     // Semua PDF dimasukkan ke dalam satu folder utama ZIP.
     const zip = new JSZip();
     const rootFolder = zip.folder("Kumpulan Penyerahan Agunan Debitur");
@@ -143,7 +147,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Urutkan secara konsisten berdasarkan nama debitur.
-    const sortedRecords = [...records].sort((a, b) =>
+    const sortedRecords = [...records]
+      .filter((r) => Boolean(r.dokumen_path))
+      .sort((a, b) =>
       String(a.nama_debitur ?? "").localeCompare(
         String(b.nama_debitur ?? ""),
         "id",
@@ -153,12 +159,7 @@ export async function POST(request: NextRequest) {
     for (const record of sortedRecords) {
       const dokumenPath = record.dokumen_path;
 
-      if (!dokumenPath) {
-        return fail(
-          `Lokasi dokumen ${record.nama_debitur || "debitur"} tidak ditemukan.`,
-          500,
-        );
-      }
+      if (!dokumenPath) continue;
 
       const { data: file, error: downloadError } = await supabaseAdmin.storage
         .from(BUCKET)

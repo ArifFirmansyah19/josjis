@@ -20,7 +20,8 @@ const judulKata = (v) =>
 export default function EditFotoBukti({ detail, ambilUrl, onClose, onTersimpan }) {
   const pindah = detail?.jenis === "PINDAH_PINJAMAN";
   const [foto, setFoto] = useState([]);
-  const [memuat, setMemuat] = useState("Membuka PDF...");
+  const baru = !detail?.dokumen_path;
+  const [memuat, setMemuat] = useState(baru ? "" : "Membuka PDF...");
   const [kompres, setKompres] = useState(0);
   const [simpan, setSimpan] = useState("");
   const [galat, setGalat] = useState("");
@@ -37,6 +38,12 @@ export default function EditFotoBukti({ detail, ambilUrl, onClose, onTersimpan }
   useEffect(() => {
     let batal = false;
     const urls = urlRef.current;
+    if (!detail.dokumen_path) {
+      return () => {
+        urls.forEach((u) => URL.revokeObjectURL(u));
+        urls.clear();
+      };
+    }
     (async () => {
       try {
         const url = await ambilUrl(detail.dokumen_path);
@@ -120,10 +127,10 @@ export default function EditFotoBukti({ detail, ambilUrl, onClose, onTersimpan }
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
       <LapisKembali tutup={() => !simpan && onClose()} />
-      <section role="dialog" aria-modal="true" aria-label="Edit foto bukti" className="flex max-h-[100dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
+      <section role="dialog" aria-modal="true" aria-label={baru ? "Unggah foto bukti" : "Edit foto bukti"} className="flex max-h-[100dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-h-[92vh] sm:rounded-2xl">
         <div className="flex items-start gap-3 border-b border-zinc-200 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-[#174C40]">Edit foto bukti</p>
+            <p className="text-xs font-semibold text-[#174C40]">{baru ? "Unggah foto bukti" : "Edit foto bukti"}</p>
             <h2 className="break-words text-base font-bold text-zinc-900">{detail.nama_debitur}</h2>
             <p className="text-xs text-zinc-500">
               {foto.length} foto{foto.length ? ` · perkiraan ${ukuran(total)}` : ""} · maksimal {MAX_FOTO}
@@ -210,7 +217,7 @@ export default function EditFotoBukti({ detail, ambilUrl, onClose, onTersimpan }
         </div>
 
         <div className="flex items-center gap-2 border-t border-zinc-200 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
-          <p className="min-w-0 flex-1 text-xs text-zinc-500">{simpan || "PDF bukti lama diganti dengan susunan foto ini."}</p>
+          <p className="min-w-0 flex-1 text-xs text-zinc-500">{simpan || (baru ? "Foto digabung jadi satu PDF bukti." : "PDF bukti lama diganti dengan susunan foto ini.")}</p>
           <button type="button" onClick={onClose} disabled={Boolean(simpan)} className="h-11 shrink-0 rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700">
             Batal
           </button>
