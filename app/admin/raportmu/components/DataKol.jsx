@@ -25,7 +25,8 @@ import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
 import { useRouter } from "next/navigation";
 import { KIRIM_LMAP, simpanKiriman } from "@/lib/agunan-teks";
 import { KOL_LEBIH_1 } from "@/lib/raportmu-lokal";
-import { kunciCeklis, useCeklis } from "@/lib/ceklis";
+import { hariIniWib, kunciCeklis, useCentangOtomatis, useCeklis } from "@/lib/ceklis";
+import { simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
 import { CATEGORY_GROUPS, CATEGORY_LABEL, cekKategoriMassal, simpanKategoriMassal } from "@/lib/upgrade-kategori";
 import { daftarUnit, gabungLabelUnit, labelUnit } from "@/lib/unit";
 
@@ -278,7 +279,7 @@ export default function DataKol() {
   const [selectedItem, setSelectedItem] = useState(null);
   const [advis, setAdvis] = useState(null);
   // ceklis sama dengan tab Kol > 1 di Laporan Upgrade
-  const [dipilih, pilihBaris] = useCeklis("DUA_A");
+  const [dipilih, pilihBaris] = useCeklis("DUA_A", hariIniWib());
   const [statusBaris, setStatusBaris] = useState({});
   const [konfirmasi, setKonfirmasi] = useState(false);
   const { activeUnit } = useUnit();
@@ -478,6 +479,17 @@ export default function DataKol() {
     .flatMap((group) => group.rows)
     .filter((item) => dipilih.has(item.ceklis));
 
+  // debitur yang sudah upgrade (termasuk dari AGF Cukup / AGF Kurang) ikut tercentang
+  useCentangOtomatis(
+    "DUA_A",
+    hariIniWib(),
+    groupedRows
+      .flatMap((group) => group.rows)
+      .filter((item) => statusBaris[item.key] && statusBaris[item.key] !== "Perlu diperiksa")
+      .map((item) => item.ceklis),
+    pilihBaris,
+  );
+
   const kata = cari.trim().toLowerCase();
   const saring = Boolean(unitF || mksF || kolF || kata);
   const cocok = (item, kol = kolF) =>
@@ -511,6 +523,19 @@ export default function DataKol() {
       })),
       kategori,
     );
+    // status sama di AGF Cukup, AGF Kurang, dan Laporan Upgrade untuk nomor rekening yang sama
+    const perUnit = new Map();
+    pilihan.forEach((item) => {
+      if (!perUnit.has(item.unitId)) perUnit.set(item.unitId, []);
+      perUnit.get(item.unitId).push(item.row?.[5]);
+    });
+    for (const [unitId, rekening] of perUnit) {
+      try {
+        await simpanUpgradeTerpadu({ unitId, rekening, kategori });
+      } catch (err) {
+        if (err?.code !== "PGRST202" && !/upgrade_terpadu/.test(err?.message || "")) throw err;
+      }
+    }
     setStatusBaris((cur) => ({
       ...cur,
       ...Object.fromEntries(pilihan.map((item) => [item.key, CATEGORY_LABEL[kategori]])),

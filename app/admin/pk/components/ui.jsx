@@ -493,6 +493,7 @@ function displayValue(field, raw) {
     if (!Number.isFinite(n)) return String(raw);
     return field.type === "money" ? rupiah(n) : `${angka(n)}${field.unit ? ` ${field.unit}` : ""}`;
   }
+  if (field.type === "number" && field.pad) return String(raw).replace(/\D/g, "").padStart(field.pad, "0");
   if (field.type === "number") return angka(raw);
   if (field.type === "date" && field.dmy) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw));

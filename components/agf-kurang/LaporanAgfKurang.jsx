@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PilihKelompok from "@/components/PilihKelompok";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCheck, CheckCircle2, Download, FileSpreadsheet, FileText, Loader2, Save, Search, Upload } from "lucide-react";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
@@ -201,6 +202,7 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
   const [cari, setCari] = useState("");
   const [mks, setMks] = useState("");
   const [saring, setSaring] = useState("");
+  const [kelompok, setKelompok] = useState("SEMUA");
 
   const muat = useCallback(async () => {
     setGalat("");
@@ -296,10 +298,14 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
       return (
         (!mks || b.t.mks === mks) &&
         (!saring || (saring === "BELUM" ? !s : s === saring)) &&
+        (kelompok === "SEMUA" ||
+          (kelompok === "SUDAH" && s === "UPGRADE KOL 1") ||
+          (kelompok === "BELUM" && s !== "UPGRADE KOL 1") ||
+          (kelompok === "DICENTANG" && dipilih.has(b.id))) &&
         (!kata || [b.t.nama, b.t.rekening, b.t.cif, b.t.rekeningAgf].some((v) => v.toLowerCase().includes(kata)))
       );
     });
-  }, [baris, isi, mks, saring, cari]);
+  }, [baris, isi, mks, saring, cari, kelompok, dipilih]);
   const hitung = (s) => (baris || []).filter((b) => (isi[b.id]?.status || "") === s).length;
   const terpilih = (baris || []).filter((b) => dipilih.has(b.id));
   const angkaBaris = (b, judul) => {
@@ -571,6 +577,16 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
             </section>
           ) : (
             <>
+              <PilihKelompok
+                nilai={kelompok}
+                onUbah={setKelompok}
+                opsi={[
+                  ["SEMUA", "Semua", baris.length],
+                  ["SUDAH", "Sudah update", hitung("UPGRADE KOL 1")],
+                  ["BELUM", "Belum update", baris.length - hitung("UPGRADE KOL 1")],
+                  ...(bisaProses ? [["DICENTANG", "Dicentang", terpilih.length]] : []),
+                ]}
+              />
               <div className="flex flex-col gap-2 sm:flex-row">
                 <select value={saring} onChange={(e) => setSaring(e.target.value)} aria-label="Saring isian" className={`${isian} sm:w-48`}>
                   <option value="">Semua isian</option>

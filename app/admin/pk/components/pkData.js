@@ -468,8 +468,14 @@ export function standarBiaya(jenis, limit) {
   };
 }
 
+/** Nomor surat keluar ditulis 4 digit dengan nol di depan: 678 / 0678 -> 0678. */
+export function nomorSurat4(nomor) {
+  const t = String(nomor ?? "").replace(/\D/g, "");
+  return t ? t.padStart(4, "0") : "";
+}
+
 export function buildNomorPk(nomor, jenis, tahun) {
-  return `${NOMOR_PK_PREFIX}/${nomor}/${String(jenis || "").toUpperCase()}/${tahun}`;
+  return `${NOMOR_PK_PREFIX}/${nomorSurat4(nomor)}/${String(jenis || "").toUpperCase()}/${tahun}`;
 }
 
 /* ---------- cache modul ---------- */

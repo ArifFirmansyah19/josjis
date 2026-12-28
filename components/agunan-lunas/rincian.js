@@ -161,7 +161,7 @@ export function teksAgunan(item) {
   const a = normAgunan(item);
   let t = `${labelJenis(a.jenis)} No. ${bersih(a.nomor) || "..."}`;
   if (!isBpkb(a) && a.desa) t += `/${kapital(a.desa)}`;
-  if (a.atas_nama) t += ` an. ${bersih(a.atas_nama)}`;
+  if (a.atas_nama) t += ` an. ${kapital(a.atas_nama)}`;
   if (!isBpkb(a) && a.luas) t += ` luas ${angkaRibuan(a.luas)} M2`;
   return t;
 }
@@ -186,7 +186,7 @@ export function siapSimpanAgunan(list, adaHt) {
         peran: a.peran,
         jenis: a.jenis,
         nomor: bersih(a.nomor),
-        atas_nama: bersih(a.atas_nama),
+        atas_nama: kapital(a.atas_nama),
         luas: bpkb ? "" : bersih(a.luas).replace(/[^\d,]/g, ""),
         tanggal_pembukuan: bersih(a.tanggal_pembukuan),
         desa: bpkb ? "" : kapital(a.desa),

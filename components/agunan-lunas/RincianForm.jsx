@@ -163,24 +163,11 @@ export function PihakLainEditor({ form, change }) {
   };
   const adaPasangan = String(form.nama_pasangan || "").trim();
   const ubah = (i, patch) => change("pihak_lain", list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+  const tambahPihak = () =>
+    change("pihak_lain", [...list, { nama: "", nik: "", hubungan: "", alamat: emptyAlamat(SUMBER.DEBITUR) }]);
   return (
     <section>
-      <Judul
-        icon={Users}
-        aksi={
-          <button
-            type="button"
-            onClick={() =>
-              change("pihak_lain", [...list, { nama: "", nik: "", hubungan: "", alamat: emptyAlamat(SUMBER.DEBITUR) }])
-            }
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <Plus size={14} /> Tambah Pihak
-          </button>
-        }
-      >
-        Pihak Lain Terkait
-      </Judul>
+      <Judul icon={Users}>Pihak Lain Terkait</Judul>
       {list.length === 0 ? (
         <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400">
           Belum ada pihak lain (misal pemilik agunan, ayah/ibu debitur).
@@ -230,6 +217,14 @@ export function PihakLainEditor({ form, change }) {
           ))}
         </div>
       )}
+      {/* tombol di bawah data terakhir, tidak perlu menggulir ke atas */}
+      <button
+        type="button"
+        onClick={tambahPihak}
+        className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+      >
+        <Plus size={15} /> {list.length ? "Tambah Pihak Lain" : "Tambah Pihak"}
+      </button>
       <datalist id="hubungan-pihak-lain">
         {HUBUNGAN_PIHAK.map((h) => (
           <option key={h} value={h} />
@@ -312,7 +307,7 @@ export function AgunanEditor({ form, change }) {
                   className="col-span-2"
                   label="Atas nama"
                   value={a.atas_nama}
-                  onChange={(v) => ubah(i, { atas_nama: v })}
+                  onChange={(v) => ubah(i, { atas_nama: kapitalLive(v) })}
                   placeholder="Sesuai yang tertulis di dokumen"
                 />
                 <Isian

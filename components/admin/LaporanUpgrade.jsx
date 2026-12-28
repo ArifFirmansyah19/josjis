@@ -28,7 +28,7 @@ import { useUnit } from "@/components/UnitContext";
 import { LapisKembali } from "@/lib/kembali";
 import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlokir";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
-import { kunciCeklis, useCeklis } from "@/lib/ceklis";
+import { hariIniWib, kunciCeklis, useCentangOtomatis, useCeklis } from "@/lib/ceklis";
 import {
   CATEGORY_GROUPS,
   CATEGORY_LABEL,
@@ -617,8 +617,8 @@ function LaporanUpgradePage({ pengawas = false }) {
   const [error, setError] = useState("");
   const [detailRowKey, setDetailRowKey] = useState("");
   const [template, setTemplate] = useState("1");
-  // ceklis 2A sama dengan tabel 2A di RaportMU; ceklis Easycall terpisah
-  const [ceklis2A, pilih2A] = useCeklis("DUA_A");
+  // ceklis 2A sama dengan tabel 2A di RaportMU; ceklis Easycall terpisah. Ceklis hanya berlaku hari ini.
+  const [ceklis2A, pilih2A] = useCeklis("DUA_A", hariIniWib());
   const [ceklisEc, pilihEc] = useCeklis("EASYCALL", getJakartaDate());
 
   const today = getJakartaDate();
@@ -945,8 +945,9 @@ function LaporanUpgradePage({ pengawas = false }) {
   // Potensi DG H+1 masih kol 1, jadi dihitung terpisah di ringkasan (template tetap menghitungnya)
   const rowsLaporan = useMemo(() => allRows.filter((row) => !row.potensi), [allRows]);
 
+  // satu nomor rekening dihitung 1 NoA walau muncul di beberapa data
   const summary = useMemo(
-    () => getSummary(rowsLaporan, selections),
+    () => getSummary(satukanDebitur(rowsLaporan, selections), selections),
     [rowsLaporan, selections],
   );
   const summaryPotensi = useMemo(() => getSummary(potensiRows, selections), [potensiRows, selections]);
@@ -1053,6 +1054,19 @@ function LaporanUpgradePage({ pengawas = false }) {
     pilih2A(kunci("DUA_A"), aktif);
     pilihEc(kunci("EASYCALL"), aktif);
   };
+
+  // debitur yang sudah upgrade (termasuk dari AGF Cukup / AGF Kurang) ikut tercentang
+  const kunciUpgrade = (sumber) =>
+    allRows
+      .filter((row) => row.sumber_data === sumber && row.ceklis)
+      .filter((row) => {
+        const s = getSelection(row, selections);
+        return Boolean(s.kategori) && !s.perlu_diperiksa;
+      })
+      .map((row) => row.ceklis);
+  const hariIni = hariIniWib();
+  useCentangOtomatis("DUA_A", hariIni, kunciUpgrade("DUA_A"), pilih2A);
+  useCentangOtomatis("EASYCALL", hariIni, kunciUpgrade("EASYCALL"), pilihEc);
 
   const terpilih = allRows.filter(tercentang);
   const semuaTercentang =

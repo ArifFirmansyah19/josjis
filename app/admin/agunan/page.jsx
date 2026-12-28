@@ -1837,7 +1837,7 @@ function BundelExportModal({
               Unduh Data per Bundel dalam Tabel
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Pilih nomor bundel untuk mengunduh PDF (Save as PDF) atau tabel
+              Pilih nomor bundel untuk mengunduh PDF atau tabel
               Excel (.xlsx).
             </p>
           </div>
@@ -2056,9 +2056,8 @@ function OpnameModal({ unit, staffOptions, onClose, onPrint }) {
               Proses Opname Agunan Aktif
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              {unitLabel}. PDF A4 mengikuti format laporan Stock Opname Agunan
-              Kredit Mikro. Setelah dibuka, pilih Save as PDF / Simpan sebagai
-              PDF.
+              {unitLabel}. Satu laporan Stock Opname Agunan Kredit Mikro:
+              Agunan di Cabang (agunan aktif) dan Agunan Lunas. PDF langsung terunduh.
             </p>
           </div>
           <button
@@ -2839,7 +2838,7 @@ export default function AgunanAktifPage() {
     }
   }
 
-  function printBundelPdf(bundelValue) {
+  async function printBundelPdf(bundelValue) {
     const target = String(bundelValue ?? "").trim();
     if (!target) return notifyErr("Pilih bundel terlebih dahulu.");
 
@@ -2851,96 +2850,22 @@ export default function AgunanAktifPage() {
       return notifyErr(`Tidak ada data untuk Bundel ${target}.`);
     }
 
-    const escapeHtml = (value) =>
-      String(value ?? "-").replace(
-        /[&<>"']/g,
-        (char) =>
-          ({
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#39;",
-          })[char],
-      );
-
-    const unitLabel = namaUnitSurat(unitCode).toUpperCase();
-    const tanggalCetak = new Intl.DateTimeFormat("id-ID", {
-      day: "2-digit",
-      month: "long",
-      year: "numeric",
-    }).format(new Date());
-
-    const tableRowsHtml = rowsForBundel
-      .map(
-        (item, index) => `<tr>
-        <td class="col-no">${index + 1}</td>
-        <td class="col-nama">${escapeHtml(item.nama_debitur)}</td>
-        <td class="col-rek">${escapeHtml(item.nomor_rekening_pinjaman)}</td>
-        <td class="col-dok">${escapeHtml(formatJaminanDanMoral(item))}</td>
-        <td class="col-mks">${escapeHtml(item.nama_mks)}</td>
-      </tr>`,
-      )
-      .join("");
-
-    const html = `<!doctype html>
-<html lang="id">
-<head>
-<meta charset="utf-8">
-<title>Agunan Aktif Bundel ${escapeHtml(target)} - ${escapeHtml(unitCode)}</title>
-<style>
-  @page { size: A4 portrait; margin: 14mm 12mm; }
-  * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 9pt; margin: 0; }
-  .header { margin-bottom: 14px; border-bottom: 1.5px solid #222; padding-bottom: 8px; }
-  .header h1 { font-size: 13pt; margin: 0 0 3px; font-weight: 700; }
-  .meta { font-size: 9.5pt; color: #333; line-height: 1.4; }
-  table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.5pt; margin-top: 10px; }
-  th, td { border: 1px solid #333; padding: 5px 6px; vertical-align: top; overflow-wrap: anywhere; }
-  th { background: #f1f5f9; font-weight: 700; text-align: center; }
-  .col-no { width: 6%; text-align: center; }
-  .col-nama { width: 22%; }
-  .col-rek { width: 18%; text-align: center; font-variant-numeric: tabular-nums; }
-  .col-dok { width: 38%; }
-  .col-mks { width: 16%; }
-  .footer-info { margin-top: 10px; font-size: 8.5pt; color: #444; }
-  @media print { thead { display: table-header-group; } tr { page-break-inside: avoid; } }
-</style>
-</head>
-<body>
-  <div class="header">
-    <h1>DAFTAR AGUNAN AKTIF (BELUM LUNAS) — BUNDEL ${escapeHtml(target)}</h1>
-    <div class="meta">
-      <div><strong>Unit:</strong> ${escapeHtml(unitLabel)} (${escapeHtml(unitCode)})</div>
-      <div><strong>Tanggal Cetak:</strong> ${escapeHtml(tanggalCetak)}</div>
-    </div>
-  </div>
-
-  <table>
-    <thead>
-      <tr>
-        <th class="col-no">NO</th>
-        <th class="col-nama">NAMA</th>
-        <th class="col-rek">NO. REKENING PINJAMAN</th>
-        <th class="col-dok">JAMINAN UTAMA / MORAL OBLIGASI</th>
-        <th class="col-mks">NAMA MKS</th>
-      </tr>
-    </thead>
-    <tbody>${tableRowsHtml}</tbody>
-  </table>
-
-  <div class="footer-info">Total data Bundel ${escapeHtml(target)}: ${rowsForBundel.length}</div>
-  <script>window.onload = () => setTimeout(() => { window.focus(); window.print(); }, 400);</script>
-</body>
-</html>`;
-
-    const printWindow = window.open("", "_blank", "width=1000,height=800");
-    if (!printWindow) {
-      return notifyErr("Izinkan pop-up browser untuk mengunduh/mencetak PDF.");
+    try {
+      const { unduhPdfBundel } = await import("../agunan-lunas/unduhPdf");
+      await unduhPdfBundel({
+        rows: rowsForBundel,
+        bundel: target,
+        judul: "DAFTAR AGUNAN AKTIF (BELUM LUNAS)",
+        unitLabel: namaUnitSurat(unitCode).toUpperCase(),
+        unitCode,
+        tanggalCetak: new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "long", year: "numeric" }).format(new Date()),
+        jaminanTeks: formatJaminanDanMoral,
+        namaFile: `Agunan-Aktif-${unitCode}-Bundel-${target}-${localDateStamp()}.pdf`,
+      });
+      showToast(`PDF Bundel ${target} diunduh (${rowsForBundel.length} data).`);
+    } catch (err) {
+      notifyErr(friendlyError(err, "PDF gagal dibuat."));
     }
-    printWindow.document.open();
-    printWindow.document.write(html);
-    printWindow.document.close();
   }
 
   async function createMksImage(mksFilter) {
@@ -3094,7 +3019,7 @@ export default function AgunanAktifPage() {
     }
   }
 
-  function printOpname({ pemeriksa, jabatan, petugasId, tanggal }) {
+  async function printOpname({ pemeriksa, jabatan, petugasId, tanggal }) {
     const selectedStaff = opnameOptions.find(
       (person) => person.id === petugasId,
     );
@@ -3104,132 +3029,44 @@ export default function AgunanAktifPage() {
       );
     }
 
-    const escapeHtml = (value) =>
-      String(value ?? "-").replace(
-        /[&<>"']/g,
-        (char) =>
-          ({
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#39;",
-          })[char],
-      );
-
-    const unitLabel = namaUnitSurat(unitCode).toUpperCase();
-    const dateObject = new Date(`${tanggal}T00:00:00`);
     const formattedDate = new Intl.DateTimeFormat("id-ID", {
       weekday: "long",
       day: "2-digit",
       month: "long",
       year: "numeric",
     })
-      .format(dateObject)
+      .format(new Date(`${tanggal}T00:00:00`))
       .toUpperCase();
-
-    const sortedRows = [...data].sort(compareNomorUrutDesc);
-
-    const rows = sortedRows
-      .map((item, index) => {
-        const documentText = [item.jaminan_utama, item.moral_obligasi]
-          .map((value) => String(value || "").trim())
-          .filter(Boolean)
-          .join(" / ");
-        return `<tr>
-        <td class="number">${index + 1}</td>
-        <td>${escapeHtml(item.nama_debitur)}</td>
-        <td class="account">${escapeHtml(item.nomor_rekening_pinjaman)}</td>
-        <td class="document">${escapeHtml(documentText || "-")}</td>
-      </tr>`;
-      })
-      .join("");
 
     const mkaTitle =
       selectedStaff.tipe === "MKA"
         ? `MKA ${namaPendekUnit(unitCode).toUpperCase()}`
         : "ADMIN UNIT";
 
-    const html = `<!doctype html>
-<html lang="id">
-<head>
-<meta charset="utf-8">
-<title>Laporan Stock Opname Agunan Kredit Mikro - ${unitCode}</title>
-<style>
-  @page { size: A4 portrait; margin: 13mm 12mm; }
-  * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 9pt; }
-  .heading { text-align: center; line-height: 1.25; margin-bottom: 16px; }
-  .heading h1 { font-size: 14pt; margin: 0 0 4px; font-weight: 700; }
-  .heading .unit-mikro { font-size: 11pt; font-weight: 700; }
-  .heading .branch, .heading .area, .heading .date { font-size: 10pt; margin-top: 2px; }
-  .section-title { font-weight: 700; font-size: 10pt; margin: 13px 0 5px; }
-  .section-dash { margin: 0 0 5px; }
-  table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.5pt; }
-  th, td { border: 1px solid #333; padding: 5px 6px; vertical-align: top; overflow-wrap: anywhere; }
-  th { text-align: center; font-weight: 700; }
-  .number { width: 6%; text-align: center; }
-  .debtor { width: 25%; }
-  .account { width: 22%; text-align: center; font-variant-numeric: tabular-nums; }
-  .document { width: 47%; }
-  .signature-title { font-weight: 700; margin-top: 22px; margin-bottom: 3px; }
-  .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; text-align: center; margin-top: 10px; page-break-inside: avoid; }
-  .signature { min-height: 105px; }
-  .signature .role { font-weight: 700; margin-top: 2px; }
-  .signature .name { margin-top: 68px; font-weight: 700; text-decoration: underline; }
-  .signature .position { margin-top: 3px; font-size: 8.5pt; }
-  @media print { thead { display: table-header-group; } tr { page-break-inside: avoid; } }
-</style>
-</head>
-<body>
-  <header class="heading">
-    <h1>LAPORAN STOCK OPNAME AGUNAN KREDIT MIKRO</h1>
-    <div class="unit-mikro">UNIT MIKRO</div>
-    <div class="branch">${escapeHtml(unitLabel)}</div>
-    <div class="area">AREA JAMBI</div>
-    <div class="date">${escapeHtml(formattedDate)}</div>
-  </header>
-
-  <div class="section-title">AGUNAN DI CABANG</div>
-  <div class="section-dash">-</div>
-  <div class="section-title">AGUNAN AKTIF (BELUM LUNAS)</div>
-
-  <table>
-    <thead>
-      <tr>
-        <th class="number">NO</th>
-        <th class="debtor">NAMA DEBITUR</th>
-        <th class="account">NO REKENING</th>
-        <th class="document">DOKUMEN</th>
-      </tr>
-    </thead>
-    <tbody>${rows}</tbody>
-  </table>
-
-  <div class="signature-title">DIPERIKSA OLEH:</div>
-  <div class="signatures">
-    <div class="signature">
-      <div class="role">PETUGAS PEMERIKSA</div>
-      <div class="name">${escapeHtml(pemeriksa)}</div>
-      <div class="position">${escapeHtml(jabatan)}</div>
-    </div>
-    <div class="signature">
-      <div class="role">${escapeHtml(mkaTitle)}</div>
-      <div class="name">${escapeHtml(selectedStaff.nama)}</div>
-      <div class="position">${escapeHtml(selectedStaff.jabatan || selectedStaff.tipe)}</div>
-    </div>
-  </div>
-  <script>window.onload = () => setTimeout(() => { window.focus(); window.print(); }, 500);</script>
-</body>
-</html>`;
-
-    const printWindow = window.open("", "_blank", "width=1000,height=800");
-    if (!printWindow)
-      return notifyErr("Izinkan pop-up browser untuk mencetak form opname.");
-    printWindow.document.open();
-    printWindow.document.write(html);
-    printWindow.document.close();
-    setShowOpname(false);
+    try {
+      const [{ unduhPdfOpname }, { ambilDataOpname }] = await Promise.all([
+        import("../agunan-lunas/unduhPdf"),
+        import("../agunan-lunas/opnameData"),
+      ]);
+      // satu laporan: agunan aktif (di cabang) dan agunan lunas
+      const { cabang, lunas } = await ambilDataOpname(unitCode);
+      await unduhPdfOpname({
+        cabang,
+        lunas,
+        unitLabel: namaUnitSurat(unitCode).toUpperCase(),
+        tanggalTeks: formattedDate,
+        pemeriksa,
+        jabatan,
+        judulPetugas: mkaTitle,
+        petugas: selectedStaff.nama,
+        jabatanPetugas: selectedStaff.jabatan || selectedStaff.tipe,
+        namaFile: `Stock-Opname-Agunan-${unitCode}-${tanggal}.pdf`,
+      });
+      showToast("Laporan stock opname diunduh.");
+      setShowOpname(false);
+    } catch (err) {
+      notifyErr(friendlyError(err, "PDF stock opname gagal dibuat."));
+    }
   }
 
   function editSelected() {

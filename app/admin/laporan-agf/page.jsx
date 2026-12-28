@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PilihKelompok from "@/components/PilihKelompok";
 import {
   AlertTriangle,
   Check,
@@ -263,6 +264,7 @@ function LaporanAgfPage() {
   const [jenis, setJenis] = useState("");
   const [kol, setKol] = useState("");
   const [statusF, setStatusF] = useState("");
+  const [kelompok, setKelompok] = useState("SEMUA");
   const [urut, setUrut] = useState("bade");
   const [page, setPage] = useState(1);
 
@@ -345,7 +347,7 @@ function LaporanAgfPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [q, jenis, kol, statusF, urut]);
+  }, [q, jenis, kol, statusF, urut, kelompok]);
 
   /* ----- turunan ----- */
   const daftarKol = useMemo(
@@ -359,6 +361,8 @@ function LaporanAgfPage() {
       if (jenis && r.jenis_kredit !== jenis) return false;
       if (kol && r.kol !== kol) return false;
       if (statusF && r.status !== statusF) return false;
+      if (kelompok === "SUDAH" && !sudahUpgrade(r)) return false;
+      if (kelompok === "BELUM" && sudahUpgrade(r)) return false;
       if (!kata) return true;
       return [r.nama_debitur, r.rekening_pinjaman, r.rek_agf, r.mks, r.produk].some((v) =>
         String(v || "").toLowerCase().includes(kata),
@@ -373,7 +377,7 @@ function LaporanAgfPage() {
       return Number(b.bade) - Number(a.bade);
     });
     return hasil;
-  }, [rows, q, jenis, kol, statusF, urut]);
+  }, [rows, q, jenis, kol, statusF, urut, kelompok]);
 
   const totalHal = Math.max(1, Math.ceil(tampil.length / PAGE_SIZE));
   const halaman = Math.min(page, totalHal);
@@ -669,6 +673,17 @@ function LaporanAgfPage() {
           ) : null}
         </div>
       </div>
+
+      {/* saring cepat: di AGF Cukup, centang = sudah update */}
+      <PilihKelompok
+        nilai={kelompok}
+        onUbah={setKelompok}
+        opsi={[
+          ["SEMUA", "Semua", rows.length],
+          ["SUDAH", "Sudah update / dicentang", rows.filter(sudahUpgrade).length],
+          ["BELUM", "Belum update", rows.filter((r) => !sudahUpgrade(r)).length],
+        ]}
+      />
 
       {/* filter */}
       <div className="rounded-xl border border-zinc-200 bg-white p-3">

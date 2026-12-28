@@ -12,6 +12,7 @@ import {
   addMonths,
   alokasiNomorPk,
   buildNomorPk,
+  nomorSurat4,
   fetchNomorInfo,
   lepasNomorPk,
   moneyStr,
@@ -79,11 +80,12 @@ const FIELDS = [
     key: "nomor_pk_urut",
     label: "Nomor surat keluar",
     type: "number",
+    pad: 4,
     visible: (v) => !v.nomor_pk_manual,
     auto: (v, ctx) => {
       const tahun = yearOf(v.tanggal_pk);
       const info = tahun ? ctx?.info?.[tahun] : null;
-      return info ? String(info.own ?? info.next) : "";
+      return info ? nomorSurat4(info.own ?? info.next) : "";
     },
     resetLabel: "Pakai nomor berikutnya",
     hint: (v) =>
