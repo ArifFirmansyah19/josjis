@@ -14,12 +14,20 @@ const pilihan =
 
 const STATUS = [
   ["", "Semua"],
+  ["tutupbayar", "Ditutup & sudah bayar"],
+  ["tutupbelumbayar", "Ditutup, belum bayar"],
   ["belum", "Belum ditutup"],
   ["pengajuan", "Pengajuan MKS"],
   ["sudah", "Sudah ditutup"],
 ];
-const cocokStatus = (r, s) =>
-  !s || (s === "sudah" ? sudahDitutup(r) : s === "pengajuan" ? !sudahDitutup(r) && belumDibuka(r) : !sudahDitutup(r) && !belumDibuka(r));
+const cocokStatus = (r, s) => {
+  if (!s) return true;
+  if (s === "sudah") return sudahDitutup(r);
+  if (s === "tutupbayar") return sudahDitutup(r) && Boolean(r.sudah_bayar);
+  if (s === "tutupbelumbayar") return sudahDitutup(r) && !r.sudah_bayar;
+  if (s === "pengajuan") return !sudahDitutup(r) && belumDibuka(r);
+  return !sudahDitutup(r) && !belumDibuka(r);
+};
 const inisial = (nama) =>
   String(nama || "?")
     .trim()
@@ -78,6 +86,7 @@ function DaftarBlokir({ unit }) {
   const [mengunduh, setMengunduh] = useState(false);
   const [dipilih, setDipilih] = useState(() => new Set());
   const [bukaKirim, setBukaKirim] = useState(false);
+  const [kirimSemua, setKirimSemua] = useState(false);
   useCariUrl((teks) => {
     setCari(teks);
     setMks("");
@@ -204,6 +213,16 @@ function DaftarBlokir({ unit }) {
             <p className="text-xs font-medium text-emerald-100/80">{unit.name}</p>
             <h1 className="text-xl font-bold tracking-tight">List Pembukaan Blokir</h1>
           </div>
+          <button
+            type="button"
+            onClick={() => setKirimSemua(true)}
+            disabled={!hasil.length}
+            aria-label="Kirim foto ke WhatsApp per SGP"
+            title="Kirim foto per SGP"
+            className={ikonBtn}
+          >
+            <MessageCircle size={18} />
+          </button>
           <button type="button" onClick={() => setMenuUnduh(true)} disabled={!hasil.length || mengunduh} aria-label="Unduh PDF atau Excel" className={ikonBtn}>
             {mengunduh ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
           </button>
@@ -468,6 +487,7 @@ function DaftarBlokir({ unit }) {
       ) : null}
 
       {bukaKirim && terpilih.length ? <KirimFoto baris={terpilih} unitNama={unit.name} onClose={() => setBukaKirim(false)} /> : null}
+      {kirimSemua && hasil.length ? <KirimFoto baris={hasil} unitNama={unit.name} onClose={() => setKirimSemua(false)} /> : null}
 
       {manual ? (
         <FormBukaBlokir
@@ -587,7 +607,7 @@ function KirimFoto({ baris, unitNama, onClose }) {
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr>
-                  {["No", "Tanggal", "Nama", "Rek. Pinjaman", "Rek. Tabungan", "Blokiran Awal", "Dibuka", "Sekarang", "Status", "Keterangan"].map((h) => (
+                  {["No", "Tanggal", "Nama", "Rek. Pinjaman", "Rek. Tabungan", "Blokiran Awal", "Dibuka", "Sekarang", "Status", "Bayar", "Keterangan"].map((h) => (
                     <th key={h} className={th}>
                       {h}
                     </th>
@@ -606,6 +626,7 @@ function KirimFoto({ baris, unitNama, onClose }) {
                     <td className={`${td} text-right`}>{belumDibuka(r) ? "-" : angka(r.blokiran_dibuka)}</td>
                     <td className={`${td} text-right font-semibold`}>{angka(blokiranSekarang(r))}</td>
                     <td className={td}>{teksStatus(r)}</td>
+                    <td className={td}>{r.sudah_bayar ? "Sudah" : "Belum"}</td>
                     <td className={td}>{r.tujuan_bb || "-"}</td>
                   </tr>
                 ))}
@@ -616,7 +637,7 @@ function KirimFoto({ baris, unitNama, onClose }) {
                   <td className={`${td} text-right font-semibold`}>{angka(total((r) => r.blokiran_awal))}</td>
                   <td className={`${td} text-right font-semibold`}>{angka(total((r) => (belumDibuka(r) ? 0 : r.blokiran_dibuka)))}</td>
                   <td className={`${td} text-right font-semibold`}>{angka(total(blokiranSekarang))}</td>
-                  <td className={td} colSpan={2} />
+                  <td className={td} colSpan={3} />
                 </tr>
               </tbody>
             </table>
@@ -725,7 +746,9 @@ function Detail({ row, admin, unitKode, onClose, onBerubah }) {
               </div>
               <p className="mt-2 text-xs text-zinc-500">
                 {ditutup
-                  ? "Blokiran sudah kembali ke nilai awal. Data ini terhapus otomatis pukul 00.00."
+                  ? row.sudah_bayar
+                    ? "Blokiran sudah ditutup dan sudah bayar. Data ini terhapus otomatis pukul 00.00."
+                    : "Blokiran sudah kembali ke nilai awal. Data baru terhapus otomatis setelah ditandai sudah bayar."
                   : pengajuan
                     ? "Blokiran belum dibuka, masih pengajuan dari MKS."
                     : "Blokiran masih berkurang sebesar nominal yang dibuka."}
@@ -754,7 +777,7 @@ function Detail({ row, admin, unitKode, onClose, onBerubah }) {
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-zinc-500">Hanya catatan untuk pegangan. Tidak mengubah status blokir.</p>
+              <p className="mt-2 text-xs text-zinc-500">Tidak mengubah status blokir. Data terhapus otomatis pukul 00.00 bila sudah ditutup dan sudah bayar.</p>
             </fieldset>
           ) : (
             <TandaBayar sudah={row.sudah_bayar} />

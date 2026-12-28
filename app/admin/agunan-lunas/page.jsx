@@ -592,6 +592,9 @@ function entriFormatLengkap(records) {
     if (form.adaHtSalah) errorsExtra.push(`Ada HT "${form.adaHtSalah}" tidak dikenali. Pilih Ya atau Tidak.`);
     if (form.ada_ht && rec.agunan.length && !rec.agunan.some((a) => a.ht))
       errorsExtra.push('Ada HT = Ya, tetapi tidak ada agunan dengan "Masuk HT = Ya" di sheet Agunan.');
+    const catatan = [];
+    if (form.ada_ht && !rec.agunan.length)
+      catatan.push('Ada HT = Ya, tetapi belum ada baris agunan di sheet Agunan. Data HT belum tersimpan.');
     const d = rec.data;
     const alamatDiisi = ["deb_jalan", "deb_rt", "deb_rw", "deb_desa", "deb_kecamatan", "deb_kabupaten"].some((k) =>
       String(d[k] || "").trim(),
@@ -605,6 +608,7 @@ function entriFormatLengkap(records) {
       statusRaw: d.status_pinjaman,
       form,
       errorsExtra,
+      catatan,
       pihak_lain: rec.pihak,
       pengambil_agunan: parsePeopleCell(d.pengambil_agunan),
       punyaRincian: rec.agunan.length > 0,
@@ -621,7 +625,8 @@ function entriFormatLengkap(records) {
 function validasiImport(entries, { defaultUnit, existingKeys, extraErrors = [] }) {
   const valid = [];
   const updates = [];
-  const errors = [...extraErrors];
+  const errors = extraErrors.filter((e) => !e.info);
+  const catatan = extraErrors.filter((e) => e.info);
   const seen = new Map();
 
   for (const entry of entries) {
@@ -659,6 +664,7 @@ function validasiImport(entries, { defaultUnit, existingKeys, extraErrors = [] }
       continue;
     }
     seen.set(key, rowNo);
+    (entry.catatan || []).forEach((pesan) => catatan.push({ baris: rowNo, pesan, info: true }));
     const { unit_id: _ignored, ...payload } = built.payload;
     const data = {
       rowNo,
@@ -682,17 +688,22 @@ function validasiImport(entries, { defaultUnit, existingKeys, extraErrors = [] }
     else valid.push(data);
   }
 
+  const semua = [...valid, ...updates];
   const counts = {
     total: entries.length,
     valid: valid.length,
     updates: updates.length,
     errors: errors.length,
+    blokir: errors.filter((e) => e.blokir).length,
+    agunan: semua.reduce((n, v) => n + (v.payload.agunan_rinci?.length || 0), 0),
+    ht: semua.filter((v) => v.payload.ada_ht).length,
+    tanpaAgunan: semua.filter((v) => !v.payload.agunan_rinci?.length).length,
     perUnit: kodeUnits()
       .map((k) => [k, valid.filter((v) => v.unitCode === k).length])
       .filter(([, n]) => n > 0),
     outstanding: valid.filter((v) => v.payload.status_pinjaman === "OUTSTANDING").length,
   };
-  return { valid, updates, errors, counts };
+  return { valid, updates, errors, catatan, counts };
 }
 
 /**
@@ -872,14 +883,17 @@ function ConfirmModal({ state, onCancel }) {
 
 function ImportPreviewModal({ preview, progress, onConfirm, onClose, perbarui, setPerbarui }) {
   if (!preview) return null;
-  const { counts, errors, updates, fileName, sheetName } = preview;
-  const jumlahProses = counts.valid + (perbarui ? counts.updates : 0);
+  const { counts, errors, updates, fileName, sheetName, catatan = [] } = preview;
+  const jumlahProses = counts.blokir ? 0 : counts.valid + (perbarui ? counts.updates : 0);
   const result = progress.result;
   const running = progress.running;
   const percent = progress.total
     ? Math.round((progress.done / progress.total) * 100)
     : 0;
-  const issues = errors.map((e) => ({ ...e, tipe: "error" }));
+  const issues = [
+    ...errors.map((e) => ({ ...e, tipe: "error" })),
+    ...catatan.map((e) => ({ ...e, tipe: "info" })),
+  ];
 
   return (
     <div className="fixed inset-0 z-[140] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
@@ -932,6 +946,24 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose, perbarui, s
               .
               {counts.outstanding > 0 &&
                 ` ${counts.outstanding} baris berstatus Belum Lunas tidak akan tampil di daftar ini.`}
+            </p>
+          )}
+          {!result && counts.valid + counts.updates > 0 && (
+            <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+              Rincian agunan terbaca: <b>{counts.agunan}</b> agunan, <b>{counts.ht}</b> debitur ada HT
+              {counts.tanpaAgunan > 0 ? (
+                <>
+                  {" "}· <b className="text-amber-700">{counts.tanpaAgunan} debitur tanpa rincian agunan</b> (cek sheet Agunan bila
+                  seharusnya ada)
+                </>
+              ) : null}
+              .
+            </p>
+          )}
+          {!result && counts.blokir > 0 && (
+            <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+              <b>{counts.blokir} baris agunan / pihak lain belum terhubung ke debitur.</b> Isi kolom &quot;No Debitur&quot; sesuai
+              kolom No di sheet Data Debitur, lalu impor ulang. Data belum disimpan supaya agunannya tidak hilang.
             </p>
           )}
           {counts.updates > 0 && !result && (
@@ -1003,7 +1035,7 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose, perbarui, s
               </div>
             </div>
           )}
-          {!result && jumlahProses === 0 && (
+          {!result && jumlahProses === 0 && !counts.blokir && (
             <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
               Tidak ada baris yang bisa diimpor. Perbaiki file sesuai catatan di
               atas atau gunakan Template Import.

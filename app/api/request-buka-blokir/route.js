@@ -409,9 +409,9 @@ function validateForm(body) {
 }
 
 /* =========================================================
-   BLOKIRAN YANG SUDAH DITUTUP
-   Dihapus dari database setiap pukul 00.00 WIB (pg_cron). Di sini yang
-   ditutup sebelum hari ini juga tidak ditampilkan.
+   BLOKIRAN YANG SUDAH DITUTUP DAN SUDAH BAYAR
+   Dihapus dari database setiap pukul 00.00 WIB (pg_cron) bila keduanya
+   terpenuhi sebelum hari ini. Di sini data seperti itu juga tidak ditampilkan.
 ========================================================= */
 
 function belumLewatHari() {
@@ -419,7 +419,7 @@ function belumLewatHari() {
     `${getJakartaDate()}T00:00:00+07:00`,
   ).toISOString();
 
-  return `status_pengembalian.eq.BELUM,status_pengembalian_at.gte.${awalHari}`;
+  return `status_pengembalian.eq.BELUM,sudah_bayar.eq.false,status_pengembalian_at.gte.${awalHari},sudah_bayar_at.gte.${awalHari}`;
 }
 
 function validateNominal(body) {

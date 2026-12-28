@@ -144,11 +144,6 @@ export function teksAlamat(a) {
     .join(", ");
 }
 
-const BULAN_PENDEK = (v) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ""));
-  return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : String(v || "");
-};
-
 function angkaRibuan(v) {
   const t = String(v ?? "").replace(/[^\d,]/g, "");
   if (!t) return "";
@@ -161,14 +156,13 @@ export function labelJenis(jenis) {
   return JENIS_AGUNAN.find((j) => j.value === jenis)?.label || jenis || "SHM";
 }
 
-/** "SHM No. 123/Desa Mekar Jaya an Budi tgl 01/02/20 Seluas 1.000 M2" */
+/** "SHM No. 141/Lembah Kuamang an. Paidi luas 2.500 m2" */
 export function teksAgunan(item) {
   const a = normAgunan(item);
   let t = `${labelJenis(a.jenis)} No. ${bersih(a.nomor) || "..."}`;
-  if (!isBpkb(a) && a.desa) t += `/Desa ${kapital(a.desa)}`;
-  if (a.atas_nama) t += ` an ${bersih(a.atas_nama)}`;
-  if (a.tanggal_pembukuan) t += ` tgl ${BULAN_PENDEK(a.tanggal_pembukuan)}`;
-  if (!isBpkb(a) && a.luas) t += ` Seluas ${angkaRibuan(a.luas)} M2`;
+  if (!isBpkb(a) && a.desa) t += `/${kapital(a.desa)}`;
+  if (a.atas_nama) t += ` an. ${bersih(a.atas_nama)}`;
+  if (!isBpkb(a) && a.luas) t += ` luas ${angkaRibuan(a.luas)} m2`;
   return t;
 }
 
@@ -229,7 +223,7 @@ const SPLIT = new RegExp(
 );
 
 function tanggalIso(d0, m, y) {
-  const tahun = y.length === 2 ? `20${y}` : y;
+  const tahun = y.length === 2 ? `${Number(y) > 50 ? 19 : 20}${y}` : y;
   const hasil = `${tahun}-${m.padStart(2, "0")}-${d0.padStart(2, "0")}`;
   const d = new Date(Date.UTC(+tahun, +m - 1, +d0));
   return d.getUTCFullYear() === +tahun && d.getUTCMonth() === +m - 1 && d.getUTCDate() === +d0 ? hasil : "";
@@ -253,11 +247,16 @@ export function uraiTeksAgunan(text, peran) {
       const nomor =
         /\bNo\.?\s*:?\s*([\w.-]+)/i.exec(s) || /\bNIB\s+([\d.]+)/i.exec(s);
       if (nomor) a.nomor = nomor[1].replace(/[.,]$/, "");
-      const an = /\b(?:a\.?\s?n\.?|atas\s+nama)\s+(.+?)(?=\s*(?:\/|\btgl\b|\btanggal\b|\bseluas\b|\bdesa\b|$))/i.exec(s);
+      const an = /\b(?:a\.?\s?n\.?|atas\s+nama)\s+(.+?)(?=\s*(?:\/|\btgl\b|\btanggal\b|\b(?:se)?luas\b|\bdesa\b|$))/i.exec(s);
       if (an) a.atas_nama = an[1].trim().replace(/[,;]+$/, "");
       const desa = /\bDesa\s+(.+?)(?=\s*(?:,|\/|\ba\.?n\b|\btgl\b|\bseluas\b|$))/i.exec(s);
       if (desa) a.desa = kapital(desa[1]);
-      const luas = /\bseluas\s*([\d.,]+)/i.exec(s);
+      else {
+        // format "SHM No. 141/Lembah Kuamang an. Paidi"
+        const setelahNomor = /\bNo\.?\s*:?\s*[\w.-]+\s*\/\s*(.+?)(?=\s+(?:a\.?\s?n\b|atas\s+nama\b|(?:se)?luas\b|tgl\b)|$)/i.exec(s);
+        if (setelahNomor) a.desa = kapital(setelahNomor[1]);
+      }
+      const luas = /\b(?:se)?luas\s*([\d.,]+)/i.exec(s);
       if (luas) a.luas = luas[1].replace(/\./g, "");
       const tgl = /\b(?:tgl|tanggal)\.?\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/i.exec(s);
       if (tgl) a.tanggal_pembukuan = tanggalIso(tgl[1], tgl[2], tgl[3]);

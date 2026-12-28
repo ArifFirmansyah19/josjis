@@ -535,7 +535,7 @@ export function tanggalSel(v, XLSX) {
   }
   m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(t);
   if (m) {
-    const y = m[3].length === 2 ? `20${m[3]}` : m[3];
+    const y = m[3].length === 2 ? `${Number(m[3]) > 50 ? 19 : 20}${m[3]}` : m[3];
     const iso = `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
     if (tanggalSah(iso)) return { iso };
   }
@@ -580,13 +580,19 @@ export function bacaFormatLengkap(XLSX, workbook) {
 
   const records = [];
   const byNo = new Map();
+  const byNama = new Map();
+  const kunciNama = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  // cari debitur: lewat No Debitur, atau lewat nama bila No kosong/salah
+  const cariRec = (no, nama) => byNo.get(no) || (kunciNama(nama) && byNama.get(kunciNama(nama))) || null;
   for (const r of deb.rows) {
     const no = String(r.no || "").trim();
     if (no.toUpperCase() === PENANDA_CONTOH) continue;
     const rec = { rowNo: r.__baris, sheet: SHEET_DEBITUR, data: r, agunan: [], pihak: [] };
     if (!no) {
       if (String(r.nama_debitur || "").trim())
-        errors.push({ baris: `${SHEET_DEBITUR} ${r.__baris}`, pesan: 'Kolom "No" kosong. Isi nomor agar bisa dikaitkan dengan sheet Agunan / Pihak Lain.' });
+        errors.push({ baris: `${SHEET_DEBITUR} ${r.__baris}`, pesan: 'Kolom "No" kosong, agunan / pihak lain dicocokkan lewat nama debitur.', info: true });
+      const kn = kunciNama(r.nama_debitur);
+      if (kn) byNama.set(kn, byNama.has(kn) ? null : rec);
       records.push(rec);
       continue;
     }
@@ -595,6 +601,8 @@ export function bacaFormatLengkap(XLSX, workbook) {
       continue;
     }
     byNo.set(no, rec);
+    const kn = kunciNama(r.nama_debitur);
+    if (kn) byNama.set(kn, byNama.has(kn) ? null : rec); // nama kembar tidak dipakai untuk mencocokkan
     records.push(rec);
   }
 
@@ -602,9 +610,14 @@ export function bacaFormatLengkap(XLSX, workbook) {
     const no = String(r.no || "").trim();
     if (no.toUpperCase() === PENANDA_CONTOH) continue;
     const label = `${SHEET_AGUNAN} ${r.__baris}`;
-    const rec = byNo.get(no);
+    if (!no && !String(r.nomor || "").trim() && !String(r.atas_nama || "").trim()) continue;
+    const rec = cariRec(no, r.nama);
     if (!rec) {
-      errors.push({ baris: label, pesan: `No Debitur "${no || "-"}" tidak ada di sheet ${SHEET_DEBITUR}.` });
+      errors.push({
+        baris: label,
+        pesan: `Agunan No. ${r.nomor || "-"} tidak terhubung ke debitur: No Debitur "${no || "kosong"}" tidak ada di sheet ${SHEET_DEBITUR}.`,
+        blokir: true,
+      });
       continue;
     }
     const jenis = String(r.jenis || "SHM").trim().toUpperCase().replace(/\s+/g, " ");
@@ -654,9 +667,14 @@ export function bacaFormatLengkap(XLSX, workbook) {
     const no = String(r.no || "").trim();
     if (no.toUpperCase() === PENANDA_CONTOH) continue;
     const label = `${SHEET_PIHAK} ${r.__baris}`;
-    const rec = byNo.get(no);
+    if (!no && !String(r.nama || "").trim()) continue;
+    const rec = cariRec(no, r.nama_debitur);
     if (!rec) {
-      errors.push({ baris: label, pesan: `No Debitur "${no || "-"}" tidak ada di sheet ${SHEET_DEBITUR}.` });
+      errors.push({
+        baris: label,
+        pesan: `Pihak lain ${r.nama || "-"} tidak terhubung ke debitur: No Debitur "${no || "kosong"}" tidak ada di sheet ${SHEET_DEBITUR}.`,
+        blokir: true,
+      });
       continue;
     }
     if (!String(r.nama || "").trim()) {
