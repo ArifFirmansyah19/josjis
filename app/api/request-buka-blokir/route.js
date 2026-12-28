@@ -92,18 +92,29 @@ async function getActor() {
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(APP_SESSION_COOKIE)?.value;
 
-  if (!sessionToken || !(await hasValidAppSession(user.id, sessionToken))) {
+  if (!sessionToken) {
     return {
       error: "Sesi aplikasi tidak valid. Silakan login kembali.",
       status: 401,
     };
   }
 
-  const { data: profile, error: profileError } = await supabaseAdmin
-    .from("user_profiles")
-    .select("user_id, role, status, wajib_ganti_password")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  // cek sesi aplikasi dan profil bersamaan agar lebih cepat
+  const [sesiValid, { data: profile, error: profileError }] = await Promise.all([
+    hasValidAppSession(user.id, sessionToken),
+    supabaseAdmin
+      .from("user_profiles")
+      .select("user_id, role, status, wajib_ganti_password")
+      .eq("user_id", user.id)
+      .maybeSingle(),
+  ]);
+
+  if (!sesiValid) {
+    return {
+      error: "Sesi aplikasi tidak valid. Silakan login kembali.",
+      status: 401,
+    };
+  }
 
   if (
     profileError ||
@@ -155,10 +166,20 @@ async function getActor() {
     };
   }
 
-  const { data: penugasanUnit, error: penugasanError } = await supabaseAdmin
-    .from("pengguna_unit")
-    .select("unit_id")
-    .eq("pengguna_id", pengguna.id);
+  // penugasan unit, pegawai, dan MKS diambil bersamaan
+  const [
+    { data: penugasanUnit, error: penugasanError },
+    { data: pegawai, error: pegawaiError },
+    { data: mks, error: mksError },
+  ] = await Promise.all([
+    supabaseAdmin.from("pengguna_unit").select("unit_id").eq("pengguna_id", pengguna.id),
+    supabaseAdmin
+      .from("pegawai")
+      .select("id, nama, unit_id, aktif")
+      .eq("id", pengguna.pegawai_id)
+      .maybeSingle(),
+    supabaseAdmin.from("mks").select("id").eq("pegawai_id", pengguna.pegawai_id).maybeSingle(),
+  ]);
 
   if (
     penugasanError ||
@@ -172,12 +193,6 @@ async function getActor() {
     };
   }
 
-  const { data: pegawai, error: pegawaiError } = await supabaseAdmin
-    .from("pegawai")
-    .select("id, nama, unit_id, aktif")
-    .eq("id", pengguna.pegawai_id)
-    .maybeSingle();
-
   if (
     pegawaiError ||
     !pegawai ||
@@ -189,12 +204,6 @@ async function getActor() {
       status: 403,
     };
   }
-
-  const { data: mks, error: mksError } = await supabaseAdmin
-    .from("mks")
-    .select("id")
-    .eq("pegawai_id", pegawai.id)
-    .maybeSingle();
 
   if (mksError || !mks) {
     return {
@@ -266,45 +275,30 @@ async function resolveUnit(actor, unitKode) {
     };
   }
 
-  // Cari berdasarkan kode utama terlebih dahulu.
-  let { data: unit, error } = await supabaseAdmin
+  if (!/^[A-Z0-9_-]+$/.test(requestedCode)) {
+    return { error: `Unit "${requestedCode}" tidak dikenali.`, status: 400 };
+  }
+
+  // Cari kode utama (JKK1) atau kode lama (11081A) sekaligus dalam satu permintaan.
+  const { data: kandidat, error } = await supabaseAdmin
     .from("unit")
     .select("id, nama_unit, kode_unit, kode_legacy")
-    .eq("kode_unit", requestedCode)
+    .or(`kode_unit.eq.${requestedCode},kode_legacy.eq.${requestedCode}`)
     .eq("status", "AKTIF")
-    .maybeSingle();
+    .limit(5);
 
   if (error) {
-    console.error("Resolve unit berdasarkan kode_unit:", error);
+    console.error("Resolve unit:", error);
     return {
       error: "Gagal memeriksa unit aktif.",
       status: 500,
     };
   }
 
-  // Jika Topbar mengirim 11081A/11081B,
-  // cari berdasarkan kode_legacy.
-  if (!unit) {
-    const legacyResult = await supabaseAdmin
-      .from("unit")
-      .select("id, nama_unit, kode_unit, kode_legacy")
-      .eq("kode_legacy", requestedCode)
-      .eq("status", "AKTIF")
-      .maybeSingle();
-
-    if (legacyResult.error) {
-      console.error(
-        "Resolve unit berdasarkan kode_legacy:",
-        legacyResult.error,
-      );
-      return {
-        error: "Gagal memeriksa kode unit aktif.",
-        status: 500,
-      };
-    }
-
-    unit = legacyResult.data;
-  }
+  const unit =
+    (kandidat || []).find((u) => String(u.kode_unit || "").toUpperCase() === requestedCode) ||
+    (kandidat || []).find((u) => String(u.kode_legacy || "").toUpperCase() === requestedCode) ||
+    null;
 
   if (!unit) {
     return {
@@ -565,6 +559,64 @@ export async function GET(request) {
       return NextResponse.json({ success: true, rows: data || [] });
     }
 
+    // riwayat=1: riwayat pembukaan blokir (tetap ada walau data di list sudah terhapus)
+    if (searchParams.get("riwayat") === "1") {
+      const resolvedRiwayat = await resolveUnit(actor, searchParams.get("unit_kode"));
+      if (resolvedRiwayat.error) {
+        return jsonError(resolvedRiwayat.error, resolvedRiwayat.status);
+      }
+
+      const PER_HALAMAN = 30;
+      const halaman = Math.max(1, Number(searchParams.get("halaman")) || 1);
+      const kata = String(searchParams.get("q") || "")
+        .replace(/[^\p{L}\p{N} .'-]/gu, " ")
+        .trim()
+        .slice(0, 60);
+      const keadaan = searchParams.get("keadaan") || "";
+      const dari = searchParams.get("dari") || "";
+      const sampai = searchParams.get("sampai") || "";
+
+      let riwayat = supabaseAdmin
+        .from("riwayat_buka_blokir")
+        .select("*", { count: "exact" })
+        .eq("unit_id", resolvedRiwayat.unit.id);
+
+      // MKS hanya melihat riwayat miliknya sendiri
+      if (actor.role === "MKS") riwayat = riwayat.eq("mks_id", actor.mks.id);
+      if (kata) {
+        const pola = `%${kata.replace(/\s+/g, "%")}%`;
+        riwayat = riwayat.or(
+          `nama_debitur.ilike.${pola},nomor_rekening_pinjaman.ilike.${pola},nomor_rekening_tabungan.ilike.${pola},nama_mks.ilike.${pola}`,
+        );
+      }
+      if (keadaan === "aktif") riwayat = riwayat.is("dihapus_at", null);
+      if (keadaan === "selesai") riwayat = riwayat.not("dihapus_at", "is", null);
+      if (keadaan === "ditutup") riwayat = riwayat.eq("status_pengembalian", "DONE");
+      if (keadaan === "belumtutup") riwayat = riwayat.neq("status_pengembalian", "DONE");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dari)) riwayat = riwayat.gte("tanggal", dari);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(sampai)) riwayat = riwayat.lte("tanggal", sampai);
+
+      const mulai = (halaman - 1) * PER_HALAMAN;
+      const { data, error, count } = await riwayat
+        .order("tanggal", { ascending: false })
+        .order("diajukan_at", { ascending: false })
+        .range(mulai, mulai + PER_HALAMAN - 1);
+
+      if (error) {
+        console.error("GET riwayat blokir:", error);
+        return jsonError("Gagal mengambil riwayat blokir.", 500);
+      }
+
+      return NextResponse.json({
+        success: true,
+        role: actor.role,
+        rows: data || [],
+        total: count || 0,
+        halaman,
+        perHalaman: PER_HALAMAN,
+      });
+    }
+
     const month = searchParams.get("bulan") || getCurrentMonth();
     const semuaBulan = month === "semua";
     const range = semuaBulan ? null : getMonthRange(month);
@@ -814,7 +866,11 @@ export async function PATCH(request) {
       return jsonError("ID pengajuan atau unit aktif tidak tersedia.", 400);
     }
 
-    const resolved = await resolveUnit(actor, unitKode);
+    // unit aktif dan data pengajuan dibaca bersamaan agar lebih cepat
+    const [resolved, { data: dibaca, error: readError }] = await Promise.all([
+      resolveUnit(actor, unitKode),
+      supabaseAdmin.from(TABLE).select("*").eq("id", id).maybeSingle(),
+    ]);
 
     if (resolved.error) {
       return jsonError(resolved.error, resolved.status);
@@ -822,14 +878,9 @@ export async function PATCH(request) {
 
     const unitId = resolved.unit.id;
 
-    const { data: current, error: readError } = await supabaseAdmin
-      .from(TABLE)
-      .select("*")
-      .eq("id", id)
-      .eq("unit_id", unitId)
-      .maybeSingle();
-
     if (readError) throw readError;
+
+    const current = dibaca && dibaca.unit_id === unitId ? dibaca : null;
 
     if (!current) {
       return jsonError(

@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, CircleDollarSign, Download, FileSpreadsheet, FileText, Loader2, MessageCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Check, ChevronRight, CircleDollarSign, History, LockKeyhole, Download, FileSpreadsheet, FileText, Loader2, MessageCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } from "@/app/admin/raportmu/components/kirimGambar";
 import { useUnit } from "@/components/UnitContext";
 import { FormBukaBlokir, kirimBlokir, rp } from "@/components/admin/BukaBlokir";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
+import RiwayatBlokir from "./RiwayatBlokir";
 import { belumDibuka, blokiranSekarang, sudahDitutup, teksStatus, unduhBlokir } from "./unduhBlokir";
 
 const pilihan =
@@ -68,7 +69,37 @@ function Status({ row }) {
 
 export default function ListPembukaanBlokirPage() {
   const { activeUnit } = useUnit();
-  return <DaftarBlokir key={activeUnit.code} unit={activeUnit} />;
+  const [tab, setTab] = useState("daftar");
+  return (
+    <div className="mx-auto w-full max-w-5xl">
+      <div className="mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-zinc-200/70 p-1 sm:mb-4" role="tablist" aria-label="Tampilan">
+        {[
+          ["daftar", "Daftar blokiran", LockKeyhole],
+          ["riwayat", "Riwayat", History],
+        ].map(([k, l, Ikon]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition ${
+              tab === k ? "bg-white text-[#174C40] shadow-sm" : "text-zinc-600"
+            }`}
+          >
+            <Ikon size={16} /> {l}
+          </button>
+        ))}
+      </div>
+      {tab === "daftar" ? (
+        <DaftarBlokir key={activeUnit.code} unit={activeUnit} />
+      ) : (
+        <div className="pb-24 lg:pb-6">
+          <RiwayatBlokir key={activeUnit.code} unit={activeUnit} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function DaftarBlokir({ unit }) {
