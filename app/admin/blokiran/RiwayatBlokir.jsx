@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, ChevronRight, History, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { rp } from "@/components/admin/BukaBlokir";
 import { LapisKembali } from "@/lib/kembali";
+import PindahData from "./PindahData";
 
 const KEADAAN = [
   ["", "Semua"],
@@ -227,12 +228,30 @@ export default function RiwayatBlokir({ unit }) {
         </button>
       ) : null}
 
-      {dibuka ? <DetailRiwayat r={dibuka} onClose={() => setDibuka(null)} /> : null}
+      {dibuka ? (
+        <DetailRiwayat
+          key={dibuka.id}
+          r={dibuka}
+          onClose={() => setDibuka(null)}
+          navigasi={{
+            posisi: rows.findIndex((x) => x.id === dibuka.id),
+            jumlah: rows.length,
+            onSebelum: () => {
+              const i = rows.findIndex((x) => x.id === dibuka.id);
+              if (i > 0) setDibuka(rows[i - 1]);
+            },
+            onBerikut: () => {
+              const i = rows.findIndex((x) => x.id === dibuka.id);
+              if (i >= 0 && i < rows.length - 1) setDibuka(rows[i + 1]);
+            },
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-function DetailRiwayat({ r, onClose }) {
+function DetailRiwayat({ r, onClose, navigasi }) {
   const kejadian = [...(Array.isArray(r.kejadian) ? r.kejadian : [])].sort((a, b) =>
     String(a.waktu || "").localeCompare(String(b.waktu || "")),
   );
@@ -262,7 +281,7 @@ function DetailRiwayat({ r, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-label={`Riwayat blokir ${r.nama_debitur}`}
-        className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-lg sm:rounded-3xl"
+        className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-3xl ${navigasi?.jumlah > 1 ? "" : "pb-[max(1rem,env(safe-area-inset-bottom))]"}`}
       >
         <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3.5">
@@ -315,6 +334,11 @@ function DetailRiwayat({ r, onClose }) {
             )}
           </section>
         </div>
+        {navigasi ? (
+          <div className="sticky bottom-0 mt-4 border-t border-zinc-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+            <PindahData {...navigasi} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

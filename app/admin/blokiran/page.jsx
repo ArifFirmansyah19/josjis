@@ -8,6 +8,7 @@ import { FormBukaBlokir, kirimBlokir, rp } from "@/components/admin/BukaBlokir";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import RiwayatBlokir from "./RiwayatBlokir";
+import PindahData from "./PindahData";
 import { belumDibuka, blokiranSekarang, sudahDitutup, teksStatus, unduhBlokir } from "./unduhBlokir";
 
 const pilihan =
@@ -213,6 +214,7 @@ function DaftarBlokir({ unit }) {
   const masihBuka = hasil.filter((r) => !sudahDitutup(r) && !belumDibuka(r));
   const nilaiBuka = masihBuka.reduce((s, r) => s + Number(r.blokiran_dibuka), 0);
   const dibuka = rows.find((r) => r.id === dibukaId);
+  const posisiDibuka = hasil.findIndex((r) => r.id === dibukaId);
 
   async function unduh(format) {
     setMenuUnduh(false);
@@ -539,6 +541,12 @@ function DaftarBlokir({ unit }) {
           row={dibuka}
           admin={admin}
           unitKode={unit.code}
+          navigasi={{
+            posisi: posisiDibuka,
+            jumlah: hasil.length,
+            onSebelum: () => posisiDibuka > 0 && setDibukaId(hasil[posisiDibuka - 1].id),
+            onBerikut: () => posisiDibuka < hasil.length - 1 && setDibukaId(hasil[posisiDibuka + 1].id),
+          }}
           onClose={() => setDibukaId(null)}
           onBerubah={(baru) => setRows((cur) => cur.map((r) => (r.id === baru.id ? { ...r, ...baru } : r)))}
         />
@@ -695,7 +703,7 @@ function KirimFoto({ baris, unitNama, onClose }) {
   );
 }
 
-function Detail({ row, admin, unitKode, onClose, onBerubah }) {
+function Detail({ row, admin, unitKode, onClose, onBerubah, navigasi }) {
   const [sibuk, setSibuk] = useState("");
   const [gagal, setGagal] = useState("");
   const [ubah, setUbah] = useState(false);
@@ -724,7 +732,7 @@ function Detail({ row, admin, unitKode, onClose, onBerubah }) {
         role="dialog"
         aria-modal="true"
         aria-label={`Detail blokir ${row.nama_debitur}`}
-        className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-lg sm:rounded-3xl"
+        className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:max-w-lg sm:rounded-3xl ${navigasi?.jumlah > 1 ? "" : "pb-[max(1rem,env(safe-area-inset-bottom))]"}`}
       >
         <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3.5">
@@ -858,6 +866,11 @@ function Detail({ row, admin, unitKode, onClose, onBerubah }) {
             </button>
           ) : null}
         </div>
+        {navigasi ? (
+          <div className="sticky bottom-0 mt-4 border-t border-zinc-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+            <PindahData {...navigasi} nonaktif={Boolean(sibuk) || ubah} />
+          </div>
+        ) : null}
       </div>
 
       {ubah ? (
