@@ -144,7 +144,7 @@ export function teksAlamat(a) {
     .join(", ");
 }
 
-function angkaRibuan(v) {
+export function angkaRibuan(v) {
   const t = String(v ?? "").replace(/[^\d,]/g, "");
   if (!t) return "";
   const [bulat, desimal] = t.split(",");
@@ -156,13 +156,13 @@ export function labelJenis(jenis) {
   return JENIS_AGUNAN.find((j) => j.value === jenis)?.label || jenis || "SHM";
 }
 
-/** "SHM No. 141/Lembah Kuamang an. Paidi luas 2.500 m2" */
+/** "SHM No. 141/Lembah Kuamang an. Paidi luas 2.500 M2" */
 export function teksAgunan(item) {
   const a = normAgunan(item);
   let t = `${labelJenis(a.jenis)} No. ${bersih(a.nomor) || "..."}`;
   if (!isBpkb(a) && a.desa) t += `/${kapital(a.desa)}`;
   if (a.atas_nama) t += ` an. ${bersih(a.atas_nama)}`;
-  if (!isBpkb(a) && a.luas) t += ` luas ${angkaRibuan(a.luas)} m2`;
+  if (!isBpkb(a) && a.luas) t += ` luas ${angkaRibuan(a.luas)} M2`;
   return t;
 }
 

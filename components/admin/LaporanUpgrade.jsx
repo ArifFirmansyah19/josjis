@@ -38,6 +38,7 @@ import {
   simpanKategoriMassal,
 } from "@/lib/upgrade-kategori";
 import { kategoriBaris, kategoriDariAgf, normRek, simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
+import { tampilan as tampilanKurang, JUDUL as JUDUL_KURANG } from "@/components/agf-kurang/agfKurang";
 
 const namaSumber = (row) =>
   row.sumber_data === "AGF_CUKUP"
@@ -661,7 +662,7 @@ function LaporanUpgradePage({ pengawas = false }) {
           .from("laporan_agf")
           .select("id,rekening_pinjaman,nama_debitur,bade,total_tunggakan,tunggakan_bulat,kol,jenis_kredit,rek_agf,mks,status,kategori_upgrade")
           .eq("unit_id", unit.id),
-        supabase.from("agf_kurang").select("id,rekening,data,status").eq("unit_kode", unit.kode_unit).eq("tanggal", today),
+        supabase.from("agf_kurang").select("id,rekening,data,status,kategori_upgrade").eq("unit_kode", unit.kode_unit).eq("tanggal", today),
       ]);
       setAgfRows(agfHasil.error ? [] : agfHasil.data || []);
       setKurangRows(kurangHasil.error ? [] : kurangHasil.data || []);
@@ -725,6 +726,16 @@ function LaporanUpgradePage({ pengawas = false }) {
   }, [loadData]);
 
   const agfPeta = useMemo(() => new Map(agfRows.map((r) => [normRek(r.rekening_pinjaman), r])), [agfRows]);
+  // keterangan upgrade dari AGF Kurang (hanya yang berstatus UPGRADE KOL 1 dan sudah diberi keterangan)
+  const kurangPeta = useMemo(
+    () =>
+      new Map(
+        kurangRows
+          .filter((r) => r.status === "UPGRADE KOL 1" && r.kategori_upgrade)
+          .map((r) => [normRek(r.rekening), r]),
+      ),
+    [kurangRows],
+  );
 
   // tunggakan memakai data AGF Cukup (lebih baru) bila debiturnya ada di sana
   const pakaiTunggakanAgf = useCallback(
@@ -783,9 +794,33 @@ function LaporanUpgradePage({ pengawas = false }) {
         kategori,
       });
     });
-    // AGF Kurang "UPGRADE KOL 1" bukan upgrade yang sudah terjadi, jadi tidak ikut dihitung
+    // AGF Kurang: hanya yang sudah diberi keterangan upgrade (UPGRADE KOL 1 tanpa keterangan tidak dihitung)
+    const iTunggakan = JUDUL_KURANG.indexOf("total_tunggakan");
+    const iBade = JUDUL_KURANG.indexOf("bade_daily");
+    kurangRows.forEach((r) => {
+      const rek = normRek(r.rekening);
+      if (!rek || ada.has(rek) || r.status !== "UPGRADE KOL 1" || !r.kategori_upgrade) return;
+      ada.add(rek);
+      const d = Array.isArray(r.data) ? r.data : [];
+      const t = tampilanKurang(d);
+      const tunggakan = Number(d[iTunggakan]) || 0;
+      const jenis = String(t.jenis || "").toUpperCase();
+      hasil.push({
+        key: `kurang:${r.id}`,
+        sumber_data: "AGF_KURANG",
+        nama: t.nama || "-",
+        rekening: t.rekening || r.rekening,
+        rekening_agf: t.rekeningAgf || "",
+        bade: (Number(d[iBade]) || 0) / 1000000,
+        total_tagihan: tunggakan > 0 ? Math.ceil(tunggakan / 1000) * 1000 : 0,
+        produk: jenis.includes("KUR") ? "KUR" : jenis.includes("KUM") ? "KUM" : "LAINNYA",
+        kol: t.kol || "",
+        mks: t.mks || "",
+        kategori: r.kategori_upgrade,
+      });
+    });
     return hasil;
-  }, [allRows, agfRows]);
+  }, [allRows, agfRows, kurangRows]);
 
   /*
    * Pilihan yang dipakai: pilihan Laporan Upgrade, lalu upgrade dari AGF Cukup
@@ -798,7 +833,7 @@ function LaporanUpgradePage({ pengawas = false }) {
       if (hasil[row.key]) return; // sengaja dikosongkan
       const rek = normRek(row.rekening);
       const agf = agfPeta.get(rek);
-      const dariAgf = agf ? kategoriDariAgf(agf) : null;
+      const dariAgf = (agf ? kategoriDariAgf(agf) : null) || kurangPeta.get(rek)?.kategori_upgrade || null;
       const kategori = dariAgf ? kategoriBaris(dariAgf, row.kol, row.produk) : null;
       if (kategori) hasil[row.key] = { kategori, perlu_diperiksa: false, catatan: "" };
     });
@@ -806,7 +841,7 @@ function LaporanUpgradePage({ pengawas = false }) {
       hasil[row.key] = { kategori: row.kategori, perlu_diperiksa: false, catatan: "" };
     });
     return hasil;
-  }, [selectionsDb, allRows, barisTambahan, agfPeta]);
+  }, [selectionsDb, allRows, barisTambahan, agfPeta, kurangPeta]);
 
   /** Setelah upgrade satu debitur disimpan: baris lain dengan rekening sama ikut berubah di layar. */
   const samakanDebitur = (rekening, kategori) => {
@@ -844,7 +879,11 @@ function LaporanUpgradePage({ pengawas = false }) {
     setKurangRows((cur) =>
       cur.map((r) =>
         reks.has(normRek(r.rekening))
-          ? { ...r, status: kategori ? "UPGRADE KOL 1" : r.status === "UPGRADE KOL 1" ? null : r.status }
+          ? {
+              ...r,
+              status: kategori ? "UPGRADE KOL 1" : r.status === "UPGRADE KOL 1" ? null : r.status,
+              kategori_upgrade: kategori ? kategoriBaris(kategori, r.data?.[14], r.data?.[15]) : null,
+            }
           : r,
       ),
     );
@@ -1078,6 +1117,33 @@ function LaporanUpgradePage({ pengawas = false }) {
   );
 
   const reportText = useMemo(() => {
+    if (template === "3") {
+      const juta = (n) => (Number(n) || 0).toLocaleString("id-ID", { maximumFractionDigits: 3 });
+      const unitPendek = String(activeUnit?.value || unitName || "")
+        .replace(/^([A-Za-z]+)\s*(\d+)$/, "$1 $2")
+        .toLowerCase();
+      const out = [
+        "Semangat Pagi",
+        "*Urgent mohon Segera laporan Kualitas posisi pukul 15.00 wib* :",
+        getDisplayDate(today),
+        "",
+        `Unit : ${unitPendek || "-"}`,
+      ];
+      ["KUM", "KUR"].forEach((product) => {
+        out.push("");
+        out.push(`*${product}*`);
+        getMergedStats(reportRows, selections, product, TEMPLATE2_LINES).forEach((item) => {
+          out.push(`${item.label} : ${formatNumber(item.count)} NoA/ ${juta(item.bade)} JT`);
+        });
+      });
+      out.push("");
+      out.push("*Mohon bantuanya pada kesempatan pertama*");
+      out.push("Ditunggu sebelum pukul 16.00 wib");
+      out.push("");
+      out.push("Terima kasih");
+      return out.join("\n");
+    }
+
     if (template === "2") {
       const out = [
         "Semangat Pagi",
@@ -1156,7 +1222,7 @@ function LaporanUpgradePage({ pengawas = false }) {
     lines.push("Demikian kami sampaikan, terima kasih.");
 
     return lines.join("\n");
-  }, [today, unitName, activeUnit?.name, reportRows, selections, template]);
+  }, [today, unitName, activeUnit?.name, activeUnit?.value, reportRows, selections, template]);
 
   const handleSendWhatsApp = () => {
     const url = `https://wa.me/?text=${encodeURIComponent(reportText)}`;
@@ -1703,10 +1769,11 @@ function LaporanUpgradePage({ pengawas = false }) {
           </div>
         </div>
 
-        <div className="mb-3 grid grid-cols-2 gap-2">
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {[
             ["1", "Template 1", "Update Kualitas hari ini"],
             ["2", "Template 2", "Semangat Pagi (Urgent)"],
+            ["3", "Template 3", "Posisi 15.00 WIB"],
           ].map(([value, title, subtitle]) => (
             <button
               key={value}

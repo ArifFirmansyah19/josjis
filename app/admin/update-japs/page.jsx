@@ -456,7 +456,7 @@ function isiSel(xmlBaris, col, rn, jenis, nilai) {
   return xmlBaris.slice(0, pos) + sel + xmlBaris.slice(pos);
 }
 
-/* Hanya sel Q, S, U, V (dan W, X, Y bila pasangan punya rekening) pada baris
+/* Hanya sel Q, S, U, V, Y (nama pasangan bila menikah) dan W, X (bila pasangan punya rekening) pada baris
  * terpilih yang diubah. Sheet lain, rumus,
  * validasi data, dan format tidak disentuh. */
 async function tulisWorkbook(buf, info, isian) {
@@ -503,13 +503,10 @@ async function tulisWorkbook(buf, info, isian) {
           "teks",
           pas.cif,
         );
-      baris = isiSel(
-        baris,
-        info.kolomPasangan.nama,
-        item.row,
-        "teks",
-        pas.nama,
-      );
+    }
+    // nama pasangan (kolom Y) diisi untuk setiap debitur menikah, ada rekening atau tidak
+    if (item.namaPasangan) {
+      baris = isiSel(baris, info.kolomPasangan.nama, item.row, "teks", item.namaPasangan);
     }
     xml = xml.replace(re, () => baris);
   }
@@ -608,17 +605,19 @@ function cocokkan({ nama, cif, bulan }, daftarPk, mksPeta) {
   if (status) patch.status = menikah ? "Menikah" : "Belum Menikah";
   else kurang.push("status debitur");
 
+  if (menikah) {
+    patch.namaPas = String(pk.nama_pasangan || "")
+      .trim()
+      .toUpperCase();
+    if (!patch.namaPas) kurang.push("nama pasangan");
+  }
   if (menikah && pk.pasangan_punya_rekening) {
     patch.adaRek = "ya";
     patch.rek = angkaUtuh(pk.rekening_tabungan_pasangan);
     patch.cifPas = angkaUtuh(pk.cif_pasangan);
-    patch.namaPas = String(pk.nama_pasangan || "")
-      .trim()
-      .toUpperCase();
     if (patch.rek && !patch.cifPas) kurang.push("CIF pasangan");
     else if (!patch.cifPas) info = " CIF dan rekening pasangan dikosongkan.";
     else if (!patch.rek) info = " Rekening pasangan dikosongkan, CIF terisi.";
-    if (!patch.namaPas) kurang.push("nama pasangan");
   }
   const ganda =
     cocok.length > 1
@@ -939,23 +938,25 @@ export default function UpdateJapsPage() {
       (info?.rows || []).map((r) => {
         const p = pilihan[r.row] || {};
         const mks = p.mksId ? mksPeta.get(p.mksId) : null;
-        // rekening pasangan hanya untuk debitur menikah
-        const adaRek = p.status === "Menikah" && p.adaRek === "ya";
+        // nama pasangan wajib untuk debitur menikah; rekening pasangan opsional
+        const menikah = p.status === "Menikah";
+        const namaPasangan = menikah ? String(p.namaPas || "").trim() : "";
+        const adaRek = menikah && p.adaRek === "ya";
         const pasangan = adaRek
           ? {
               rek: String(p.rek || "").trim(),
               cif: String(p.cifPas || "").trim(),
-              nama: String(p.namaPas || "").trim(),
+              nama: namaPasangan,
             }
           : null;
         const pasanganLengkap =
-          !pasangan ||
-          Boolean(
-            pasangan.nama &&
-            /^\d*$/.test(pasangan.rek) &&
-            /^\d*$/.test(pasangan.cif) &&
-            (!pasangan.rek || pasangan.cif), // rekening tanpa CIF tidak boleh
-          );
+          (!menikah || Boolean(namaPasangan)) &&
+          (!pasangan ||
+            Boolean(
+              /^\d*$/.test(pasangan.rek) &&
+              /^\d*$/.test(pasangan.cif) &&
+              (!pasangan.rek || pasangan.cif), // rekening tanpa CIF tidak boleh
+            ));
         return {
           ...r,
           mksId: p.mksId || "",
@@ -963,6 +964,7 @@ export default function UpdateJapsPage() {
           mks,
           kodeAgen: mks?.kodeAgen || "",
           pasangan,
+          namaPasangan,
           catatan: p.catatan || null,
           lengkap: Boolean(mks && mks.kodeAgen && p.status && pasanganLengkap),
         };
@@ -1064,6 +1066,7 @@ export default function UpdateJapsPage() {
         kodeAgen: b.kodeAgen,
         status: b.status,
         pasangan: b.pasangan,
+        namaPasangan: b.namaPasangan,
       })),
     );
     // Nama file tetap sama dengan file yang diunggah.
@@ -1437,6 +1440,17 @@ export default function UpdateJapsPage() {
                     <div className="grid gap-3 border-t border-zinc-100 pt-3 sm:grid-cols-2 md:col-span-full md:grid-cols-4">
                       <label className="block min-w-0">
                         <span className="mb-1 block text-xs font-medium text-zinc-600">
+                          Nama pasangan (kolom {info?.kolomPasangan?.nama || "Y"}) <span className="text-red-600">*</span>
+                        </span>
+                        <input
+                          type="text"
+                          value={pilihan[b.row]?.namaPas ?? b.namaPasangan}
+                          onChange={(e) => ubah(b.row, { namaPas: e.target.value.toUpperCase() })}
+                          className={selectClass}
+                        />
+                      </label>
+                      <label className="block min-w-0">
+                        <span className="mb-1 block text-xs font-medium text-zinc-600">
                           Ada rekening pasangan?
                         </span>
                         <select
@@ -1465,13 +1479,6 @@ export default function UpdateJapsPage() {
                             b.pasangan.cif,
                             true,
                             Boolean(b.pasangan.rek),
-                          ],
-                          [
-                            "namaPas",
-                            "Nama pasangan",
-                            b.pasangan.nama,
-                            false,
-                            true,
                           ],
                         ].map(([kunci, judul, nilai, angka, wajib]) => (
                           <label key={kunci} className="block min-w-0">

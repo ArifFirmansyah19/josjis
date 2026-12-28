@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Database,
   FileSpreadsheet,
+  FileText,
   X,
   Eye,
   Trash2,
@@ -21,6 +22,8 @@ import { useUnit } from "@/components/UnitContext";
 import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlokir";
 import PilihAdvis, { TombolAdvis } from "@/components/admin/PilihAdvis";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
+import { useRouter } from "next/navigation";
+import { KIRIM_LMAP, simpanKiriman } from "@/lib/agunan-teks";
 import { KOL_LEBIH_1 } from "@/lib/raportmu-lokal";
 import { kunciCeklis, useCeklis } from "@/lib/ceklis";
 import { CATEGORY_GROUPS, CATEGORY_LABEL, cekKategoriMassal, simpanKategoriMassal } from "@/lib/upgrade-kategori";
@@ -279,6 +282,7 @@ export default function DataKol() {
   const [statusBaris, setStatusBaris] = useState({});
   const [konfirmasi, setKonfirmasi] = useState(false);
   const { activeUnit } = useUnit();
+  const router = useRouter();
   const [unitHapus, setUnitHapus] = useState("");
   const [unitF, setUnitF] = useState(activeUnit.value);
   // mengikuti unit aktif di bar atas
@@ -777,6 +781,37 @@ export default function DataKol() {
         cekStatus={cekKategoriMassal}
         simpanStatus={simpanStatusTerpilih}
         onKosongkan={() => pilihBaris(terpilih.map((item) => item.ceklis), false)}
+        aksiLain={{
+          label: (
+            <span className="inline-flex items-center gap-1.5">
+              <FileText size={15} /> LMAP
+            </span>
+          ),
+          judul: "Masukkan debitur yang diceklis ke template Underlying LMAP",
+          onClick: () => {
+            const unitDipilih = [...new Set(terpilih.map((item) => item.unit))];
+            if (unitDipilih.length > 1) {
+              window.alert("Debitur yang diceklis berasal dari beberapa unit. Pilih debitur satu unit saja untuk satu surat LMAP.");
+              return;
+            }
+            const kirim = terpilih.map((item) => ({
+              id: item.key,
+              rekening_pinjaman: String(item.row?.[5] ?? "").replace(/\.0+$/, "").trim(),
+              nama_debitur: item.row?.[6],
+              cif: /^\d+$/.test(String(item.row?.[36] ?? "")) ? String(item.row[36]) : "",
+              rek_agf: String(item.row?.[25] ?? "").replace(/\.0+$/, "").trim(),
+              total_tunggakan: Number(item.row?.[24]) || 0,
+            }));
+            if (!simpanKiriman(KIRIM_LMAP, { unit_kode: unitDipilih[0], sumber: "DUA_A", rows: kirim })) {
+              window.alert("Browser menolak menyimpan data sementara. Coba lagi.");
+              return;
+            }
+            if (activeUnit?.value && activeUnit.value !== unitDipilih[0]) {
+              window.alert(`Debitur ini milik ${labelUnit(unitDipilih[0])}. Ganti unit aktif ke ${labelUnit(unitDipilih[0])} di Underlying LMAP.`);
+            }
+            router.push("/admin/surat/underlying-lmap");
+          },
+        }}
       />
 
       {konfirmasi ? (

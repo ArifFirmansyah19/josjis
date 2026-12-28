@@ -36,7 +36,8 @@ import PindahAgunanKePk, {
 } from "@/components/agunan-lunas/PindahAgunanKePk";
 import {
   AgunanEditor,
-  AlamatDebiturPasangan,
+  AlamatDebitur,
+  AlamatPasangan,
   HakTanggunganEditor,
   PihakLainEditor,
 } from "@/components/agunan-lunas/RincianForm";
@@ -1353,7 +1354,7 @@ function FormModal({
           <div className="space-y-6 p-4 sm:p-5">
             <section>
               <h3 className="mb-3 text-sm font-bold text-slate-800">
-                Informasi Utama
+                Data Debitur
               </h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field
@@ -1361,6 +1362,27 @@ function FormModal({
                   value={form.nama_debitur}
                   onChange={(v) => change("nama_debitur", kapitalLive(v))}
                 />
+                <Field
+                  label="Nomor Rekening Pinjaman"
+                  value={form.nomor_rekening_pinjaman}
+                  onChange={(v) => change("nomor_rekening_pinjaman", v)}
+                  placeholder="Input nomor rekening pinjaman"
+                />
+                <Field
+                  label="Limit Pinjaman (juta rupiah)"
+                  value={form.limit_pinjaman}
+                  onChange={(v) => change("limit_pinjaman", v)}
+                  placeholder="Contoh: 200 atau 150,6"
+                />
+                <SelectField
+                  label="Jenis Pinjaman"
+                  value={form.jenis_pinjaman}
+                  onChange={(v) => change("jenis_pinjaman", v)}
+                >
+                  <option value="">Pilih jenis pinjaman</option>
+                  <option value="KUR">KUR</option>
+                  <option value="KUM">KUM</option>
+                </SelectField>
                 <SelectField
                   label="Status Pinjaman"
                   value={form.status_pinjaman}
@@ -1374,24 +1396,39 @@ function FormModal({
                     </option>
                   ))}
                 </SelectField>
-                {rinciUtama ? (
-                  <TeksOtomatis label="Jaminan Utama" value={rinciUtama} />
-                ) : (
-                  <Field
-                    label="Jaminan Utama"
-                    value={form.jaminan_utama}
-                    onChange={(v) => change("jaminan_utama", v)}
-                  />
-                )}
-                {rinciMoral ? (
-                  <TeksOtomatis label="Moral Obligasi" value={rinciMoral} />
-                ) : (
-                  <Field
-                    label="Moral Obligasi"
-                    value={form.moral_obligasi}
-                    onChange={(v) => change("moral_obligasi", v)}
-                  />
-                )}
+                <Field
+                  label="NIK Debitur"
+                  value={form.nik_debitur}
+                  onChange={(v) => change("nik_debitur", v)}
+                />
+              </div>
+              <p className="mt-2 text-[11px] text-slate-400">
+                Limit: 200 berarti Rp200.000.000; 150,6 berarti Rp150.600.000.
+              </p>
+            </section>
+            <AlamatDebitur form={form} change={change} />
+            <section className="space-y-3">
+              <h3 className="text-sm font-bold text-slate-800">Pasangan</h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  label="Nama Pasangan"
+                  value={form.nama_pasangan}
+                  onChange={(v) => change("nama_pasangan", kapitalLive(v))}
+                />
+                <Field
+                  label="NIK Pasangan"
+                  value={form.nik_pasangan}
+                  onChange={(v) => change("nik_pasangan", v)}
+                />
+              </div>
+              <AlamatPasangan form={form} change={change} />
+            </section>
+            <PihakLainEditor form={form} change={change} />
+            <section>
+              <h3 className="mb-3 text-sm font-bold text-slate-800">
+                MKS & Arsip
+              </h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <SelectField
                   label="Nama MKS"
                   value={form.nama_mks}
@@ -1427,59 +1464,6 @@ function FormModal({
                   value={form.nomor_pk}
                   onChange={(v) => change("nomor_pk", v)}
                 />
-              </div>
-            </section>
-            <section>
-              <h3 className="mb-3 text-sm font-bold text-slate-800">
-                Data Pinjaman
-              </h3>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <SelectField
-                  label="Jenis Pinjaman"
-                  value={form.jenis_pinjaman}
-                  onChange={(v) => change("jenis_pinjaman", v)}
-                >
-                  <option value="">Pilih jenis pinjaman</option>
-                  <option value="KUR">KUR</option>
-                  <option value="KUM">KUM</option>
-                </SelectField>
-                <Field
-                  label="Limit Pinjaman (juta rupiah)"
-                  value={form.limit_pinjaman}
-                  onChange={(v) => change("limit_pinjaman", v)}
-                  placeholder="Contoh: 200 atau 150,6"
-                />
-                <Field
-                  label="Nomor Rekening Pinjaman"
-                  value={form.nomor_rekening_pinjaman}
-                  onChange={(v) => change("nomor_rekening_pinjaman", v)}
-                  placeholder="Input nomor rekening pinjaman"
-                />
-              </div>
-              <p className="mt-2 text-[11px] text-slate-400">
-                200 berarti Rp200.000.000; 150,6 berarti Rp150.600.000.
-              </p>
-            </section>
-            <section>
-              <h3 className="mb-3 text-sm font-bold text-slate-800">
-                Identitas Debitur
-              </h3>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field
-                  label="NIK Debitur"
-                  value={form.nik_debitur}
-                  onChange={(v) => change("nik_debitur", v)}
-                />
-                <Field
-                  label="Nama Pasangan"
-                  value={form.nama_pasangan}
-                  onChange={(v) => change("nama_pasangan", kapitalLive(v))}
-                />
-                <Field
-                  label="NIK Pasangan"
-                  value={form.nik_pasangan}
-                  onChange={(v) => change("nik_pasangan", v)}
-                />
                 <Field
                   label="Nomor BAST"
                   value={form.nomor_bast}
@@ -1488,9 +1472,27 @@ function FormModal({
               </div>
             </section>
             <AgunanEditor form={form} change={change} />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {rinciUtama ? (
+                <TeksOtomatis label="Jaminan Utama" value={rinciUtama} />
+              ) : (
+                <Field
+                  label="Jaminan Utama (teks, bila tanpa rincian)"
+                  value={form.jaminan_utama}
+                  onChange={(v) => change("jaminan_utama", v)}
+                />
+              )}
+              {rinciMoral ? (
+                <TeksOtomatis label="Moral Obligasi" value={rinciMoral} />
+              ) : (
+                <Field
+                  label="Moral Obligasi (teks, bila tanpa rincian)"
+                  value={form.moral_obligasi}
+                  onChange={(v) => change("moral_obligasi", v)}
+                />
+              )}
+            </div>
             <HakTanggunganEditor form={form} change={change} />
-            <AlamatDebiturPasangan form={form} change={change} />
-            <PihakLainEditor form={form} change={change} />
             <PeopleEditor
               title="Nama yang Bisa Mengambil Agunan"
               people={form.pengambil_agunan}

@@ -863,10 +863,11 @@ export default function UnderlyingLmapPage() {
     kirimanSudah.current = true; // dibaca sekali saja
     const kiriman = ambilKiriman(KIRIM_LMAP);
     if (!kiriman?.rows?.length) return;
-    if (kiriman.unit_id && kiriman.unit_id !== unit.id) {
-      toast("Debitur AGF yang dikirim berasal dari unit lain. Pilih unit yang sama lalu kirim ulang.", "error");
+    if ((kiriman.unit_id && kiriman.unit_id !== unit.id) || (kiriman.unit_kode && kiriman.unit_kode !== unit.kode_unit)) {
+      toast("Debitur yang dikirim berasal dari unit lain. Pilih unit yang sama lalu kirim ulang.", "error");
       return;
     }
+    const sumberKiriman = kiriman.sumber || "AGF";
     (async () => {
       // rekening tabungan cadangan dari Database PK
       const rek = [...new Set(kiriman.rows.map((r) => r.rekening_pinjaman).filter(Boolean))];
@@ -880,8 +881,8 @@ export default function UnderlyingLmapPage() {
         const asli = Number(r.total_tunggakan) || 0;
         return {
           key: uid(),
-          sumber: "AGF",
-          agf_id: r.id || null,
+          sumber: sumberKiriman,
+          agf_id: sumberKiriman === "AGF" ? r.id || null : null,
           cif: r.cif || p?.cif || "",
           rekening: r.rekening_pinjaman || "",
           nama: String(r.nama_debitur || "").toUpperCase(),

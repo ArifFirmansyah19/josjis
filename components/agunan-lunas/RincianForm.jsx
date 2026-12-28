@@ -8,6 +8,7 @@ import {
   PERINGKAT_HT,
   SUMBER,
   alamatEfektif,
+  angkaRibuan,
   bisaHt,
   emptyAgunan,
   emptyAlamat,
@@ -104,42 +105,52 @@ function AlamatEditor({ value, onChange, opsiSumber = [], efektif }) {
   );
 }
 
-export function AlamatDebiturPasangan({ form, change }) {
-  const sumberData = {
+function sumberDariForm(form) {
+  return {
     debitur: normAlamat(form.alamat_debitur),
     pasangan: normAlamat(form.alamat_pasangan, SUMBER.DEBITUR),
     pihak: (form.pihak_lain || []).map((p) => normAlamat(p.alamat)),
   };
-  const adaPasangan = String(form.nama_pasangan || "").trim();
-  const adaPihak1 = String(form.pihak_lain?.[0]?.nama || "").trim();
+}
+
+export function AlamatDebitur({ form, change }) {
   return (
     <section>
-      <Judul icon={MapPin}>Alamat Debitur & Pasangan</Judul>
-      <div className="space-y-4">
-        <div className="rounded-2xl border border-slate-200 p-3 sm:p-4">
-          <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Debitur</p>
-          <AlamatEditor value={form.alamat_debitur} onChange={(v) => change("alamat_debitur", { ...v, sumber: "" })} />
-        </div>
-        {adaPasangan ? (
-          <div className="rounded-2xl border border-slate-200 p-3 sm:p-4">
-            <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">
-              Pasangan · {adaPasangan}
-            </p>
-            <AlamatEditor
-              value={sumberData.pasangan}
-              onChange={(v) => change("alamat_pasangan", v)}
-              opsiSumber={[
-                [SUMBER.DEBITUR, "Sama dengan alamat debitur"],
-                ...(adaPihak1 ? [[SUMBER.PIHAK1, `Sama dengan pihak lain 1 (${adaPihak1})`]] : []),
-              ]}
-              efektif={alamatEfektif("PASANGAN", 0, sumberData)}
-            />
-          </div>
-        ) : (
-          <p className="text-xs text-slate-400">Isi Nama Pasangan untuk mengisi alamat pasangan.</p>
-        )}
+      <Judul icon={MapPin}>Alamat Debitur</Judul>
+      <div className="rounded-2xl border border-slate-200 p-3 sm:p-4">
+        <AlamatEditor value={form.alamat_debitur} onChange={(v) => change("alamat_debitur", { ...v, sumber: "" })} />
       </div>
     </section>
+  );
+}
+
+export function AlamatPasangan({ form, change }) {
+  const sumberData = sumberDariForm(form);
+  const adaPasangan = String(form.nama_pasangan || "").trim();
+  const adaPihak1 = String(form.pihak_lain?.[0]?.nama || "").trim();
+  if (!adaPasangan) return <p className="text-xs text-slate-400">Isi Nama Pasangan untuk mengisi alamat pasangan.</p>;
+  return (
+    <div className="rounded-2xl border border-slate-200 p-3 sm:p-4">
+      <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Alamat pasangan · {adaPasangan}</p>
+      <AlamatEditor
+        value={sumberData.pasangan}
+        onChange={(v) => change("alamat_pasangan", v)}
+        opsiSumber={[
+          [SUMBER.DEBITUR, "Sama dengan alamat debitur"],
+          ...(adaPihak1 ? [[SUMBER.PIHAK1, `Sama dengan pihak lain 1 (${adaPihak1})`]] : []),
+        ]}
+        efektif={alamatEfektif("PASANGAN", 0, sumberData)}
+      />
+    </div>
+  );
+}
+
+export function AlamatDebiturPasangan({ form, change }) {
+  return (
+    <>
+      <AlamatDebitur form={form} change={change} />
+      <AlamatPasangan form={form} change={change} />
+    </>
   );
 }
 
@@ -313,11 +324,11 @@ export function AgunanEditor({ form, change }) {
                 {!bpkb && (
                   <>
                     <Isian
-                      label="Luas (m²)"
+                      label="Luas (M2)"
                       inputMode="numeric"
-                      value={a.luas}
+                      value={angkaRibuan(a.luas)}
                       onChange={(v) => ubah(i, { luas: v.replace(/[^\d,]/g, "") })}
-                      placeholder="Contoh: 20000"
+                      placeholder="Contoh: 20.000"
                     />
                     <Isian className="col-span-2" label="Desa sertifikat" value={a.desa} onChange={(v) => ubah(i, { desa: v })} kapital />
                     <Isian className="col-span-2" label="Kecamatan" value={a.kecamatan} onChange={(v) => ubah(i, { kecamatan: v })} kapital />

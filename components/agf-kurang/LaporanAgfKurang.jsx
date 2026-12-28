@@ -1,7 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCheck, CheckCircle2, Download, FileSpreadsheet, Loader2, Save, Search, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, CheckCheck, CheckCircle2, Download, FileSpreadsheet, FileText, Loader2, Save, Search, Upload } from "lucide-react";
+import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
+import { KIRIM_LMAP, simpanKiriman } from "@/lib/agunan-teks";
+import { CATEGORY_GROUPS, CATEGORY_LABEL } from "@/lib/upgrade-kategori";
+import { kategoriBaris, simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { JUDUL, STATUS, bacaFile, buatExcel, posisi, tampilan, teksJumlahPerUnit } from "./agfKurang";
@@ -13,8 +18,8 @@ const tanggalPanjang = (iso) =>
   new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 const WARNA_STATUS = { "UPGRADE KOL 1": "bg-emerald-100 text-emerald-900", "STAY KOL 2A": "bg-amber-100 text-amber-900" };
 const TABEL = "agf_kurang";
-const KOLOM_SINKRON = "id, status, keterangan";
-const SERVER = (b) => ({ status: b.status, keterangan: b.keterangan || "" });
+const KOLOM_SINKRON = "id, status, keterangan, kategori_upgrade";
+const SERVER = (b) => ({ status: b.status, keterangan: b.keterangan || "", kategori: b.kategori_upgrade || "" });
 
 function Data({ label, isi, merah, lebar }) {
   return (
@@ -26,12 +31,27 @@ function Data({ label, isi, merah, lebar }) {
 }
 
 /** Satu debitur: data dari file dan isian AX (status) serta AY (keterangan). */
-function Kartu({ b, isi, onUbah, lihatSaja }) {
+function Kartu({ b, isi, onUbah, lihatSaja, dipilih, onPilih }) {
   const t = b.t;
   return (
-    <li className={`min-w-0 rounded-xl border bg-white ${isi.ubah ? "border-amber-300 ring-1 ring-amber-200" : "border-zinc-200"}`}>
+    <li
+      className={`min-w-0 rounded-xl border bg-white ${
+        dipilih ? "border-emerald-500 ring-2 ring-emerald-200" : isi.ubah ? "border-amber-300 ring-1 ring-amber-200" : "border-zinc-200"
+      }`}
+    >
       <div className="flex items-start justify-between gap-3 border-b border-zinc-100 px-4 py-3">
-        <div className="min-w-0">
+        {onPilih ? (
+          <label className="-my-1 -ml-1 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center" title="Pilih untuk advis / LMAP">
+            <input
+              type="checkbox"
+              checked={Boolean(dipilih)}
+              onChange={onPilih}
+              aria-label={`Pilih ${t.nama} untuk advis atau LMAP`}
+              className="h-5 w-5 accent-emerald-700"
+            />
+          </label>
+        ) : null}
+        <div className="min-w-0 flex-1">
           <p className="break-words text-sm font-bold text-zinc-900">{t.nama || "-"}</p>
           <p className="mt-0.5 font-mono text-xs text-zinc-600">{t.rekening}</p>
         </div>
@@ -58,6 +78,7 @@ function Kartu({ b, isi, onUbah, lihatSaja }) {
         <div className="space-y-1.5 border-t border-zinc-100 bg-zinc-50/70 px-4 py-3">
           <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA_STATUS[isi.status] || "bg-red-50 text-red-700"}`}>
             {isi.status || "Belum diisi"}
+            {isi.status === "UPGRADE KOL 1" && isi.kategori ? ` · ${CATEGORY_LABEL[isi.kategori] || isi.kategori}` : ""}
           </span>
           {isi.keterangan ? <p className="break-words text-sm text-zinc-700">{isi.keterangan}</p> : null}
         </div>
@@ -65,7 +86,11 @@ function Kartu({ b, isi, onUbah, lihatSaja }) {
       <div className="grid gap-2 border-t border-zinc-100 bg-zinc-50/70 px-4 py-3">
         <label className="block">
           <span className="mb-1 block text-xs font-semibold text-zinc-700">Upgrade / Stay</span>
-          <select value={isi.status || ""} onChange={(e) => onUbah({ status: e.target.value || null })} className={isian}>
+          <select
+            value={isi.status || ""}
+            onChange={(e) => onUbah(e.target.value === "UPGRADE KOL 1" ? { status: e.target.value } : { status: e.target.value || null, kategori: "" })}
+            className={isian}
+          >
             <option value="">Belum diisi</option>
             {STATUS.map((s) => (
               <option key={s} value={s}>
@@ -74,6 +99,31 @@ function Kartu({ b, isi, onUbah, lihatSaja }) {
             ))}
           </select>
         </label>
+        {isi.status !== "STAY KOL 2A" ? (
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-zinc-700">
+              Keterangan upgrade <span className="font-normal text-zinc-500">(ikut ke Laporan Upgrade)</span>
+            </span>
+            <select
+              value={isi.kategori || ""}
+              onChange={(e) =>
+                onUbah(e.target.value ? { kategori: e.target.value, status: "UPGRADE KOL 1" } : { kategori: "" })
+              }
+              className={isian}
+            >
+              <option value="">Belum ada keterangan upgrade</option>
+              {CATEGORY_GROUPS.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.options.map((o) => (
+                    <option key={`${g.label}-${o.value}`} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="block">
           <span className="mb-1 block text-xs font-semibold text-zinc-700">Keterangan</span>
           <textarea
@@ -134,7 +184,10 @@ function Pratinjau({ daftar, isian: isi }) {
  * Pembatasan data ditegakkan RLS di database.
  */
 export default function LaporanAgfKurang({ peran = "ADMIN" }) {
+  const router = useRouter();
   const bisaImpor = peran === "ADMIN";
+  const bisaProses = peran === "ADMIN";
+  const [dipilih, setDipilih] = useState(() => new Set());
   const bisaUbah = peran !== "MKS";
   const { activeUnit, units } = useUnit();
   const unit = activeUnit.value;
@@ -153,7 +206,7 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
     setGalat("");
     const { data: baris, error } = await supabase
       .from("agf_kurang")
-      .select("id, urut, rekening, data, status, keterangan, nama_file, updated_at")
+      .select("id, urut, rekening, data, status, keterangan, kategori_upgrade, nama_file, updated_at")
       .eq("unit_kode", unit)
       .order("urut");
     if (error) {
@@ -162,11 +215,19 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
       return;
     }
     setData({ unit, baris: baris.map((b) => ({ ...b, t: tampilan(b.data) })) });
-    setIsi(Object.fromEntries(baris.map((b) => [b.id, { status: b.status, keterangan: b.keterangan || "", ubah: false }])));
+    setIsi(
+      Object.fromEntries(
+        baris.map((b) => [
+          b.id,
+          { status: b.status, keterangan: b.keterangan || "", kategori: b.kategori_upgrade || "", kategoriAwal: b.kategori_upgrade || "", ubah: false },
+        ]),
+      ),
+    );
   }, [unit]);
 
   useEffect(() => {
     setData(null);
+    setDipilih(new Set());
     setPesan(null);
     setMks("");
     muat();
@@ -196,7 +257,7 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
           if (s.ubah) return;
           const server = SERVER(b);
           if (Object.keys(server).some((k) => (server[k] || "") !== (s[k] || ""))) {
-            baru[b.id] = { ...s, ...server };
+            baru[b.id] = { ...s, ...server, kategoriAwal: server.kategori };
             beda = true;
           }
         });
@@ -240,6 +301,12 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
     });
   }, [baris, isi, mks, saring, cari]);
   const hitung = (s) => (baris || []).filter((b) => (isi[b.id]?.status || "") === s).length;
+  const terpilih = (baris || []).filter((b) => dipilih.has(b.id));
+  const angkaBaris = (b, judul) => {
+    const v = Array.isArray(b.data) ? b.data[JUDUL.indexOf(judul)] : 0;
+    const n = typeof v === "number" ? v : Number(String(v ?? "").replace(",", "."));
+    return Number.isFinite(n) ? n : 0;
+  };
   // bade_daily (rupiah) dari baris asli file cluster
   const iBade = JUDUL.indexOf("bade_daily");
   const badeBaris = (b) => {
@@ -250,6 +317,13 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
   const totalBade = (s) =>
     (baris || []).filter((b) => s === null || (isi[b.id]?.status || "") === s).reduce((n, b) => n + badeBaris(b), 0);
   const teksJuta = (n) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+
+  // keterangan upgrade disimpan hanya bila statusnya UPGRADE KOL 1; Pendebetan AGF / Easy Call menyesuaikan kol & produk
+  function kategoriSimpan(id, s) {
+    if (s.status !== "UPGRADE KOL 1" || !s.kategori) return null;
+    const t = (baris || []).find((b) => b.id === id)?.t;
+    return kategoriBaris(s.kategori, t?.kol, t?.jenis) || null;
+  }
 
   function ubah(id, patch) {
     setIsi((cur) => ({ ...cur, [id]: { ...cur[id], ...patch, ubah: true } }));
@@ -264,7 +338,11 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
       for (let i = 0; i < ubahan.length; i += 10) {
         const hasil = await Promise.all(
           ubahan.slice(i, i + 10).map(([id, s]) =>
-            supabase.from("agf_kurang").update({ status: s.status || null, keterangan: s.keterangan?.trim() || null }).eq("id", id).select("id"),
+            supabase
+              .from("agf_kurang")
+              .update({ status: s.status || null, keterangan: s.keterangan?.trim() || null, kategori_upgrade: kategoriSimpan(id, s) })
+              .eq("id", id)
+              .select("id"),
           ),
         );
         const gagal = hasil.find((h) => h.error || !h.data?.length);
@@ -275,7 +353,33 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
           return baru;
         });
       }
-      if (!diam) setPesan({ teks: `${ubahan.length} isian tersimpan.` });
+      // keterangan upgrade yang berubah ikut ke AGF Cukup dan Laporan Upgrade (debitur yang sama)
+      const perKategori = new Map();
+      ubahan.forEach(([id, s]) => {
+        const baru = kategoriSimpan(id, s) || "";
+        if (baru === (s.kategoriAwal || "")) return;
+        const rek = (baris || []).find((b) => b.id === id)?.t.rekening;
+        if (!rek) return;
+        if (!perKategori.has(baru)) perKategori.set(baru, []);
+        perKategori.get(baru).push(rek);
+      });
+      let gagalSebar = false;
+      for (const [kategori, rekening] of perKategori) {
+        try {
+          await simpanUpgradeTerpadu({ unitId: activeUnit.id, rekening, kategori: kategori || null, sumber: "AGF_KURANG" });
+        } catch (err) {
+          console.error("Upgrade terpadu AGF Kurang:", err);
+          gagalSebar = true;
+        }
+      }
+      setIsi((cur) => {
+        const baru = { ...cur };
+        ubahan.forEach(([id, s]) => (baru[id] = { ...baru[id], kategoriAwal: kategoriSimpan(id, s) || "" }));
+        return baru;
+      });
+      if (gagalSebar)
+        setPesan({ teks: "Isian tersimpan, tetapi keterangan upgrade belum ikut ke Laporan Upgrade. Coba simpan lagi.", galat: true });
+      else if (!diam) setPesan({ teks: `${ubahan.length} isian tersimpan.` });
       return true;
     } catch (err) {
       console.error("Simpan AGF Kurang:", err);
@@ -493,11 +597,49 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
                 </div>
               </div>
               {tampil.length ? (
+                <>
+                {bisaProses ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDipilih((cur) => {
+                          const semua = tampil.every((b) => cur.has(b.id));
+                          const baru = new Set(cur);
+                          tampil.forEach((b) => (semua ? baru.delete(b.id) : baru.add(b.id)));
+                          return baru;
+                        })
+                      }
+                      className="h-11 rounded-lg border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                    >
+                      {tampil.every((b) => dipilih.has(b.id)) ? "Batal pilih semua" : `Pilih semua (${tampil.length})`}
+                    </button>
+                    <p className="text-xs text-zinc-500">Centang debitur untuk dibuatkan advis atau dimasukkan ke Underlying LMAP.</p>
+                  </div>
+                ) : null}
                 <ul className="grid gap-3 lg:grid-cols-2">
                   {tampil.map((b) => (
-                    <Kartu key={b.id} b={b} isi={isi[b.id]} lihatSaja={!bisaUbah} onUbah={(patch) => ubah(b.id, patch)} />
+                    <Kartu
+                      key={b.id}
+                      b={b}
+                      isi={isi[b.id]}
+                      lihatSaja={!bisaUbah}
+                      onUbah={(patch) => ubah(b.id, patch)}
+                      dipilih={dipilih.has(b.id)}
+                      onPilih={
+                        bisaProses
+                          ? () =>
+                              setDipilih((cur) => {
+                                const baru = new Set(cur);
+                                if (!baru.delete(b.id)) baru.add(b.id);
+                                return baru;
+                              })
+                          : null
+                      }
+                    />
                   ))}
                 </ul>
+                </>
               ) : (
                 <p className="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center text-sm text-zinc-600">Tidak ada debitur yang cocok.</p>
               )}
@@ -505,6 +647,48 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
           )}
         </>
       )}
+
+      {bisaProses && terpilih.length ? (
+        <div className={jumlahUbah ? "mb-20" : ""}>
+          <ProsesTerpilih
+            items={terpilih.map((b) => ({
+              key: b.id,
+              nama: b.t.nama,
+              norekPinjaman: b.t.rekening,
+              norekTabungan: b.t.rekeningAgf,
+              tunggakan: angkaBaris(b, "total_tunggakan"),
+              bade: angkaBaris(b, "bade_daily"),
+              mbu: activeUnit.name,
+            }))}
+            labelTombol="Buat advis"
+            teksHapus=""
+            onKosongkan={() => setDipilih(new Set())}
+            aksiLain={{
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <FileText size={15} /> LMAP
+                </span>
+              ),
+              judul: "Masukkan debitur yang diceklis ke template Underlying LMAP",
+              onClick: () => {
+                const kirim = terpilih.map((b) => ({
+                  id: b.id,
+                  rekening_pinjaman: b.t.rekening,
+                  nama_debitur: b.t.nama,
+                  cif: b.t.cif,
+                  rek_agf: b.t.rekeningAgf,
+                  total_tunggakan: angkaBaris(b, "total_tunggakan"),
+                }));
+                if (!simpanKiriman(KIRIM_LMAP, { unit_kode: unit, sumber: "AGF_KURANG", rows: kirim })) {
+                  setPesan({ teks: "Browser menolak menyimpan data sementara. Coba lagi.", galat: true });
+                  return;
+                }
+                router.push("/admin/surat/underlying-lmap");
+              },
+            }}
+          />
+        </div>
+      ) : null}
 
       {jumlahUbah && bisaUbah ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-lg backdrop-blur lg:left-[var(--lebar-menu,260px)]">
