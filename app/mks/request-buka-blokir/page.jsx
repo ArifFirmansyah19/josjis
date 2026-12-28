@@ -553,20 +553,13 @@ export default function RequestBukaBlokirPage() {
       )}
 
       {/* Ringkasan */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <SummaryCard
           label="Total Pengajuan"
           value={summary.total}
           description="Pada bulan yang dipilih"
           icon={FileText}
           theme="blue"
-        />
-        <SummaryCard
-          label="Belum Dibuka"
-          value={summary.belumDibuka}
-          description="Menunggu proses pembukaan"
-          icon={Clock3}
-          theme="amber"
         />
         <SummaryCard
           label="Belum Dikembalikan"
@@ -621,7 +614,6 @@ export default function RequestBukaBlokirPage() {
                     className="h-10 w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 pr-9 text-sm text-slate-700 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100/70 sm:w-48"
                   >
                     <option value="SEMUA">Semua status</option>
-                    <option value="BELUM_DIBUKA">Belum dibuka</option>
                     <option value="BELUM_KEMBALI">Belum dikembalikan</option>
                     <option value="SELESAI">Semua selesai</option>
                   </select>

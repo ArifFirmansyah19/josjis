@@ -25,6 +25,8 @@ import {
 } from "./lmapDocs";
 import { cariUnit, labelUnit, warnaUnit } from "@/lib/unit";
 import { KIRIM_LMAP, ambilKiriman } from "@/lib/agunan-teks";
+import { tampilan as tampilanAgfKurang, JUDUL as JUDUL_AGF_KURANG } from "@/components/agf-kurang/agfKurang";
+import { muatPinjamanAktif } from "@/lib/raportmu-aktif";
 
 // label & warna lencana unit dari Master Data > Unit
 const UNIT_GAYA = new Proxy(
@@ -200,8 +202,77 @@ async function muat2A(unitId) {
     });
   });
   const rows = [...peta.values()].sort((a, b) => a.nama_debitur.localeCompare(b.nama_debitur));
-  return { rows, info: tanggal ? `Data 2A RaportMU tanggal ${tanggalPanjang(tanggal)}` : "" };
+  return { rows, info: tanggal ? `Data Kol > 1 RaportMU tanggal ${tanggalPanjang(tanggal)}` : "" };
 }
+
+// AGF Kurang (Sheet2 file cluster) dari menu Laporan AGF Kurang
+async function muatAgfKurang(unit) {
+  const out = [];
+  for (let dari = 0; ; dari += 1000) {
+    const { data, error: e } = await supabase
+      .from("agf_kurang")
+      .select("id, rekening, data, tanggal")
+      .eq("unit_kode", unit.kode_unit)
+      .order("urut")
+      .range(dari, dari + 999);
+    if (e) throw e;
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const iTunggakan = JUDUL_AGF_KURANG.indexOf("total_tunggakan");
+  const tanggal = out.reduce((m, b) => (b.tanggal && b.tanggal > m ? b.tanggal : m), "");
+  return {
+    rows: out
+      .map((b) => {
+        const t = tampilanAgfKurang(b.data || []);
+        return {
+          id: `AK-${b.id}`,
+          rekening_pinjaman: t.rekening || teksNomor(b.rekening),
+          nama_debitur: t.nama,
+          cif: t.cif,
+          total_tunggakan: angkaSel(Array.isArray(b.data) ? b.data[iTunggakan] : 0),
+          rek_agf: t.rekeningAgf,
+          kol: t.kol,
+          sumber: "AGF_KURANG",
+        };
+      })
+      .filter((r) => r.rekening_pinjaman)
+      .sort((a, b) => a.nama_debitur.localeCompare(b.nama_debitur)),
+    info: tanggal ? `Data AGF Kurang tanggal ${tanggalPanjang(tanggal)}` : "",
+  };
+}
+
+// Pinjaman aktif dari RaportMU terbaru (tunggakan; bila tidak menunggak dipakai angsuran)
+async function muatAktif(unit) {
+  const { info, pinjaman } = await muatPinjamanAktif();
+  const rows = pinjaman
+    .filter((p) => p.unit === unit.kode_unit)
+    .map((p) => ({
+      id: `PA-${p.rekening}`,
+      rekening_pinjaman: teksNomor(p.rekening),
+      nama_debitur: p.nama,
+      cif: teksNomor(p.cif),
+      total_tunggakan: p.tunggakan > 0 ? p.tunggakan : p.angsuran,
+      dariAngsuran: !(p.tunggakan > 0),
+      rek_agf: teksNomor(p.rekeningAgf),
+      kol: p.kol,
+      sumber: "PINJAMAN_AKTIF",
+    }));
+  return { rows, info: info?.posisi ? `Pinjaman aktif RaportMU posisi ${tanggalPanjang(String(info.posisi).slice(0, 10))}` : "" };
+}
+
+const SUMBER_LMAP = [
+  ["AGF", "AGF Cukup"],
+  ["AGF_KURANG", "AGF Kurang"],
+  ["DUA_A", "Kol > 1"],
+  ["PINJAMAN_AKTIF", "Pinjaman Aktif"],
+];
+const KOSONG_LMAP = {
+  AGF: "Data AGF Cukup Belum Posting unit ini masih kosong. Import dulu di menu Laporan AGF.",
+  AGF_KURANG: "Data AGF Kurang unit ini masih kosong. Import dulu di menu Laporan AGF Kurang.",
+  DUA_A: "Data Kol > 1 unit ini belum ada. Proses dan simpan dulu di RaportMU (Kol > 1 / Tagihan).",
+  PINJAMAN_AKTIF: "Pinjaman aktif belum ada. Unggah RaportMU terbaru dulu.",
+};
 
 function AgfPicker({ unit, sudahAda, onClose, onPick }) {
   const [sumber, setSumber] = useState("AGF");
@@ -222,7 +293,14 @@ function AgfPicker({ unit, sudahAda, onClose, onPick }) {
     setKol("SEMUA");
     (async () => {
       try {
-        const hasil = sumber === "AGF" ? await muatAgf(unit.id) : await muat2A(unit.id);
+        const hasil =
+          sumber === "AGF"
+            ? await muatAgf(unit.id)
+            : sumber === "AGF_KURANG"
+              ? await muatAgfKurang(unit)
+              : sumber === "PINJAMAN_AKTIF"
+                ? await muatAktif(unit)
+                : await muat2A(unit.id);
         const out = hasil.rows;
         if (alive) setInfo(hasil.info);
         // CIF dan rekening tabungan dari Database PK bila ada
@@ -241,7 +319,7 @@ function AgfPicker({ unit, sudahAda, onClose, onPick }) {
           }),
         );
       } catch (err) {
-        if (alive) setError(pesan(err, "Data AGF gagal dimuat."));
+        if (alive) setError(pesan(err, "Data debitur gagal dimuat."));
       } finally {
         if (alive) setLoading(false);
       }
@@ -305,11 +383,8 @@ function AgfPicker({ unit, sudahAda, onClose, onPick }) {
       }
     >
       <div className="space-y-3">
-        <div className="grid grid-cols-2 rounded-lg bg-zinc-100 p-1 text-xs font-semibold">
-          {[
-            ["AGF", "AGF Cukup Belum Posting"],
-            ["DUA_A", "2A (RaportMU)"],
-          ].map(([k, l]) => (
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-semibold sm:grid-cols-4">
+          {SUMBER_LMAP.map(([k, l]) => (
             <button
               key={k}
               type="button"
@@ -325,7 +400,7 @@ function AgfPicker({ unit, sudahAda, onClose, onPick }) {
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama, rekening, CIF" className={`${inputCls} pl-9`} />
         </div>
-        {sumber === "AGF" && daftarKol.length ? (
+        {sumber !== "DUA_A" && daftarKol.length > 1 ? (
           <div className="flex gap-2 overflow-x-auto pb-1">
             {["SEMUA", ...daftarKol].map((k) => (
               <button
@@ -342,15 +417,11 @@ function AgfPicker({ unit, sudahAda, onClose, onPick }) {
         {error ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
         {loading ? (
           <p className="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500">
-            <Loader2 size={16} className="animate-spin" /> Memuat data AGF...
+            <Loader2 size={16} className="animate-spin" /> Memuat data...
           </p>
         ) : !tampil.length ? (
           <p className="rounded-xl border border-dashed border-zinc-200 py-10 text-center text-sm text-zinc-400">
-            {rows.length
-              ? "Tidak ada data yang cocok."
-              : sumber === "AGF"
-                ? "Data AGF Cukup Belum Posting unit ini masih kosong. Import dulu di menu Laporan AGF."
-                : "Data 2A unit ini belum ada. Proses dan simpan dulu di RaportMU (2A / Tagihan)."}
+            {rows.length ? "Tidak ada data yang cocok." : KOSONG_LMAP[sumber]}
           </p>
         ) : (
           <div className="space-y-2">
@@ -402,7 +473,7 @@ function AgfPicker({ unit, sudahAda, onClose, onPick }) {
                       {r.rekening_pinjaman} · CIF {r.cif || "-"} · Tab {r.rek_tabungan || "-"}
                     </span>
                     <span className="mt-0.5 block text-xs text-zinc-600">
-                      Tunggakan {rupiahId(r.total_tunggakan)} → <b>{rupiahId(bulatkanNaik(r.total_tunggakan))}</b>
+                      {r.dariAngsuran ? "Angsuran" : "Tunggakan"} {rupiahId(r.total_tunggakan)} → <b>{rupiahId(bulatkanNaik(r.total_tunggakan))}</b>
                     </span>
                   </span>
                 </label>
@@ -660,7 +731,7 @@ function Editor({ unit, awal, pengawas, onClose, onSaved, toast }) {
             <div className="grid grid-cols-2 gap-2 sm:flex">
               <button type="button" onClick={() => setPicker(true)} className={`${btnGhost} !h-9 !px-3 !text-xs`}>
                 <Plus size={14} />
-                AGF / 2A
+                Ambil data debitur
               </button>
               <button
                 type="button"

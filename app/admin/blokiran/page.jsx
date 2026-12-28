@@ -19,7 +19,6 @@ const STATUS = [
   ["tutupbayar", "Ditutup & sudah bayar"],
   ["tutupbelumbayar", "Ditutup, belum bayar"],
   ["belum", "Belum ditutup"],
-  ["pengajuan", "Pengajuan MKS"],
   ["sudah", "Sudah ditutup"],
 ];
 const cocokStatus = (r, s) => {
@@ -27,8 +26,7 @@ const cocokStatus = (r, s) => {
   if (s === "sudah") return sudahDitutup(r);
   if (s === "tutupbayar") return sudahDitutup(r) && Boolean(r.sudah_bayar);
   if (s === "tutupbelumbayar") return sudahDitutup(r) && !r.sudah_bayar;
-  if (s === "pengajuan") return !sudahDitutup(r) && belumDibuka(r);
-  return !sudahDitutup(r) && !belumDibuka(r);
+  return !sudahDitutup(r);
 };
 const inisial = (nama) =>
   String(nama || "?")
@@ -62,9 +60,7 @@ function TandaBayar({ sudah }) {
 function Status({ row }) {
   const [teks, warna] = sudahDitutup(row)
     ? ["Sudah ditutup", "bg-emerald-100 text-emerald-800"]
-    : belumDibuka(row)
-      ? ["Pengajuan MKS", "bg-zinc-200 text-zinc-700"]
-      : ["Belum ditutup", "bg-amber-100 text-amber-900"];
+    : ["Belum ditutup", "bg-amber-100 text-amber-900"];
   return <span className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold ${warna}`}>{teks}</span>;
 }
 
@@ -708,7 +704,6 @@ function Detail({ row, admin, unitKode, onClose, onBerubah, navigasi }) {
   const [gagal, setGagal] = useState("");
   const [ubah, setUbah] = useState(false);
   const ditutup = sudahDitutup(row);
-  const pengajuan = belumDibuka(row);
 
   async function kirim(id, isi) {
     setGagal("");
@@ -788,9 +783,7 @@ function Detail({ row, admin, unitKode, onClose, onBerubah, navigasi }) {
                   ? row.sudah_bayar
                     ? "Blokiran sudah ditutup dan sudah bayar. Data ini terhapus otomatis pukul 00.00."
                     : "Blokiran sudah kembali ke nilai awal. Data baru terhapus otomatis setelah ditandai sudah bayar."
-                  : pengajuan
-                    ? "Blokiran belum dibuka, masih pengajuan dari MKS."
-                    : "Blokiran masih berkurang sebesar nominal yang dibuka."}
+                  : "Blokiran masih berkurang sebesar nominal yang dibuka."}
               </p>
             </fieldset>
           ) : null}
@@ -822,16 +815,6 @@ function Detail({ row, admin, unitKode, onClose, onBerubah, navigasi }) {
             <TandaBayar sudah={row.sudah_bayar} />
           )}
 
-          {admin && pengajuan ? (
-            <button
-              type="button"
-              onClick={() => kirim("buka", { field: "status_dibuka", value: "DONE" })}
-              disabled={Boolean(sibuk)}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#174C40] text-sm font-semibold text-white hover:bg-[#123d33] disabled:opacity-60"
-            >
-              {sibuk === "buka" ? <Loader2 size={16} className="animate-spin" /> : null} Tandai blokiran sudah dibuka
-            </button>
-          ) : null}
 
           {gagal ? (
             <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -846,7 +829,7 @@ function Detail({ row, admin, unitKode, onClose, onBerubah, navigasi }) {
               ["Tanggal", tanggal(row.tanggal)],
               ["Keterangan", row.tujuan_bb],
               ["Dicatat oleh", row.pemohon_nama],
-              ...(pengajuan ? [] : [["Dibuka", waktu(row.status_dibuka_at)]]),
+              ["Dibuka", waktu(row.status_dibuka_at)],
               ...(ditutup ? [["Ditutup", waktu(row.status_pengembalian_at)]] : []),
             ].map(([k, v]) => (
               <div key={k} className="contents">

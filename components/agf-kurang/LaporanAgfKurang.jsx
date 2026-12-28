@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCheck, CheckCircle2, Download, FileSpreadsheet, Loader2, Save, Search, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
-import { STATUS, bacaFile, buatExcel, posisi, tampilan, teksJumlahPerUnit } from "./agfKurang";
+import { JUDUL, STATUS, bacaFile, buatExcel, posisi, tampilan, teksJumlahPerUnit } from "./agfKurang";
 
 const isian =
   "h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base text-zinc-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm";
@@ -240,6 +240,16 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
     });
   }, [baris, isi, mks, saring, cari]);
   const hitung = (s) => (baris || []).filter((b) => (isi[b.id]?.status || "") === s).length;
+  // bade_daily (rupiah) dari baris asli file cluster
+  const iBade = JUDUL.indexOf("bade_daily");
+  const badeBaris = (b) => {
+    const v = Array.isArray(b.data) ? b.data[iBade] : 0;
+    const n = typeof v === "number" ? v : Number(String(v ?? "").replace(",", "."));
+    return Number.isFinite(n) ? n : 0;
+  };
+  const totalBade = (s) =>
+    (baris || []).filter((b) => s === null || (isi[b.id]?.status || "") === s).reduce((n, b) => n + badeBaris(b), 0);
+  const teksJuta = (n) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
 
   function ubah(id, patch) {
     setIsi((cur) => ({ ...cur, [id]: { ...cur[id], ...patch, ubah: true } }));
@@ -416,14 +426,17 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
         <>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {[
-              ["Debitur", baris.length, ""],
-              ["Upgrade Kol 1", hitung("UPGRADE KOL 1"), "text-emerald-800"],
-              ["Stay Kol 2A", hitung("STAY KOL 2A"), "text-amber-800"],
-              ["Belum diisi", hitung(""), hitung("") ? "text-red-700" : ""],
-            ].map(([label, n, warna]) => (
+              ["Debitur", baris.length, "", totalBade(null)],
+              ["Upgrade Kol 1", hitung("UPGRADE KOL 1"), "text-emerald-800", totalBade("UPGRADE KOL 1")],
+              ["Stay Kol 2A", hitung("STAY KOL 2A"), "text-amber-800", totalBade("STAY KOL 2A")],
+              ["Belum diisi", hitung(""), hitung("") ? "text-red-700" : "", totalBade("")],
+            ].map(([label, n, warna, bd]) => (
               <div key={label} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-3">
                 <p className="text-sm text-zinc-600">{label}</p>
                 <p className={`text-xl font-bold tabular-nums ${warna || "text-zinc-900"}`}>{n}</p>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  Bade <b className="tabular-nums text-zinc-800">{teksJuta(bd)}</b>
+                </p>
               </div>
             ))}
           </div>

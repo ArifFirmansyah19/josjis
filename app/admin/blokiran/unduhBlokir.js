@@ -67,7 +67,6 @@ export async function buatPdfBlokir(rows, unitNama, filter) {
     `${s.total} data`,
     `${s.belum} belum ditutup senilai Rp ${rp(s.nilaiBuka)}`,
     `${s.sudah} sudah ditutup`,
-    s.pengajuan ? `${s.pengajuan} pengajuan MKS` : "",
     keteranganFilter(filter) ? `Saring: ${keteranganFilter(filter)}` : "",
   ]
     .filter(Boolean)

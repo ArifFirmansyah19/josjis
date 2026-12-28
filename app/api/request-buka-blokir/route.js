@@ -719,7 +719,10 @@ export async function POST(request) {
       pemohon_user_id: actor.user.id,
       pemohon_pegawai_id: actor.pegawai.id,
       pemohon_nama: actor.pegawai.nama,
-      status_dibuka: "BELUM",
+      // tanpa tahap pengajuan: yang dicatat MKS langsung berstatus dibuka
+      status_dibuka: "DONE",
+      status_dibuka_oleh: actor.user.id,
+      status_dibuka_at: new Date().toISOString(),
       status_pengembalian: "BELUM",
       is_locked: false,
     };
@@ -801,12 +804,9 @@ export async function PUT(request) {
       );
     }
 
-    if (
-      current.status_dibuka === "DONE" ||
-      current.status_pengembalian === "DONE"
-    ) {
+    if (current.status_pengembalian === "DONE") {
       return jsonError(
-        "Pengajuan yang sudah diproses tidak dapat diedit.",
+        "Blokiran yang sudah ditutup tidak dapat diedit.",
         409,
       );
     }
