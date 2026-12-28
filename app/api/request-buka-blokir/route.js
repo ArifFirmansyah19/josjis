@@ -878,6 +878,15 @@ export async function PATCH(request) {
         updateData.status_dibuka_oleh = actor.user.id;
         updateData.status_dibuka_at = now;
       }
+    } else if (action === "bayar") {
+      // penanda sudah bayar / belum: hanya catatan Admin, tidak mengubah status lain
+      const sudah = body.sudah_bayar === true;
+      updateData = {
+        sudah_bayar: sudah,
+        sudah_bayar_oleh: sudah ? actor.user.id : null,
+        sudah_bayar_at: sudah ? now : null,
+        updated_at: now,
+      };
     } else if (action === "ubah") {
       if (current.is_locked || current.status_pengembalian === "DONE") {
         return jsonError("Data yang sudah ditutup atau terkunci tidak bisa diubah.", 409);

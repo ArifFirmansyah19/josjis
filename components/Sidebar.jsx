@@ -1,5 +1,6 @@
 "use client";
 
+import LogoJosjis from "@/components/LogoJosjis";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -419,9 +420,7 @@ export default function Sidebar({ open = false, onClose }) {
             onClick={handleNavigate}
             className="flex min-w-0 items-center gap-3"
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#174C40] text-white shadow-sm">
-              <Landmark size={21} strokeWidth={2.2} />
-            </div>
+            <LogoJosjis />
 
             <div className="min-w-0">
               <div className="text-[17px] font-bold tracking-[0.08em] text-slate-800">
@@ -518,9 +517,7 @@ export default function Sidebar({ open = false, onClose }) {
         {/* Footer */}
         <div className="shrink-0 border-t border-slate-100 p-3">
           <div className="mb-2 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#174C40]/10 text-[#174C40]">
-              <Landmark size={16} />
-            </div>
+            <LogoJosjis className="h-8 w-8" rounded="rounded-lg" />
 
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-semibold text-slate-700">

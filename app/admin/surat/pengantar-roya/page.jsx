@@ -29,6 +29,7 @@ import {
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import PickerAgunanLunas from "./PickerAgunanLunas";
 
 /* ============================================================
  * PENGANTAR ROYA
@@ -911,6 +912,7 @@ export default function PengantarRoyaPage() {
   const [agunan, setAgunan] = useState([buatAgunan()]);
 
   const [showPicker, setShowPicker] = useState(false);
+  const [showPickerHt, setShowPickerHt] = useState(false);
   const [tab, setTab] = useState("isi"); // khusus layar kecil
   const [toast, setToast] = useState(null);
   const printRef = useRef(null);
@@ -1039,6 +1041,37 @@ export default function PengantarRoyaPage() {
     setAgunan([buatAgunan()]);
   }
 
+  /* Isi otomatis dari Agunan Lunas yang ditandai Ada HT. */
+  function isiDariAgunanLunas({ row, agunan: daftar }) {
+    const baru = daftar.map((a) => ({
+      ...buatAgunan(),
+      jenisSertifikat: JENIS_SERTIFIKAT.includes(a.jenis) ? a.jenis : "SHM",
+      nomorSertifikat: a.nomor || "",
+      namaPemilik: titleCase(a.atas_nama || ""),
+      luas: digits(String(a.luas || "").split(",")[0]),
+      desa: titleCase(a.desa || ""),
+      kecamatan: titleCase(a.kecamatan || ""),
+      kabupaten: titleCase(a.kabupaten || ""),
+      provinsi: titleCase(a.provinsi || "") || "Jambi",
+      tanggalTerbit: a.tanggal_pembukuan || "",
+      peringkat: PERINGKAT.includes(a.peringkat) ? a.peringkat : "I",
+      nomorHakTanggungan: a.nomor_ht || "",
+      tanggalApht: a.tanggal_apht || "",
+    }));
+    if (!baru.length) return;
+    setAgunan(baru);
+    const kab = baru.find((a) => a.kabupaten)?.kabupaten;
+    if (kab) setKabupatenTujuan(kab);
+    setShowPickerHt(false);
+    const kosong = baru.some(
+      (a) => !a.luas || !a.desa || !a.kecamatan || !a.kabupaten || !a.tanggalTerbit || !a.nomorHakTanggungan || !a.tanggalApht,
+    );
+    notify(
+      "ok",
+      `Data ${titleCase(row.nama_debitur)} terisi dari Agunan Lunas.${kosong ? " Ada kolom yang masih kosong, silakan dilengkapi." : ""}`,
+    );
+  }
+
   /* Isi otomatis dari Pending Notaris. */
   async function isiDariPending(pilihan) {
     try {
@@ -1150,15 +1183,26 @@ export default function PengantarRoyaPage() {
               Pengantar Roya
             </h1>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowPicker(true)}
-            disabled={!unitId}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-          >
-            <ListChecks size={17} />
-            Ambil dari Pending Notaris
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPickerHt(true)}
+              disabled={!unitId}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+            >
+              <Search size={17} />
+              Cari Agunan Lunas (HT)
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPicker(true)}
+              disabled={!unitId}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+            >
+              <ListChecks size={17} />
+              Ambil dari Pending Notaris
+            </button>
+          </div>
         </header>
 
         {error && (
@@ -1538,6 +1582,14 @@ export default function PengantarRoyaPage() {
           </button>
         </div>
       </div>
+
+      {showPickerHt && unitId && (
+        <PickerAgunanLunas
+          unitId={unitId}
+          onAdd={isiDariAgunanLunas}
+          onClose={() => setShowPickerHt(false)}
+        />
+      )}
 
       {showPicker && unitId && (
         <PendingPicker

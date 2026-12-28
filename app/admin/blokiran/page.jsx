@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, Download, FileSpreadsheet, FileText, Loader2, MessageCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Check, ChevronRight, CircleDollarSign, Download, FileSpreadsheet, FileText, Loader2, MessageCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } from "@/app/admin/raportmu/components/kirimGambar";
 import { useUnit } from "@/components/UnitContext";
 import { FormBukaBlokir, kirimBlokir, rp } from "@/components/admin/BukaBlokir";
@@ -35,6 +35,19 @@ const waktu = (v) =>
   v
     ? new Date(v).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })
     : "-";
+
+function TandaBayar({ sudah }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+        sudah ? "bg-emerald-100 text-emerald-800" : "bg-zinc-100 text-zinc-600"
+      }`}
+    >
+      <CircleDollarSign size={13} />
+      {sudah ? "Sudah bayar" : "Belum bayar"}
+    </span>
+  );
+}
 
 function Status({ row }) {
   const [teks, warna] = sudahDitutup(row)
@@ -128,6 +141,20 @@ function DaftarBlokir({ unit }) {
   }, [rows, cari, mks]);
 
   const terpilih = useMemo(() => rows.filter((r) => dipilih.has(r.id)), [rows, dipilih]);
+  const [bayarSibuk, setBayarSibuk] = useState("");
+  async function ubahBayar(r) {
+    if (bayarSibuk) return;
+    setBayarSibuk(r.id);
+    setPesan("");
+    try {
+      const baru = await kirimBlokir("PATCH", { id: r.id, unit_kode: unit.code, action: "bayar", sudah_bayar: !r.sudah_bayar });
+      setRows((cur) => cur.map((x) => (x.id === baru.id ? { ...x, ...baru } : x)));
+    } catch (err) {
+      setError(err.message || "Status bayar gagal disimpan.");
+    } finally {
+      setBayarSibuk("");
+    }
+  }
   const semuaDipilih = hasil.length > 0 && hasil.every((r) => dipilih.has(r.id));
   const ubahPilih = (id) =>
     setDipilih((cur) => {
@@ -343,7 +370,31 @@ function DaftarBlokir({ unit }) {
                     ))}
                   </span>
                   {r.tujuan_bb ? <span className="mt-2 block truncate text-xs text-zinc-500">{r.tujuan_bb}</span> : null}
+                  {!admin ? (
+                    <span className="mt-2 block">
+                      <TandaBayar sudah={r.sudah_bayar} />
+                    </span>
+                  ) : (
+                    <span className="block h-11" aria-hidden="true" />
+                  )}
                 </button>
+                {admin ? (
+                  <button
+                    type="button"
+                    onClick={() => ubahBayar(r)}
+                    disabled={bayarSibuk === r.id}
+                    aria-pressed={Boolean(r.sudah_bayar)}
+                    aria-label={`${r.nama_debitur}: ${r.sudah_bayar ? "sudah bayar, ketuk untuk ubah ke belum bayar" : "belum bayar, ketuk untuk ubah ke sudah bayar"}`}
+                    className={`absolute bottom-3 left-3.5 inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition active:scale-95 disabled:opacity-60 ${
+                      r.sudah_bayar
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {bayarSibuk === r.id ? <Loader2 size={14} className="animate-spin" /> : <CircleDollarSign size={15} />}
+                    {r.sudah_bayar ? "Sudah bayar" : "Belum bayar"}
+                  </button>
+                ) : null}
               </li>
             );
           })}
@@ -681,6 +732,33 @@ function Detail({ row, admin, unitKode, onClose, onBerubah }) {
               </p>
             </fieldset>
           ) : null}
+
+          {admin ? (
+            <fieldset disabled={Boolean(sibuk)}>
+              <legend className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-800">
+                Sudah bayar? {sibuk === "bayar" ? <Loader2 size={14} className="animate-spin text-zinc-500" /> : null}
+              </legend>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  [false, "Belum bayar", "border-zinc-500 bg-zinc-100 text-zinc-900"],
+                  [true, "Sudah bayar", "border-emerald-600 bg-emerald-50 text-emerald-900"],
+                ].map(([nilai, teks, warna]) => (
+                  <button
+                    key={teks}
+                    type="button"
+                    aria-pressed={Boolean(row.sudah_bayar) === nilai}
+                    onClick={() => Boolean(row.sudah_bayar) !== nilai && kirim("bayar", { action: "bayar", sudah_bayar: nilai })}
+                    className={`h-12 rounded-lg border text-sm font-bold ${Boolean(row.sudah_bayar) === nilai ? warna : "border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-50"}`}
+                  >
+                    {teks}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-zinc-500">Hanya catatan untuk pegangan. Tidak mengubah status blokir.</p>
+            </fieldset>
+          ) : (
+            <TandaBayar sudah={row.sudah_bayar} />
+          )}
 
           {admin && pengajuan ? (
             <button

@@ -35,6 +35,34 @@ import PindahAgunanKePk, {
   DaftarAgunanPerShm,
 } from "@/components/agunan-lunas/PindahAgunanKePk";
 import {
+  AgunanEditor,
+  AlamatDebiturPasangan,
+  HakTanggunganEditor,
+  PihakLainEditor,
+} from "@/components/agunan-lunas/RincianForm";
+import {
+  adaFormatLengkap,
+  bacaFormatLengkap,
+  buatExcelAgunanLunas,
+  formDariRecord,
+  SHEET_DEBITUR,
+} from "@/components/agunan-lunas/excelRincian";
+import {
+  HUBUNGAN_PIHAK,
+  SUMBER,
+  alamatEfektif,
+  daftarRinci,
+  kapital,
+  kapitalLive,
+  normAgunan,
+  normAlamat,
+  siapSimpanAgunan,
+  siapSimpanAlamat,
+  teksAgunan,
+  teksAlamat,
+  teksPeran,
+} from "@/components/agunan-lunas/rincian";
+import {
   buatLaporanBulanan,
   namaFileLaporanBulanan,
 } from "@/components/agunan-lunas/laporanBulanan";
@@ -71,6 +99,10 @@ const EMPTY_FORM = {
   bundel_agunan: "",
   pihak_lain: [],
   pengambil_agunan: [],
+  alamat_debitur: null,
+  alamat_pasangan: null,
+  agunan_rinci: [],
+  ada_ht: false,
 };
 const INPUT =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100";
@@ -151,14 +183,19 @@ const kodeUnits = () => daftarUnit().map((u) => u.value);
 const UNIT_LABEL = new Proxy({}, { get: (_, kode) => labelUnit(kode) });
 
 const ROW_SELECT =
-  "id, nomor_urut, unit_id, unit_excel, nama_debitur, jaminan_utama, moral_obligasi, nama_mks, nomor_pk, nomor_rekening_pinjaman, nik_debitur, nama_pasangan, nik_pasangan, nomor_bast, jenis_pinjaman, limit_pinjaman, status_pinjaman, keterangan_warning, bundel_agunan, sumber_input, created_at, updated_at, pihak_lain:agunan_lunas_pihak_lain(nama, nik, created_at), pengambil_agunan:agunan_lunas_pengambil(nama, nik, created_at)";
+  "id, nomor_urut, unit_id, unit_excel, nama_debitur, jaminan_utama, moral_obligasi, nama_mks, nomor_pk, nomor_rekening_pinjaman, nik_debitur, nama_pasangan, nik_pasangan, nomor_bast, jenis_pinjaman, limit_pinjaman, status_pinjaman, keterangan_warning, bundel_agunan, sumber_input, created_at, updated_at, alamat_debitur, alamat_pasangan, agunan_rinci, ada_ht, pihak_lain:agunan_lunas_pihak_lain(nama, nik, hubungan, alamat, created_at), pengambil_agunan:agunan_lunas_pengambil(nama, nik, created_at)";
 
 function sortChildren(list) {
   return [...(list || [])]
     .sort((a, b) =>
       String(a.created_at || "").localeCompare(String(b.created_at || "")),
     )
-    .map((p) => ({ nama: p.nama || "", nik: p.nik || "" }));
+    .map((p) => ({
+      nama: p.nama || "",
+      nik: p.nik || "",
+      ...(p.hubungan !== undefined ? { hubungan: p.hubungan || "" } : {}),
+      ...(p.alamat !== undefined ? { alamat: p.alamat || null } : {}),
+    }));
 }
 
 function normalizeRow(row) {
@@ -241,18 +278,29 @@ function buildPayload(form, { unitCode, unitId }) {
   if (limit.error) return { error: limit.error };
   const jenis = parseJenis(form.jenis_pinjaman);
   if (jenis.error) return { error: jenis.error };
+  const adaHt = Boolean(form.ada_ht);
+  const rinci = siapSimpanAgunan(form.agunan_rinci, adaHt);
+  const teksUtama = teksPeran(rinci, "UTAMA");
+  const teksMoral = teksPeran(rinci, "MORAL");
   return {
     payload: {
       unit_id: unitId,
       unit_excel: unitCode,
-      nama_debitur: nama,
-      jaminan_utama: cleanText(form.jaminan_utama),
-      moral_obligasi: cleanText(form.moral_obligasi),
+      nama_debitur: kapital(nama),
+      // teks jaminan mengikuti rincian bila rincian diisi
+      jaminan_utama: teksUtama || cleanText(form.jaminan_utama),
+      moral_obligasi: teksMoral || cleanText(form.moral_obligasi),
+      agunan_rinci: rinci,
+      ada_ht: adaHt && rinci.some((a) => a.ht),
+      alamat_debitur: siapSimpanAlamat(form.alamat_debitur, { bolehSumber: false }),
+      alamat_pasangan: String(form.nama_pasangan ?? "").trim()
+        ? siapSimpanAlamat(form.alamat_pasangan ?? { sumber: SUMBER.DEBITUR })
+        : null,
       nama_mks: cleanText(form.nama_mks),
       nomor_pk: cleanText(form.nomor_pk),
       nomor_rekening_pinjaman: cleanText(form.nomor_rekening_pinjaman),
       nik_debitur: cleanText(form.nik_debitur),
-      nama_pasangan: cleanText(form.nama_pasangan),
+      nama_pasangan: cleanText(kapital(form.nama_pasangan)),
       nik_pasangan: cleanText(form.nik_pasangan),
       nomor_bast: cleanText(form.nomor_bast),
       jenis_pinjaman: jenis.value,
@@ -268,8 +316,14 @@ function childRows(people, parentId) {
   const base = Date.now();
   return (people || []).map((person, index) => ({
     agunan_lunas_id: parentId,
-    nama: String(person.nama).trim(),
+    nama: kapital(person.nama),
     nik: cleanText(person.nik),
+    ...(person.hubungan !== undefined || person.alamat !== undefined
+      ? {
+          hubungan: cleanText(kapital(person.hubungan)),
+          alamat: siapSimpanAlamat(person.alamat),
+        }
+      : {}),
     created_at: new Date(base + index).toISOString(),
   }));
 }
@@ -340,7 +394,14 @@ async function insertAgunanRows(entries, { userId, batchId, source }) {
 
 async function replaceChildren(table, parentId, next, previous) {
   const signature = (list) =>
-    JSON.stringify((list || []).map((p) => [p.nama, p.nik || ""]));
+    JSON.stringify(
+      (list || []).map((p) => [
+        kapital(p.nama),
+        p.nik || "",
+        kapital(p.hubungan || ""),
+        JSON.stringify(p.alamat === undefined ? null : siapSimpanAlamat(p.alamat)),
+      ]),
+    );
   if (signature(next) === signature(previous)) return;
   const removed = await supabase
     .from(table)
@@ -388,104 +449,6 @@ async function updateAgunanRow(item, payload, pihak, pengambil, userId) {
 /* ============================================================
  * EXCEL: kolom template, pembaca, dan penulis sheet yang rapi
  * ============================================================ */
-const TEMPLATE_HEADERS = [
-  "Unit (kode unit)",
-  "Nama Debitur *",
-  "Nomor Rekening Pinjaman",
-  "Status Pinjaman",
-  "Jaminan Utama",
-  "Moral Obligasi",
-  "Nama MKS",
-  "Bundel Agunan (1-10)",
-  "Nomor PK",
-  "NIK Debitur",
-  "Nama Pasangan",
-  "NIK Pasangan",
-  "Nomor BAST",
-  "Jenis Pinjaman (KUR/KUM)",
-  "Limit Pinjaman (Juta)",
-  "Keterangan / Warning",
-  "Pihak Lain (Nama|NIK; Nama|NIK)",
-  "Pengambil Agunan (Nama|NIK; Nama|NIK)",
-];
-
-const TEMPLATE_EXAMPLES = [
-  [
-    "JKK2",
-    "BUDI SANTOSO",
-    "1100012345678",
-    "Lunas",
-    "SHM No. 123 a.n. Budi Santoso, Desa Mekar Jaya",
-    "",
-    "ARIS SETIAWAN",
-    3,
-    "PK/2024/001",
-    "1571012345678901",
-    "SITI AMINAH",
-    "1571012345678902",
-    "",
-    "KUR",
-    150.6,
-    "",
-    "ANDI|1571012345678903; RINA",
-    "BUDI SANTOSO|1571012345678901; SITI AMINAH|1571012345678902",
-  ],
-  [
-    "JKK1",
-    "DEWI LESTARI",
-    "",
-    "Lunas",
-    "BPKB Honda Vario BH 1234 XX",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "KUM",
-    50,
-    "Agunan dititipkan di brankas",
-    "",
-    "",
-  ],
-];
-
-const TEMPLATE_GUIDE = [
-  ["PETUNJUK IMPOR EXCEL - AGUNAN LUNAS"],
-  [""],
-  [
-    '1. Isi data pada sheet "Data", mulai dari baris ke-2. Jangan mengubah, menghapus, atau menukar urutan judul kolom di baris 1.',
-  ],
-  ['2. Sheet "Contoh" hanya contoh pengisian. Sheet ini tidak ikut diimpor.'],
-  ["3. Kolom wajib: Nama Debitur. Kolom lain boleh kosong."],
-  [
-    "4. Unit: isi kode unit sesuai Master Data > Unit (contoh JKK1). Nama unit atau kode legacy juga dikenali. Jika dikosongkan, dipakai unit yang sedang aktif di halaman.",
-  ],
-  [
-    "5. Status Pinjaman: Lunas (atau PAID_OFF) / Belum Lunas (atau OUTSTANDING). Kosong dianggap Lunas. Halaman ini hanya menampilkan data Lunas.",
-  ],
-  ["6. Bundel Agunan: angka 1 sampai 10."],
-  ["7. Jenis Pinjaman: KUR atau KUM."],
-  [
-    "8. Limit Pinjaman dalam juta rupiah. Contoh: 200 berarti Rp200.000.000, 150,6 berarti Rp150.600.000.",
-  ],
-  [
-    "9. Pihak Lain dan Pengambil Agunan: tulis Nama|NIK, pisahkan beberapa orang dengan titik koma (;). NIK boleh dikosongkan.",
-  ],
-  [
-    "10. Nomor rekening dan NIK ditulis sebagai teks. Bila Excel mengubahnya menjadi angka ilmiah, awali dengan tanda petik satu (').",
-  ],
-  [
-    "11. Data yang sama (unit + nomor rekening, atau unit + nama bila rekening kosong) otomatis dilewati agar tidak dobel.",
-  ],
-  [
-    "12. Sebelum disimpan, sistem menampilkan ringkasan dan daftar baris bermasalah. Anda yang memutuskan lanjut atau batal.",
-  ],
-  ["13. Maksimal 2000 baris dan ukuran file 5 MB per impor."],
-];
-
 function normalizeHeader(value) {
   return String(value ?? "")
     .toLowerCase()
@@ -580,108 +543,200 @@ function dedupeKey(unit, rekening, nama) {
     .toLowerCase()}`;
 }
 
-/** Baca baris Excel -> { valid, errors, duplicates, counts }. Tidak menyentuh database. */
-function parseImportRows(
-  rows,
-  detected,
-  { defaultUnit, rowOffset, existingKeys },
-) {
+/** Baris format lama (1 sheet) -> entri impor. */
+function entriFormatLama(rows, detected, rowOffset) {
   const { headerRow, map } = detected;
   const get = (row, key) =>
     map[key] === undefined ? "" : String(row[map[key]] ?? "").trim();
-  const valid = [];
-  const errors = [];
-  const duplicates = [];
-  const seen = new Map();
-  let totalRows = 0;
-
+  const entries = [];
   for (let i = headerRow + 1; i < rows.length; i += 1) {
     const row = rows[i] || [];
     if (row.every((cell) => String(cell ?? "").trim() === "")) continue;
-    totalRows += 1;
-    const rowNo = rowOffset + i + 1;
-    const fail = (pesan) => errors.push({ baris: rowNo, pesan });
+    entries.push({
+      rowNo: rowOffset + i + 1,
+      unitRaw: get(row, "unit"),
+      statusRaw: get(row, "status_pinjaman"),
+      form: {
+        nama_debitur: get(row, "nama_debitur"),
+        nomor_rekening_pinjaman: get(row, "nomor_rekening_pinjaman"),
+        jaminan_utama: get(row, "jaminan_utama"),
+        moral_obligasi: get(row, "moral_obligasi"),
+        nama_mks: get(row, "nama_mks"),
+        bundel_agunan: get(row, "bundel_agunan"),
+        nomor_pk: get(row, "nomor_pk"),
+        nik_debitur: get(row, "nik_debitur"),
+        nama_pasangan: get(row, "nama_pasangan"),
+        nik_pasangan: get(row, "nik_pasangan"),
+        nomor_bast: get(row, "nomor_bast"),
+        jenis_pinjaman: get(row, "jenis_pinjaman"),
+        limit_pinjaman: get(row, "limit_pinjaman"),
+        keterangan_warning: get(row, "keterangan_warning"),
+      },
+      pihak_lain: parsePeopleCell(get(row, "pihak_lain")),
+      pengambil_agunan: parsePeopleCell(get(row, "pengambil_agunan")),
+      punyaRincian: false,
+      punyaPihak: map.pihak_lain !== undefined && Boolean(get(row, "pihak_lain")),
+    });
+  }
+  return entries;
+}
 
-    const nama = get(row, "nama_debitur");
+/** Record format lengkap (3 sheet) -> entri impor. */
+function entriFormatLengkap(records) {
+  return records.map((rec) => {
+    const form = formDariRecord(rec);
+    const errorsExtra = [];
+    if (rec.gagal) errorsExtra.push("Ada baris agunan / pihak lain yang bermasalah (lihat catatan).");
+    if (form.sumberPasanganSalah)
+      errorsExtra.push(`Pilihan Alamat Pasangan "${form.sumberPasanganSalah}" tidak dikenali.`);
+    if (form.adaHtSalah) errorsExtra.push(`Ada HT "${form.adaHtSalah}" tidak dikenali. Pilih Ya atau Tidak.`);
+    if (form.ada_ht && rec.agunan.length && !rec.agunan.some((a) => a.ht))
+      errorsExtra.push('Ada HT = Ya, tetapi tidak ada agunan dengan "Masuk HT = Ya" di sheet Agunan.');
+    const d = rec.data;
+    const alamatDiisi = ["deb_jalan", "deb_rt", "deb_rw", "deb_desa", "deb_kecamatan", "deb_kabupaten"].some((k) =>
+      String(d[k] || "").trim(),
+    );
+    const pasDiisi =
+      String(d.pas_sumber || "").trim() ||
+      ["pas_jalan", "pas_rt", "pas_rw", "pas_desa", "pas_kecamatan", "pas_kabupaten"].some((k) => String(d[k] || "").trim());
+    return {
+      rowNo: `${SHEET_DEBITUR} ${rec.rowNo}`,
+      unitRaw: d.unit,
+      statusRaw: d.status_pinjaman,
+      form,
+      errorsExtra,
+      pihak_lain: rec.pihak,
+      pengambil_agunan: parsePeopleCell(d.pengambil_agunan),
+      punyaRincian: rec.agunan.length > 0,
+      punyaHt: String(d.ada_ht || "").trim() !== "",
+      punyaAlamatDebitur: Boolean(alamatDiisi),
+      punyaAlamatPasangan: Boolean(pasDiisi),
+      punyaPihak: rec.pihak.length > 0,
+      punyaPengambil: Boolean(String(d.pengambil_agunan || "").trim()),
+    };
+  });
+}
+
+/** Periksa entri impor -> { valid (baru), updates (sudah ada), errors, counts }. Tidak menyentuh database. */
+function validasiImport(entries, { defaultUnit, existingKeys, extraErrors = [] }) {
+  const valid = [];
+  const updates = [];
+  const errors = [...extraErrors];
+  const seen = new Map();
+
+  for (const entry of entries) {
+    const rowNo = entry.rowNo;
+    const fail = (pesan) => errors.push({ baris: rowNo, pesan });
+    const nama = String(entry.form.nama_debitur || "").trim();
     if (!nama) {
       fail("Nama debitur kosong.");
       continue;
     }
-    const unit = parseUnitCell(get(row, "unit"), defaultUnit);
+    if (entry.errorsExtra?.length) {
+      entry.errorsExtra.forEach(fail);
+      continue;
+    }
+    const unit = parseUnitCell(entry.unitRaw, defaultUnit);
     if (unit.error) {
       fail(unit.error);
       continue;
     }
-    const status = parseStatusCell(get(row, "status_pinjaman"));
+    const status = parseStatusCell(entry.statusRaw);
     if (status.error) {
       fail(status.error);
       continue;
     }
-
-    const form = {
-      nama_debitur: nama,
-      nomor_rekening_pinjaman: get(row, "nomor_rekening_pinjaman"),
-      status_pinjaman: status.status,
-      jaminan_utama: get(row, "jaminan_utama"),
-      moral_obligasi: get(row, "moral_obligasi"),
-      nama_mks: get(row, "nama_mks"),
-      bundel_agunan: get(row, "bundel_agunan"),
-      nomor_pk: get(row, "nomor_pk"),
-      nik_debitur: get(row, "nik_debitur"),
-      nama_pasangan: get(row, "nama_pasangan"),
-      nik_pasangan: get(row, "nik_pasangan"),
-      nomor_bast: get(row, "nomor_bast"),
-      jenis_pinjaman: get(row, "jenis_pinjaman"),
-      limit_pinjaman: get(row, "limit_pinjaman"),
-      keterangan_warning: get(row, "keterangan_warning"),
-    };
+    const form = { ...entry.form, status_pinjaman: status.status };
     // unitId diisi nanti saat simpan; di sini hanya validasi isi
-    const built = buildPayload(form, {
-      unitCode: unit.unit,
-      unitId: "pending",
-    });
+    const built = buildPayload(form, { unitCode: unit.unit, unitId: "pending" });
     if (built.error) {
       fail(built.error);
       continue;
     }
-
     const key = dedupeKey(unit.unit, form.nomor_rekening_pinjaman, nama);
-    if (existingKeys.has(key)) {
-      duplicates.push({
-        baris: rowNo,
-        pesan: `${nama} sudah ada di database (${UNIT_LABEL[unit.unit]}), dilewati.`,
-      });
-      continue;
-    }
     if (seen.has(key)) {
       fail(`Duplikat dengan baris ${seen.get(key)} di file ini.`);
       continue;
     }
     seen.set(key, rowNo);
-
     const { unit_id: _ignored, ...payload } = built.payload;
-    valid.push({
+    const data = {
       rowNo,
       unitCode: unit.unit,
       payload,
-      pihak_lain: parsePeopleCell(get(row, "pihak_lain")),
-      pengambil_agunan: parsePeopleCell(get(row, "pengambil_agunan")),
-    });
+      form,
+      statusDiisi: String(entry.statusRaw ?? "").trim() !== "",
+      pihak_lain: entry.pihak_lain,
+      pengambil_agunan: entry.pengambil_agunan,
+      punya: {
+        rincian: entry.punyaRincian,
+        ht: entry.punyaHt ?? entry.punyaRincian,
+        alamatDebitur: entry.punyaAlamatDebitur,
+        alamatPasangan: entry.punyaAlamatPasangan,
+        pihak: entry.punyaPihak,
+        pengambil: entry.punyaPengambil ?? entry.pengambil_agunan.length > 0,
+      },
+    };
+    const existingId = existingKeys.get(key);
+    if (existingId) updates.push({ ...data, existingId });
+    else valid.push(data);
   }
 
   const counts = {
-    total: totalRows,
+    total: entries.length,
     valid: valid.length,
+    updates: updates.length,
     errors: errors.length,
-    duplicates: duplicates.length,
     perUnit: kodeUnits()
       .map((k) => [k, valid.filter((v) => v.unitCode === k).length])
       .filter(([, n]) => n > 0),
-    outstanding: valid.filter(
-      (v) => v.payload.status_pinjaman === "OUTSTANDING",
-    ).length,
+    outstanding: valid.filter((v) => v.payload.status_pinjaman === "OUTSTANDING").length,
   };
-  return { valid, errors, duplicates, counts };
+  return { valid, updates, errors, counts };
+}
+
+/**
+ * Gabungkan data lama dengan isi file: kolom yang diisi menimpa, kolom kosong tidak mengubah.
+ * Hasilnya form utuh untuk buildPayload + daftar pihak/pengambil.
+ */
+function gabungUntukUpdate(item, upd) {
+  const isi = (v) => String(v ?? "").trim() !== "";
+  const base = {
+    ...EMPTY_FORM,
+    ...item,
+    limit_pinjaman: item.limit_pinjaman == null ? "" : String(item.limit_pinjaman),
+    bundel_agunan: item.bundel_agunan == null ? "" : String(item.bundel_agunan),
+  };
+  const f = upd.form;
+  const merged = { ...base };
+  [
+    "nama_debitur",
+    "nomor_rekening_pinjaman",
+    "nama_mks",
+    "bundel_agunan",
+    "nomor_pk",
+    "nik_debitur",
+    "nama_pasangan",
+    "nik_pasangan",
+    "nomor_bast",
+    "jenis_pinjaman",
+    "limit_pinjaman",
+    "keterangan_warning",
+    "jaminan_utama",
+    "moral_obligasi",
+  ].forEach((k) => {
+    if (isi(f[k])) merged[k] = f[k];
+  });
+  if (upd.statusDiisi) merged.status_pinjaman = f.status_pinjaman;
+  if (upd.punya.alamatDebitur) merged.alamat_debitur = f.alamat_debitur;
+  if (upd.punya.alamatPasangan) merged.alamat_pasangan = f.alamat_pasangan;
+  if (upd.punya.rincian) merged.agunan_rinci = f.agunan_rinci;
+  if (upd.punya.ht || upd.punya.rincian) merged.ada_ht = f.ada_ht;
+  return {
+    form: merged,
+    pihak: upd.punya.pihak ? upd.pihak_lain : item.pihak_lain || [],
+    pengambil: upd.punya.pengambil ? upd.pengambil_agunan : item.pengambil_agunan || [],
+  };
 }
 
 /** Lebar kolom mengikuti isi terpanjang, supaya tidak tumpang tindih. */
@@ -712,30 +767,9 @@ function buildSheet(headers, rows, options) {
   return sheet;
 }
 
-function formatDateTimeId(value) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-}
-
 function localDateStamp() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function peopleToText(list) {
-  return (list || [])
-    .map((p) => (p.nik ? `${p.nama}|${p.nik}` : p.nama))
-    .join("; ");
 }
 
 /* ============================================================
@@ -836,18 +870,16 @@ function ConfirmModal({ state, onCancel }) {
   );
 }
 
-function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
+function ImportPreviewModal({ preview, progress, onConfirm, onClose, perbarui, setPerbarui }) {
   if (!preview) return null;
-  const { counts, errors, duplicates, fileName, sheetName } = preview;
+  const { counts, errors, updates, fileName, sheetName } = preview;
+  const jumlahProses = counts.valid + (perbarui ? counts.updates : 0);
   const result = progress.result;
   const running = progress.running;
   const percent = progress.total
     ? Math.round((progress.done / progress.total) * 100)
     : 0;
-  const issues = [
-    ...errors.map((e) => ({ ...e, tipe: "error" })),
-    ...duplicates.map((e) => ({ ...e, tipe: "dup" })),
-  ].sort((a, b) => a.baris - b.baris);
+  const issues = errors.map((e) => ({ ...e, tipe: "error" }));
 
   return (
     <div className="fixed inset-0 z-[140] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
@@ -875,8 +907,8 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
               ["Baris terbaca", counts.total, "text-slate-900"],
-              ["Siap diimpor", counts.valid, "text-emerald-700"],
-              ["Sudah ada", counts.duplicates, "text-amber-700"],
+              ["Data baru", counts.valid, "text-emerald-700"],
+              ["Sudah ada", counts.updates, "text-amber-700"],
               ["Bermasalah", counts.errors, "text-red-700"],
             ].map(([label, value, color]) => (
               <div
@@ -902,6 +934,26 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
                 ` ${counts.outstanding} baris berstatus Belum Lunas tidak akan tampil di daftar ini.`}
             </p>
           )}
+          {counts.updates > 0 && !result && (
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-5 w-5 shrink-0 accent-amber-600"
+                checked={perbarui}
+                disabled={running}
+                onChange={(e) => setPerbarui(e.target.checked)}
+              />
+              <span className="text-xs leading-relaxed text-amber-900">
+                <b>Perbarui {counts.updates} data yang sudah ada</b> (
+                {updates
+                  .slice(0, 3)
+                  .map((u) => u.payload.nama_debitur)
+                  .join(", ")}
+                {counts.updates > 3 ? ", ..." : ""}). Kolom yang diisi di file menimpa data lama, kolom kosong
+                tidak mengubah data lama.
+              </span>
+            </label>
+          )}
           {running && (
             <div>
               <div className="h-2 overflow-hidden rounded-full bg-slate-100">
@@ -924,7 +976,8 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
               }`}
             >
               <p className="font-semibold">
-                {result.imported} data berhasil diimpor.
+                {result.imported} data baru masuk
+                {result.updated ? `, ${result.updated} data diperbarui` : ""}.
               </p>
               {result.failed && (
                 <p className="mt-1 text-xs">Sisanya gagal: {result.failed}</p>
@@ -950,7 +1003,7 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
               </div>
             </div>
           )}
-          {!result && counts.valid === 0 && (
+          {!result && jumlahProses === 0 && (
             <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
               Tidak ada baris yang bisa diimpor. Perbaiki file sesuai catatan di
               atas atau gunakan Template Import.
@@ -970,7 +1023,7 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
             <button
               type="button"
               onClick={onConfirm}
-              disabled={running || counts.valid === 0}
+              disabled={running || jumlahProses === 0}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"
             >
               {running ? (
@@ -978,7 +1031,7 @@ function ImportPreviewModal({ preview, progress, onConfirm, onClose }) {
               ) : (
                 <Upload size={15} />
               )}
-              {running ? "Mengimpor..." : `Impor ${counts.valid} Baris`}
+              {running ? "Mengimpor..." : `Simpan ${jumlahProses} Data`}
             </button>
           )}
         </div>
@@ -1097,6 +1150,18 @@ function SelectField({ label, value, onChange, children }) {
     </label>
   );
 }
+function TeksOtomatis({ label, value }) {
+  return (
+    <div className="block min-w-0">
+      <span className={LABEL}>
+        {label} <span className="font-normal text-emerald-700">· otomatis dari rincian</span>
+      </span>
+      <p className="min-h-[46px] rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-3 text-sm text-slate-700">
+        {value}
+      </p>
+    </div>
+  );
+}
 function formatLimit(value) {
   if (value === null || value === undefined || value === "") return "-";
   return `${Number(value).toLocaleString("id-ID", { maximumFractionDigits: 2 })} juta`;
@@ -1155,7 +1220,7 @@ function PeopleEditor({ title, people, onChange, addLabel }) {
                 <Field
                   label="Nama lengkap"
                   value={person.nama}
-                  onChange={(v) => update(index, "nama", v)}
+                  onChange={(v) => update(index, "nama", kapitalLive(v))}
                   placeholder="Nama lengkap"
                 />
                 <Field
@@ -1193,12 +1258,20 @@ function FormModal({
     pihak_lain: (item?.pihak_lain || []).map((p) => ({
       nama: p.nama || "",
       nik: p.nik || "",
+      hubungan: p.hubungan || "",
+      alamat: normAlamat(p.alamat, SUMBER.DEBITUR),
     })),
     pengambil_agunan: (item?.pengambil_agunan || []).map((p) => ({
       nama: p.nama || "",
       nik: p.nik || "",
     })),
+    alamat_debitur: normAlamat(item?.alamat_debitur),
+    alamat_pasangan: normAlamat(item?.alamat_pasangan, SUMBER.DEBITUR),
+    agunan_rinci: daftarRinci(item?.agunan_rinci).map(normAgunan),
+    ada_ht: Boolean(item?.ada_ht),
   }));
+  const rinciUtama = teksPeran(form.agunan_rinci, "UTAMA");
+  const rinciMoral = teksPeran(form.agunan_rinci, "MORAL");
   const change = (key, value) =>
     setForm((current) => ({ ...current, [key]: value }));
   function submit(event) {
@@ -1211,6 +1284,10 @@ function FormModal({
       return onInvalid(
         "Lengkapi nama pengambil agunan atau hapus baris kosong.",
       );
+    if (form.agunan_rinci.some((a) => !String(a.nomor || "").trim()))
+      return onInvalid("Lengkapi nomor sertifikat/BPKB pada rincian agunan atau hapus yang kosong.");
+    if (form.ada_ht && !form.agunan_rinci.some((a) => a.ht))
+      return onInvalid("Pilih agunan yang masuk HT, atau ubah ke \"Tidak ada HT\".");
     onSave({
       ...form,
       unit_excel: unit,
@@ -1250,7 +1327,7 @@ function FormModal({
                 <Field
                   label="Nama Debitur *"
                   value={form.nama_debitur}
-                  onChange={(v) => change("nama_debitur", v)}
+                  onChange={(v) => change("nama_debitur", kapitalLive(v))}
                 />
                 <SelectField
                   label="Status Pinjaman"
@@ -1265,16 +1342,24 @@ function FormModal({
                     </option>
                   ))}
                 </SelectField>
-                <Field
-                  label="Jaminan Utama"
-                  value={form.jaminan_utama}
-                  onChange={(v) => change("jaminan_utama", v)}
-                />
-                <Field
-                  label="Moral Obligasi"
-                  value={form.moral_obligasi}
-                  onChange={(v) => change("moral_obligasi", v)}
-                />
+                {rinciUtama ? (
+                  <TeksOtomatis label="Jaminan Utama" value={rinciUtama} />
+                ) : (
+                  <Field
+                    label="Jaminan Utama"
+                    value={form.jaminan_utama}
+                    onChange={(v) => change("jaminan_utama", v)}
+                  />
+                )}
+                {rinciMoral ? (
+                  <TeksOtomatis label="Moral Obligasi" value={rinciMoral} />
+                ) : (
+                  <Field
+                    label="Moral Obligasi"
+                    value={form.moral_obligasi}
+                    onChange={(v) => change("moral_obligasi", v)}
+                  />
+                )}
                 <SelectField
                   label="Nama MKS"
                   value={form.nama_mks}
@@ -1356,7 +1441,7 @@ function FormModal({
                 <Field
                   label="Nama Pasangan"
                   value={form.nama_pasangan}
-                  onChange={(v) => change("nama_pasangan", v)}
+                  onChange={(v) => change("nama_pasangan", kapitalLive(v))}
                 />
                 <Field
                   label="NIK Pasangan"
@@ -1370,12 +1455,10 @@ function FormModal({
                 />
               </div>
             </section>
-            <PeopleEditor
-              title="Pihak Lain"
-              people={form.pihak_lain}
-              onChange={(v) => change("pihak_lain", v)}
-              addLabel="Tambah Pihak"
-            />
+            <AgunanEditor form={form} change={change} />
+            <HakTanggunganEditor form={form} change={change} />
+            <AlamatDebiturPasangan form={form} change={change} />
+            <PihakLainEditor form={form} change={change} />
             <PeopleEditor
               title="Nama yang Bisa Mengambil Agunan"
               people={form.pengambil_agunan}
@@ -1420,6 +1503,75 @@ function FormModal({
         </form>
       </div>
     </div>
+  );
+}
+
+function alamatOrang(item, jenis, index = 0) {
+  return alamatEfektif(jenis, index, {
+    debitur: normAlamat(item.alamat_debitur),
+    pasangan: normAlamat(item.alamat_pasangan, SUMBER.DEBITUR),
+    pihak: (item.pihak_lain || []).map((p) => normAlamat(p.alamat)),
+  });
+}
+
+function RincianDetail({ item }) {
+  const rinci = daftarRinci(item.agunan_rinci).map(normAgunan);
+  const alamatDeb = teksAlamat(alamatOrang(item, "DEBITUR"));
+  const alamatPas = item.nama_pasangan ? teksAlamat(alamatOrang(item, "PASANGAN")) : "";
+  if (!rinci.length && !alamatDeb && !alamatPas) return null;
+  return (
+    <section className="space-y-3">
+      {rinci.length > 0 && (
+        <div>
+          <h3 className="mb-2 text-sm font-bold text-slate-800">
+            Rincian Agunan
+            {item.ada_ht ? (
+              <span className="ml-2 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                Ada HT
+              </span>
+            ) : null}
+          </h3>
+          <div className="space-y-2">
+            {rinci.map((a, i) => (
+              <div key={i} className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  {a.peran === "MORAL" ? "Moral obligasi" : "Agunan utama"}
+                </p>
+                <p className="mt-0.5 break-words text-sm font-semibold text-slate-800">{teksAgunan(a)}</p>
+                {[a.kecamatan && `Kec. ${a.kecamatan}`, a.kabupaten && `Kab. ${a.kabupaten}`].filter(Boolean).length ? (
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {[a.kecamatan && `Kec. ${a.kecamatan}`, a.kabupaten && `Kab. ${a.kabupaten}`].filter(Boolean).join(", ")}
+                  </p>
+                ) : null}
+                {a.ht ? (
+                  <p className="mt-1.5 inline-flex flex-wrap gap-x-2 rounded-lg bg-blue-50 px-2 py-1 text-xs text-blue-900">
+                    <span className="font-semibold">HT Peringkat {a.peringkat || "I"}</span>
+                    {a.nomor_ht ? <span>No. {a.nomor_ht}</span> : null}
+                    {a.tanggal_apht ? <span>APHT {a.tanggal_apht.split("-").reverse().join("/")}</span> : null}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {(alamatDeb || alamatPas) && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {alamatDeb ? (
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-[11px] font-medium text-slate-400">Alamat Debitur</p>
+              <p className="mt-1 text-sm text-slate-800">{alamatDeb}</p>
+            </div>
+          ) : null}
+          {alamatPas ? (
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-[11px] font-medium text-slate-400">Alamat Pasangan</p>
+              <p className="mt-1 text-sm text-slate-800">{alamatPas}</p>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -1513,6 +1665,7 @@ function DetailModal({
               <p className="whitespace-pre-wrap">{item.keterangan_warning}</p>
             </div>
           )}
+          <RincianDetail item={item} />
           <DaftarAgunanPerShm
             item={item}
             isAdmin={isAdmin}
@@ -1530,10 +1683,20 @@ function DetailModal({
                     key={p.id || i}
                     className="rounded-xl border border-slate-200 p-3"
                   >
-                    <p className="text-sm font-semibold">{p.nama}</p>
+                    <p className="text-sm font-semibold">
+                      {p.nama}
+                      {p.hubungan ? (
+                        <span className="ml-1.5 font-normal text-slate-500">· {p.hubungan}</span>
+                      ) : null}
+                    </p>
                     <p className="mt-1 text-xs text-slate-500">
                       NIK: {formatValue(p.nik)}
                     </p>
+                    {teksAlamat(alamatOrang(item, "PIHAK", i)) ? (
+                      <p className="mt-1 text-xs text-slate-500">
+                        {teksAlamat(alamatOrang(item, "PIHAK", i))}
+                      </p>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -2136,6 +2299,7 @@ export default function AgunanLunasPage() {
   const [confirmState, setConfirmState] = useState(null);
   const [pindahBusy, setPindahBusy] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
+  const [perbaruiImpor, setPerbaruiImpor] = useState(true);
   const [importProgress, setImportProgress] = useState({
     running: false,
     done: 0,
@@ -2575,24 +2739,40 @@ export default function AgunanLunasPage() {
   }
 
   /* ---------------- Impor Excel ---------------- */
+  async function daftarPilihanExcel() {
+    let mks = [];
+    try {
+      const staff = await loadStaff();
+      const idKeKode = Object.fromEntries(Object.entries(staff.unitIds).map(([k, v]) => [v, k]));
+      mks = staff.pegawai
+        .filter((p) => /^\s*mks\s*$/i.test(p.jabatan || "") && idKeKode[p.unit_id])
+        .map((p) => String(p.nama || "").trim())
+        .filter(Boolean);
+    } catch {
+      mks = mksOptions.map((m) => m.nama);
+    }
+    return {
+      unit: kodeUnits(),
+      mks: [...new Set(mks)].sort((a, b) => a.localeCompare(b, "id")),
+      hubungan: HUBUNGAN_PIHAK,
+    };
+  }
+
+  function unduhBlob(blob, namaFile) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = namaFile;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async function downloadTemplate() {
     try {
-      await muatXlsx();
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(
-        workbook,
-        buildSheet(TEMPLATE_HEADERS, [], { min: 16, max: 42 }),
-        "Data",
-      );
-      XLSX.utils.book_append_sheet(
-        workbook,
-        buildSheet(TEMPLATE_HEADERS, TEMPLATE_EXAMPLES, { min: 16, max: 42 }),
-        "Contoh",
-      );
-      const guide = XLSX.utils.aoa_to_sheet(TEMPLATE_GUIDE);
-      guide["!cols"] = [{ wch: 130 }];
-      XLSX.utils.book_append_sheet(workbook, guide, "Petunjuk");
-      XLSX.writeFile(workbook, "Template-Import-Agunan-Lunas.xlsx");
+      const blob = await buatExcelAgunanLunas({ daftar: await daftarPilihanExcel() });
+      unduhBlob(blob, "Template-Import-Agunan-Lunas.xlsx");
       showToast("Template import berhasil diunduh.");
     } catch (err) {
       showToast(friendlyError(err, "Template gagal dibuat."), "error");
@@ -2614,49 +2794,62 @@ export default function AgunanLunasPage() {
       const buffer = await file.arrayBuffer();
       await muatXlsx();
       const workbook = XLSX.read(buffer, { type: "array" });
-      const sheetName =
-        workbook.SheetNames.find((n) => /^data$/i.test(n.trim())) ||
-        workbook.SheetNames.find(
-          (n) => !/^(contoh|petunjuk)$/i.test(n.trim()),
-        ) ||
-        workbook.SheetNames[0];
-      const sheet = workbook.Sheets[sheetName];
-      if (!sheet || !sheet["!ref"])
-        throw new Error('Sheet kosong. Isi data pada sheet "Data".');
-      const rowOffset = XLSX.utils.decode_range(sheet["!ref"]).s.r;
-      const rows = XLSX.utils.sheet_to_json(sheet, {
-        header: 1,
-        defval: "",
-        raw: false,
-        blankrows: true,
-      });
-      const detected = detectHeader(rows);
-      if (!detected)
-        throw new Error(
-          'Kolom "Nama Debitur" tidak ditemukan. Gunakan Template Import agar judul kolom sesuai.',
-        );
-      if (rows.length - detected.headerRow - 1 > MAX_IMPORT_ROWS)
-        throw new Error(`Maksimal ${MAX_IMPORT_ROWS} baris per impor.`);
+      let entries;
+      let sheetName;
+      let extraErrors = [];
+      if (adaFormatLengkap(workbook)) {
+        const hasil = bacaFormatLengkap(XLSX, workbook);
+        entries = entriFormatLengkap(hasil.records);
+        extraErrors = hasil.errors;
+        sheetName = "Data Debitur, Agunan, Pihak Lain";
+      } else {
+        sheetName =
+          workbook.SheetNames.find((n) => /^data$/i.test(n.trim())) ||
+          workbook.SheetNames.find(
+            (n) => !/^(contoh|petunjuk)$/i.test(n.trim()),
+          ) ||
+          workbook.SheetNames[0];
+        const sheet = workbook.Sheets[sheetName];
+        if (!sheet || !sheet["!ref"])
+          throw new Error('Sheet kosong. Gunakan Template Import terbaru.');
+        const rowOffset = XLSX.utils.decode_range(sheet["!ref"]).s.r;
+        const rows = XLSX.utils.sheet_to_json(sheet, {
+          header: 1,
+          defval: "",
+          raw: false,
+          blankrows: true,
+        });
+        const detected = detectHeader(rows);
+        if (!detected)
+          throw new Error(
+            'Kolom "Nama Debitur" tidak ditemukan. Gunakan Template Import agar judul kolom sesuai.',
+          );
+        entries = entriFormatLama(rows, detected, rowOffset);
+      }
+      if (entries.length > MAX_IMPORT_ROWS)
+        throw new Error(`Maksimal ${MAX_IMPORT_ROWS} debitur per impor.`);
 
       const existing = await fetchAllPages(() =>
         supabase
           .from("agunan_lunas_data")
-          .select("unit_excel, nama_debitur, nomor_rekening_pinjaman")
+          .select("id, unit_excel, nama_debitur, nomor_rekening_pinjaman")
           .order("nomor_urut", { ascending: true }),
       );
-      const existingKeys = new Set(
-        existing.map((r) =>
+      const existingKeys = new Map(
+        existing.map((r) => [
           dedupeKey(r.unit_excel, r.nomor_rekening_pinjaman, r.nama_debitur),
-        ),
+          r.id,
+        ]),
       );
-      const result = parseImportRows(rows, detected, {
+      const result = validasiImport(entries, {
         defaultUnit: unitCode,
-        rowOffset,
         existingKeys,
+        extraErrors,
       });
       if (result.counts.total === 0)
         throw new Error("Tidak ada baris data di file ini.");
       setImportProgress({ running: false, done: 0, total: 0, result: null });
+      setPerbaruiImpor(true);
       setImportPreview({ fileName: file.name, sheetName, ...result });
     } catch (err) {
       showToast(friendlyError(err, "File Excel tidak dapat dibaca."), "error");
@@ -2667,10 +2860,14 @@ export default function AgunanLunasPage() {
 
   async function runImport() {
     const preview = importPreview;
-    if (!preview?.valid.length || importProgress.running) return;
-    const total = preview.valid.length;
+    const daftarUpdate = perbaruiImpor ? preview?.updates || [] : [];
+    if (!preview || importProgress.running) return;
+    if (!preview.valid.length && !daftarUpdate.length) return;
+    const total = preview.valid.length + daftarUpdate.length;
     setImportProgress({ running: true, done: 0, total, result: null });
     let done = 0;
+    let imported = 0;
+    let updated = 0;
     let failed = null;
     try {
       const identity = await loadIdentity();
@@ -2685,7 +2882,7 @@ export default function AgunanLunasPage() {
           `Unit ${missing.join(", ")} belum terdaftar di database.`,
         );
       const batchId = crypto.randomUUID();
-      for (let i = 0; i < total; i += IMPORT_CHUNK) {
+      for (let i = 0; i < preview.valid.length; i += IMPORT_CHUNK) {
         const chunk = preview.valid.slice(i, i + IMPORT_CHUNK).map((v) => ({
           payload: {
             ...v.payload,
@@ -2701,7 +2898,40 @@ export default function AgunanLunasPage() {
           source: "EXCEL",
         });
         done += chunk.length;
+        imported += chunk.length;
         setImportProgress((state) => ({ ...state, done }));
+      }
+      for (let i = 0; i < daftarUpdate.length; i += 100) {
+        const bagian = daftarUpdate.slice(i, i + 100);
+        const { data: lama, error } = await supabase
+          .from("agunan_lunas_data")
+          .select(ROW_SELECT)
+          .in(
+            "id",
+            bagian.map((u) => u.existingId),
+          );
+        if (error) throw error;
+        const byId = new Map((lama || []).map((r) => [r.id, normalizeRow(r)]));
+        for (const upd of bagian) {
+          const item = byId.get(upd.existingId);
+          if (!item) throw new Error(`Data ${upd.payload.nama_debitur} tidak ditemukan lagi di database.`);
+          const gabung = gabungUntukUpdate(item, upd);
+          const built = buildPayload(gabung.form, {
+            unitCode: item.unit_excel,
+            unitId: item.unit_id,
+          });
+          if (built.error) throw new Error(`${item.nama_debitur}: ${built.error}`);
+          await updateAgunanRow(
+            item,
+            built.payload,
+            gabung.pihak,
+            gabung.pengambil,
+            identity.authId,
+          );
+          done += 1;
+          updated += 1;
+          setImportProgress((state) => ({ ...state, done }));
+        }
       }
     } catch (err) {
       failed = friendlyError(err, "Sebagian data gagal diimpor.");
@@ -2712,17 +2942,21 @@ export default function AgunanLunasPage() {
       running: false,
       done,
       total,
-      result: { imported: done, failed },
+      result: { imported, updated, failed },
     });
+    const ringkas = [
+      imported ? `${imported} data baru` : "",
+      updated ? `${updated} data diperbarui` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
     if (failed) {
       showToast(
-        done > 0
-          ? `${done} data masuk, sisanya gagal: ${failed}`
-          : `Impor gagal: ${failed}`,
+        done > 0 ? `${ringkas}. Sisanya gagal: ${failed}` : `Impor gagal: ${failed}`,
         "error",
       );
     } else {
-      showToast(`${done} data berhasil diimpor ke database.`);
+      showToast(`${ringkas} tersimpan.`);
     }
   }
 
@@ -2771,81 +3005,24 @@ export default function AgunanLunasPage() {
         kodeUnits().map(async (code) => {
           const rows = await fetchUnitRows(code);
           cacheRef.current[code] = rows;
-          return [code, rows];
+          return rows;
         }),
       );
       if (cacheRef.current[unitCode]) setData(cacheRef.current[unitCode]);
-
-      const headers = [
-        "No",
-        "Unit",
-        "Nama Debitur",
-        "Nomor Rekening Pinjaman",
-        "Status Pinjaman",
-        "Jaminan Utama",
-        "Moral Obligasi",
-        "Nama MKS",
-        "Bundel Agunan",
-        "Nomor PK",
-        "NIK Debitur",
-        "Nama Pasangan",
-        "NIK Pasangan",
-        "Nomor BAST",
-        "Jenis Pinjaman",
-        "Limit Pinjaman (Juta)",
-        "Keterangan / Warning",
-        "Pihak Lain",
-        "Pengambil Agunan",
-        "Nomor Urut",
-        "Sumber Input",
-        "Tanggal Dibuat",
-        "Terakhir Diperbarui",
-      ];
-      await muatXlsx();
-      const workbook = XLSX.utils.book_new();
-      let total = 0;
-      lists.forEach(([code, rows]) => {
-        if (!rows.length) return;
-        total += rows.length;
-        const body = rows.map((item, index) => [
-          index + 1,
-          code,
-          item.nama_debitur || "",
-          item.nomor_rekening_pinjaman || "",
-          formatStatusPinjaman(item.status_pinjaman),
-          item.jaminan_utama || "",
-          item.moral_obligasi || "",
-          item.nama_mks || "",
-          item.bundel_agunan ?? "",
-          item.nomor_pk || "",
-          item.nik_debitur || "",
-          item.nama_pasangan || "",
-          item.nik_pasangan || "",
-          item.nomor_bast || "",
-          item.jenis_pinjaman || "",
-          item.limit_pinjaman === null || item.limit_pinjaman === undefined
-            ? ""
-            : Number(item.limit_pinjaman),
-          item.keterangan_warning || "",
-          peopleToText(item.pihak_lain),
-          peopleToText(item.pengambil_agunan),
-          Number(item.nomor_urut),
-          item.sumber_input || "",
-          formatDateTimeId(item.created_at),
-          formatDateTimeId(item.updated_at),
-        ]);
-        XLSX.utils.book_append_sheet(
-          workbook,
-          buildSheet(headers, body),
-          UNIT_LABEL[code],
-        );
-      });
-      if (!total) {
+      const semua = lists.flat();
+      if (!semua.length) {
         showToast("Belum ada data untuk diunduh.", "error");
         return;
       }
-      XLSX.writeFile(workbook, `Agunan-Lunas-Lengkap-${localDateStamp()}.xlsx`);
-      showToast(`${total} data diunduh ke Excel (${gabungLabelUnit()}).`);
+      const blob = await buatExcelAgunanLunas({
+        rows: semua,
+        daftar: await daftarPilihanExcel(),
+        ekspor: true,
+      });
+      unduhBlob(blob, `Agunan-Lunas-Lengkap-${localDateStamp()}.xlsx`);
+      showToast(
+        `${semua.length} data diunduh ke Excel (${gabungLabelUnit()}). File ini bisa diedit lalu diimpor kembali.`,
+      );
     } catch (err) {
       showToast(friendlyError(err, "Excel gagal dibuat."), "error");
     } finally {
@@ -3653,6 +3830,8 @@ export default function AgunanLunasPage() {
         progress={importProgress}
         onConfirm={runImport}
         onClose={closeImportPreview}
+        perbarui={perbaruiImpor}
+        setPerbarui={setPerbaruiImpor}
       />
       <ConfirmModal
         state={confirmState}

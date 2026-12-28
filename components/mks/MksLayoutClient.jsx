@@ -1,5 +1,6 @@
 "use client";
 
+import LogoJosjis from "@/components/LogoJosjis";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -18,8 +19,6 @@ import {
   Files,
   Flame,
   FolderOpen,
-  Gauge,
-  Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -136,9 +135,7 @@ function SidebarIsi({ peran, nama, unitNama, onNavigate }) {
         title="Ke dashboard"
         className="flex h-[76px] shrink-0 items-center gap-3 border-b border-slate-100 px-5 hover:bg-slate-50"
       >
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#174C40] text-white shadow-sm">
-          <Landmark size={21} strokeWidth={2.2} />
-        </div>
+        <LogoJosjis />
         <div className="min-w-0">
           <div className="text-[17px] font-bold tracking-[0.08em] text-slate-800">JOSJIS</div>
           <div className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-slate-400">Portal {peran.nama}</div>
@@ -263,9 +260,7 @@ export default function MksLayoutClient({ peran = "MKS", nama, unitNama, childre
                 <Menu size={21} />
               </button>
               <Link href={`${p.dasar}/dashboard`} className="flex min-w-0 items-center gap-2.5">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-800 text-white">
-                  <Gauge size={21} />
-                </span>
+                <LogoJosjis />
                 <span className="min-w-0">
                   <span className="block text-base font-extrabold leading-tight tracking-wide text-slate-900">JOSJIS</span>
                   <span className="block truncate text-[10px] font-semibold tracking-[0.13em] text-emerald-700">OPERASIONAL MIKRO</span>

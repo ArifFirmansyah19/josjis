@@ -28,6 +28,15 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
+import {
+  SUMBER,
+  alamatEfektif,
+  daftarRinci,
+  alamatKosong,
+  normAgunan,
+  normAlamat,
+  teksAgunan,
+} from "@/components/agunan-lunas/rincian";
 import { supabase } from "@/lib/supabase";
 
 const TEMPLATE_PREFIX = "NRF.R02.JBI.JKK/";
@@ -758,7 +767,7 @@ function BASTDocument({ form, nomorBast }) {
 const DRAFT_PAGE_PATH = "/admin/penyerahan-agunan-lunas/draft";
 const SERAH_TERIMA_PATH = "/admin/penyerahan-agunan-lunas";
 const DEBTOR_COLUMNS =
-  "id, nomor_urut, unit_excel, nama_debitur, jaminan_utama, moral_obligasi, nama_mks, nomor_pk, nomor_rekening_pinjaman, nik_debitur, nama_pasangan, nik_pasangan, jenis_pinjaman, bundel_agunan, status_pinjaman";
+  "id, nomor_urut, unit_excel, nama_debitur, jaminan_utama, moral_obligasi, nama_mks, nomor_pk, nomor_rekening_pinjaman, nik_debitur, nama_pasangan, nik_pasangan, jenis_pinjaman, bundel_agunan, status_pinjaman, alamat_debitur, alamat_pasangan, agunan_rinci, ada_ht, pihak_lain:agunan_lunas_pihak_lain(nama, nik, hubungan, alamat, created_at)";
 const MAX_DROPDOWN = 50;
 
 async function fetchAllRows(buildQuery, size = 1000) {
@@ -1243,6 +1252,79 @@ export default function BastAgunanLunasPage() {
   }
 
   function chooseDebtor(row) {
+    const rinci = daftarRinci(row.agunan_rinci).map(normAgunan);
+    const sumberAlamat = {
+      debitur: normAlamat(row.alamat_debitur),
+      pasangan: normAlamat(row.alamat_pasangan, SUMBER.DEBITUR),
+      pihak: [...(Array.isArray(row.pihak_lain) ? row.pihak_lain : [])]
+        .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))
+        .map((p) => normAlamat(p.alamat)),
+    };
+    const pihakUrut = [...(Array.isArray(row.pihak_lain) ? row.pihak_lain : [])].sort((a, b) =>
+      String(a.created_at || "").localeCompare(String(b.created_at || "")),
+    );
+    // alamat orang: ikut debitur -> dicentang "sama dengan debitur", selain itu disalin
+    const isiAlamat = (jenis, index, alamatTersimpan) => {
+      const efektif = alamatEfektif(jenis, index, sumberAlamat);
+      const ikutDebitur =
+        alamatTersimpan?.sumber === SUMBER.DEBITUR ||
+        (alamatTersimpan?.sumber && efektif === sumberAlamat.debitur);
+      return { samaDenganDebitur: Boolean(ikutDebitur), ...ambilAlamat(efektif) };
+    };
+    const pasangan = row.nama_pasangan?.trim()
+      ? [
+          {
+            ...emptyParty(),
+            hubungan: "Istri",
+            nama: titleCase(row.nama_pasangan),
+            nik: row.nik_pasangan || "",
+            ...(row.alamat_pasangan || row.alamat_debitur
+              ? isiAlamat("PASANGAN", 0, sumberAlamat.pasangan)
+              : {}),
+          },
+        ]
+      : [];
+    const pihakLain = pihakUrut.map((p, i) => ({
+      ...emptyParty(),
+      hubungan: p.hubungan || "",
+      nama: titleCase(p.nama),
+      nik: p.nik || "",
+      ...isiAlamat("PIHAK", i, sumberAlamat.pihak[i]),
+    }));
+    const alamatDebiturTersimpan = alamatKosong(sumberAlamat.debitur)
+      ? null
+      : ambilAlamat(sumberAlamat.debitur);
+
+    if (rinci.length) {
+      setDraftId(null);
+      setDraftSaved(false);
+      setForm((current) => ({
+        ...current,
+        debtor: row,
+        nikDebitur: row.nik_debitur || "",
+        nomorPk: row.nomor_pk || "",
+        alamatDebitur: alamatDebiturTersimpan || current.alamatDebitur,
+        keteranganAgunan: getCollateralText(row),
+        modeAgunan: "STRUCTURED",
+        daftarAgunan: rinci.map((a) =>
+          a.jenis === "BPKB"
+            ? { ...emptyCollateral("ISI_SENDIRI"), uraian: teksAgunan(a) }
+            : {
+                ...emptyCollateral(a.jenis),
+                nomor: a.nomor,
+                namaDokumen: a.atas_nama,
+                luas: a.luas,
+                desa: a.desa,
+                tanggalPembukuan: a.tanggal_pembukuan,
+              },
+        ),
+        pihakKedua: [...pasangan, ...pihakLain],
+      }));
+      setSearch(row.nama_debitur || "");
+      setShowDebtorList(false);
+      return;
+    }
+
     const rawCollateral = getCollateralText(row);
     const hasCollateral =
       /\b(?:HM|SHM|NIB|SHM\s*NIB|SURAT\s+KETERANGAN)\b/i.test(rawCollateral);
@@ -1259,16 +1341,8 @@ export default function BastAgunanLunasPage() {
       modeAgunan: "TEXT",
       jenisAgunanTeks: detectedType,
       daftarAgunan: hasCollateral ? [] : [],
-      pihakKedua: row.nama_pasangan?.trim()
-        ? [
-            {
-              ...emptyParty(),
-              hubungan: "Istri",
-              nama: titleCase(row.nama_pasangan),
-              nik: row.nik_pasangan || "",
-            },
-          ]
-        : [],
+      alamatDebitur: alamatDebiturTersimpan || current.alamatDebitur,
+      pihakKedua: [...pasangan, ...pihakLain],
     }));
 
     setSearch(row.nama_debitur || "");

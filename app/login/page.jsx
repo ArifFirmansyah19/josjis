@@ -1,5 +1,6 @@
 "use client";
 
+import LogoJosjis from "@/components/LogoJosjis";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -11,7 +12,6 @@ import {
   LoaderCircle,
   AlertCircle,
   ArrowRight,
-  Landmark,
 } from "lucide-react";
 
 export default function LoginPage() {
@@ -98,9 +98,7 @@ export default function LoginPage() {
           <div className="absolute -bottom-28 -left-20 h-72 w-72 rounded-full bg-blue-400/10 blur-2xl" />
 
           <div className="relative z-10 flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-white/10">
-              <Landmark size={25} strokeWidth={1.8} />
-            </div>
+            <LogoJosjis className="h-12 w-12" rounded="rounded-2xl" />
             <div>
               <p className="text-xl font-bold tracking-[0.18em]">JOSJIS</p>
               <p className="mt-0.5 text-xs tracking-wider text-blue-200">
@@ -149,9 +147,7 @@ export default function LoginPage() {
         {/* Form login */}
         <section className="flex min-w-0 flex-col justify-center px-6 py-10 sm:px-10 lg:px-12 xl:px-14">
           <div className="mb-9 flex items-center gap-3 lg:hidden">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-950 text-white">
-              <Landmark size={23} />
-            </div>
+            <LogoJosjis className="h-11 w-11" />
             <div>
               <p className="text-lg font-bold tracking-widest text-slate-900">
                 JOSJIS
