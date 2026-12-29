@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Loader2, X } from "lucide-react";
+import { CheckCircle2, Loader2, TrendingUp, X } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
 import { JENIS_ADVIS, dataAdvis, simpanTitipanAdvis } from "@/lib/advis-titipan";
 import { konfirmasi } from "@/lib/konfirmasi";
 
+const tombolBar =
+  "h-11 min-w-0 rounded-lg border border-emerald-300/60 px-1.5 text-xs font-bold text-white hover:bg-emerald-800 sm:shrink-0 sm:px-3 sm:text-sm";
 const rp = (n) => `Rp ${Math.round(n || 0).toLocaleString("id-ID")}`;
 
 /**
@@ -22,7 +24,8 @@ const rp = (n) => `Rp ${Math.round(n || 0).toLocaleString("id-ID")}`;
  * simpanStatus(value, keys) -> Promise (melempar error bila gagal)
  * tanpaAdvis: hanya ubah status (akun Pengawas)
  * jenisAdvis: daftar jenis advis (bawaan milik Admin; akun MKS memakai JENIS_ADVIS_MKS)
- * aksiLain: { label, judul, onClick } tombol tambahan di bar (mis. Buka blokir)
+ * aksiLain: { label, judul, onClick } atau daftarnya: tombol tambahan di bar (mis. Buka blokir, LMAP)
+ * tombolUpgrade: tombol "Upgrade" yang langsung membuka pilihan status saja (tanpa advis)
  */
 export default function ProsesTerpilih({
   items,
@@ -36,8 +39,11 @@ export default function ProsesTerpilih({
   tanpaAdvis = false,
   jenisAdvis = JENIS_ADVIS,
   aksiLain = null,
+  tombolUpgrade = false,
 }) {
-  const [buka, setBuka] = useState(false);
+  const [buka, setBuka] = useState(false); // false | "proses" | "upgrade"
+  const daftarAksi = (Array.isArray(aksiLain) ? aksiLain : aksiLain ? [aksiLain] : []).filter(Boolean);
+  const ringkas = daftarAksi.length > 0 || tombolUpgrade;
   const [pesan, setPesan] = useState("");
 
   useEffect(() => {
@@ -51,7 +57,7 @@ export default function ProsesTerpilih({
   return (
     <>
       {items.length ? (
-        <div className="sticky bottom-3 z-40 flex items-center gap-2 rounded-xl border border-emerald-800 bg-emerald-900 p-2 pl-4 text-white shadow-lg">
+        <div className={`sticky bottom-3 z-40 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-800 bg-emerald-900 p-2 pl-4 text-white shadow-lg ${ringkas ? "sm:flex-nowrap" : ""}`}>
           <div className="min-w-0 flex-1" aria-live="polite">
             <p className="text-sm font-bold">{items.length} dipilih</p>
             <p className="truncate text-xs text-emerald-100">Tunggakan {rp(total)}</p>
@@ -61,29 +67,42 @@ export default function ProsesTerpilih({
             onClick={async () => (await konfirmasi(`Hapus ceklis ${items.length} debitur? ${teksHapus}`)) && onKosongkan()}
             className="h-11 shrink-0 rounded-lg px-2.5 text-sm font-semibold text-emerald-50 hover:bg-emerald-800"
           >
-            {aksiLain ? (
-              <>
-                <X size={18} className="sm:hidden" aria-hidden="true" />
-                <span className="sr-only sm:not-sr-only">Hapus ceklis</span>
-              </>
-            ) : (
-              "Hapus ceklis"
-            )}
+            Hapus ceklis
           </button>
-          {aksiLain ? (
-            <button
-              type="button"
-              onClick={aksiLain.onClick}
-              title={aksiLain.judul}
-              aria-label={aksiLain.judul}
-              className="h-11 shrink-0 rounded-lg border border-emerald-300/60 px-3 text-sm font-bold text-white hover:bg-emerald-800"
-            >
-              {aksiLain.label}
+          {ringkas ? (
+            /* HP: tombol aksi di baris sendiri, sama lebar */
+            <div className="grid w-full auto-cols-fr grid-flow-col gap-1.5 sm:flex sm:w-auto sm:gap-2">
+              {daftarAksi.map((aksi) => (
+                <button
+                  key={aksi.judul}
+                  type="button"
+                  onClick={aksi.onClick}
+                  title={aksi.judul}
+                  className={tombolBar}
+                >
+                  {aksi.label}
+                </button>
+              ))}
+              {tombolUpgrade && opsiStatus.length ? (
+                <button type="button" onClick={() => setBuka("upgrade")} title="Upgrade debitur yang dipilih" className={tombolBar}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <TrendingUp size={15} /> Upgrade
+                  </span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setBuka("proses")}
+                className="h-11 min-w-0 rounded-lg bg-white px-2 text-xs font-bold text-emerald-900 hover:bg-emerald-50 sm:shrink-0 sm:px-5 sm:text-sm"
+              >
+                {labelTombol}
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setBuka("proses")} className="h-11 shrink-0 rounded-lg bg-white px-5 text-sm font-bold text-emerald-900 hover:bg-emerald-50">
+              {labelTombol}
             </button>
-          ) : null}
-          <button type="button" onClick={() => setBuka(true)} className={`h-11 shrink-0 rounded-lg bg-white text-sm font-bold text-emerald-900 hover:bg-emerald-50 ${aksiLain ? "px-3 sm:px-5" : "px-5"}`}>
-            {labelTombol}
-          </button>
+          )}
         </div>
       ) : null}
 
@@ -94,7 +113,8 @@ export default function ProsesTerpilih({
           cekStatus={cekStatus}
           simpanStatus={simpanStatus}
           onAdvisDibuat={onAdvisDibuat}
-          tanpaAdvis={tanpaAdvis}
+          tanpaAdvis={tanpaAdvis || buka === "upgrade"}
+          judul={buka === "upgrade" ? "Upgrade" : "Proses"}
           jenisAdvis={jenisAdvis}
           onClose={() => setBuka(false)}
           onSelesai={(teks) => {
@@ -114,7 +134,11 @@ export default function ProsesTerpilih({
   );
 }
 
-function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDibuat, tanpaAdvis, jenisAdvis = JENIS_ADVIS, onClose, onSelesai }) {
+export function JendelaProses(props) {
+  return <Jendela {...props} />;
+}
+
+function Jendela({ judul = "Proses", items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDibuat, tanpaAdvis, jenisAdvis = JENIS_ADVIS, onClose, onSelesai }) {
   const router = useRouter();
   const [status, setStatus] = useState("");
   const [advis, setAdvis] = useState("");
@@ -181,7 +205,7 @@ function Jendela({ items: semua, opsiStatus, cekStatus, simpanStatus, onAdvisDib
       >
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3.5">
           <div>
-            <h3 className="text-base font-bold text-zinc-900">Proses {items.length} debitur</h3>
+            <h3 className="text-base font-bold text-zinc-900">{judul} {items.length} debitur</h3>
             <p className="mt-0.5 text-xs text-zinc-500">{tanpaAdvis ? "Pilih jenis update." : opsiStatus.length ? "Pilih status, advis, atau keduanya." : "Pilih jenis advis."}</p>
           </div>
           <button type="button" onClick={tutup} disabled={proses} aria-label="Tutup" className="-mr-1 rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700">

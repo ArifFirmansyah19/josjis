@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Clock3, FileDown, FileText, Printer } from "lucide-react";
+import { FileDown, FileText, Printer } from "lucide-react";
 import KalenderLembur from "@/components/lembur-mka/kalender/KalenderLembur";
 import SpklTemplate from "@/components/lembur-mka/spkl/SpklTemplate";
 import SpklStyles from "@/components/lembur-mka/spkl/SpklStyles";
@@ -449,46 +449,39 @@ export default function PengajuanLemburMkaPage() {
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-sm font-medium text-zinc-500">
-            <Clock3 size={17} />
-            Operasional
-          </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
-            Pengajuan Lembur MKA
-          </h1>
-          <p className="mt-1 text-sm text-zinc-500">
-            Klik tanggal pada kalender untuk mengajukan atau melihat lembur.
-          </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Pengajuan Lembur MKA</h1>
+          <p className="mt-0.5 text-sm text-zinc-500">Ketuk tanggal di kalender untuk mengajukan atau melihat lembur.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:shrink-0">
           <button
             type="button"
             onClick={() => setPreviewOpen(true)}
             disabled={monthDates.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 shadow-sm transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 sm:px-4"
           >
-            <FileText size={17} />
-            Preview SPKL
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={monthDates.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <FileDown size={17} />
-            Unduh SPKL
+            <FileText size={16} />
+            Preview
           </button>
           <button
             type="button"
             onClick={handlePrint}
             disabled={monthDates.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 shadow-sm transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 sm:px-4"
           >
-            <Printer size={17} />
-            Print Langsung
+            <Printer size={16} />
+            Print
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={monthDates.length === 0}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#174C40] px-3 text-sm font-semibold text-white transition hover:bg-[#123d33] disabled:cursor-not-allowed disabled:opacity-40 sm:px-4"
+          >
+            <FileDown size={16} />
+            <span className="sm:hidden">Unduh</span>
+            <span className="hidden sm:inline">Unduh SPKL</span>
           </button>
         </div>
       </div>
@@ -499,6 +492,7 @@ export default function PengajuanLemburMkaPage() {
         </div>
       )}
 
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
       <KalenderLembur
         calendarMonth={calendarMonth}
         calendarYear={calendarYear}
@@ -522,6 +516,7 @@ export default function PengajuanLemburMkaPage() {
         handleDelete={handleDelete}
         saving={saving}
       />
+      </div>
 
       <ModalFormLembur
         modal={modal}

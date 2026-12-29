@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useKembali } from "@/lib/kembali";
+import { useJumlahPengingat } from "@/lib/pengingat";
 import {
+  AlarmClock,
   Archive,
   ArrowLeftRight,
   BarChart3,
@@ -53,6 +55,7 @@ import {
 export const mainMenus = [
   { label: "Dashboard", href: "/admin/dashboard", icon: Home },
   { label: "My Work", href: "/admin/my-work", icon: BriefcaseBusiness },
+  { label: "Pengingat", href: "/admin/pengingat", icon: AlarmClock, angka: "pengingat" },
   { label: "Advis", href: "/admin/advis", icon: FileText },
   { label: "Blokiran Pinjaman", href: "/admin/blokiran", icon: LockKeyhole },
   {
@@ -585,6 +588,20 @@ export default function Sidebar({ open = false, onClose }) {
 // ITEM MENU
 // ======================================================
 
+/** Angka putih di lingkaran merah: pengingat yang belum dicentang. */
+function AngkaPengingat() {
+  const n = useJumlahPengingat();
+  if (!n) return null;
+  return (
+    <span
+      aria-label={`${n} pengingat belum selesai`}
+      className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-none text-white tabular-nums"
+    >
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
 function SidebarLink({ item, active, nested = false, onNavigate, warna = "#6EE7B7" }) {
   const Icon = item.icon;
 
@@ -603,6 +620,7 @@ function SidebarLink({ item, active, nested = false, onNavigate, warna = "#6EE7B
         </span>
       )}
       <span className="min-w-0 flex-1 leading-5">{item.label}</span>
+      {item.angka === "pengingat" ? <AngkaPengingat /> : null}
       {active ? <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: warna === "#6EE7B7" ? "#059669" : warna }} aria-hidden /> : null}
     </Link>
   );

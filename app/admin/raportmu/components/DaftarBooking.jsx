@@ -309,7 +309,7 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
                 ) : null}
               </div>
               <table className="w-full text-sm tabular-nums">
-                <thead className="text-xs text-zinc-500">
+                <thead className="border-y border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
                   <tr>
                     <th className="px-4 py-2 text-left font-semibold">MKS</th>
                     <th className="hidden px-2 py-2 text-right font-semibold sm:table-cell">KUM</th>
@@ -321,7 +321,7 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
                   {rekapLengkap.map((r) => (
-                    <tr key={r.nama}>
+                    <tr key={r.nama} className="hover:bg-zinc-50/70">
                       <td className="px-4 py-2.5">
                         <span className="break-words font-semibold text-zinc-800">{r.nama || "-"}</span>
                         <span className="block text-xs text-zinc-500">{r.total.noa} debitur</span>
@@ -337,6 +337,14 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
                           }`}
                         >
                           {persen(realSgp[`${unitSgp(r.nama)}|${r.nama}`] || 0, targetSgp(r.nama))}
+                          {targetSgp(r.nama) > 0 ? (
+                            <span className="ml-auto mt-1 block h-1.5 w-full max-w-[6rem] overflow-hidden rounded-full bg-zinc-100 sm:ml-auto">
+                              <span
+                                className={`block h-full rounded-full ${(realSgp[`${unitSgp(r.nama)}|${r.nama}`] || 0) >= targetSgp(r.nama) ? "bg-emerald-600" : "bg-amber-500"}`}
+                                style={{ width: `${Math.min(100, ((realSgp[`${unitSgp(r.nama)}|${r.nama}`] || 0) / targetSgp(r.nama)) * 100)}%` }}
+                              />
+                            </span>
+                          ) : null}
                         </td>
                       ) : null}
                     </tr>
@@ -389,31 +397,33 @@ export default function DaftarBooking({ raport, pribadi = false, unitTetap = fal
             <table className="hidden w-full table-fixed text-sm lg:table">
               <thead className="bg-zinc-50 text-left text-xs font-semibold text-zinc-500">
                 <tr>
-                  <th className="w-28 px-4 py-2.5">Tanggal cair</th>
-                  <th className="px-2 py-2.5">Debitur</th>
+                  <th className="px-4 py-2.5">Debitur</th>
+                  <th className="w-32 px-2 py-2.5">Tanggal cair</th>
                   <th className="w-20 px-2 py-2.5">Produk</th>
+                  <th className="w-[22%] px-2 py-2.5">MKS</th>
                   <th className="w-28 px-2 py-2.5 text-right">Limit</th>
-                  <th className="w-32 px-2 py-2.5 text-right">Angsuran</th>
-                  <th className="px-4 py-2.5">MKS</th>
+                  <th className="w-36 px-4 py-2.5 text-right">Angsuran</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {potong.map((b) => (
-                  <tr key={b.key} className="hover:bg-zinc-50">
-                    <td className="px-4 py-3 tabular-nums text-zinc-700">{tanggal(b.tanggal)}</td>
-                    <td className="px-2 py-3">
-                      <button type="button" onClick={() => setDetail(b)} className="break-words text-left font-semibold text-emerald-800 underline-offset-2 hover:underline">
+                  <tr key={b.key} onClick={() => setDetail(b)} className="cursor-pointer hover:bg-zinc-50" title="Klik untuk melihat detail">
+                    <td className="px-4 py-2.5">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setDetail(b); }} className="block min-h-0 break-words text-left font-semibold text-zinc-900 hover:text-emerald-800 hover:underline">
                         {b.nama || "-"}
                       </button>
                       <span className="block font-mono text-xs text-zinc-500">{b.rekening}</span>
                     </td>
-                    <td className="px-2 py-3 text-zinc-700">{b.produk}</td>
-                    <td className="px-2 py-3 text-right font-semibold tabular-nums text-zinc-900">{juta(b.limit)}</td>
-                    <td className="px-2 py-3 text-right tabular-nums text-zinc-700">{rupiah(b.angsuran)}</td>
-                    <td className="break-words px-4 py-3 text-zinc-700">
-                      {b.mks}
-                      {!unit && !pribadi ? <span className="block text-xs text-zinc-500">{LABEL_UNIT[b.unit]}</span> : null}
+                    <td className="px-2 py-2.5 tabular-nums text-zinc-700">{tanggal(b.tanggal)}</td>
+                    <td className="px-2 py-2.5">
+                      <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-700">{b.produk}</span>
                     </td>
+                    <td className="break-words px-2 py-2.5 text-xs text-zinc-700">
+                      {b.mks}
+                      {!unit && !pribadi ? <span className="block text-zinc-500">{LABEL_UNIT[b.unit]}</span> : null}
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-semibold tabular-nums text-zinc-900">{juta(b.limit)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-zinc-700">{rupiah(b.angsuran)}</td>
                   </tr>
                 ))}
               </tbody>

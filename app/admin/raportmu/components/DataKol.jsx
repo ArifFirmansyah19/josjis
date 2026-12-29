@@ -9,8 +9,9 @@ import {
   Database,
   FileSpreadsheet,
   FileText,
+  LockOpen,
+  TrendingUp,
   X,
-  Eye,
   Trash2,
 } from "lucide-react";
 
@@ -19,9 +20,9 @@ import { supabase } from "@/lib/supabase";
 import { useRaport } from "./RaportProvider";
 import { LapisKembali } from "@/lib/kembali";
 import { useUnit } from "@/components/UnitContext";
-import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlokir";
+import { BukaBlokirProvider, TombolBukaBlokir, useBukaBlokir } from "@/components/admin/BukaBlokir";
 import PilihAdvis, { TombolAdvis } from "@/components/admin/PilihAdvis";
-import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
+import ProsesTerpilih, { JendelaProses } from "@/components/admin/ProsesTerpilih";
 import { useRouter } from "next/navigation";
 import { KIRIM_LMAP, simpanKiriman } from "@/lib/agunan-teks";
 import { KOL_LEBIH_1 } from "@/lib/raportmu-lokal";
@@ -146,6 +147,22 @@ const dataAdvisKol = (item) => ({
   mbu: item.unitName,
 });
 
+function TombolUpgrade({ onClick, className = "" }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#174C40] bg-[#174C40] px-3 text-xs font-semibold text-white hover:bg-[#123d33] ${className}`}
+    >
+      <TrendingUp size={14} />
+      Upgrade
+    </button>
+  );
+}
+
 const dataBlokirKol = (item) => ({
   nama: item.row?.[6],
   norekPinjaman: item.row?.[5],
@@ -156,7 +173,7 @@ const dataBlokirKol = (item) => ({
   sumber: "data Kol > 1",
 });
 
-function DataDetailModal({ item, onClose, onAdvis }) {
+function DataDetailModal({ item, onClose, onAdvis, onUpgrade }) {
   if (!item) return null;
 
   const row = item.row;
@@ -252,17 +269,18 @@ function DataDetailModal({ item, onClose, onAdvis }) {
           </div>
         </div>
 
-        <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-zinc-200 bg-white px-4 py-3 sm:px-6">
+        <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-zinc-200 bg-white px-4 py-3 sm:px-6">
           <TombolAdvis
             nama={row?.[6]}
             onClick={() => onAdvis(item)}
-            className="!h-10 w-full !text-sm"
+            className="!h-11 w-full !text-sm"
           />
-          <TombolBukaBlokir data={dataBlokirKol(item)} className="!h-10 w-full !text-sm" />
+          <TombolBukaBlokir data={dataBlokirKol(item)} className="!h-11 w-full !px-2 !text-sm" />
+          <TombolUpgrade onClick={() => onUpgrade(item)} className="!h-11 w-full !text-sm" />
           <button
             type="button"
             onClick={onClose}
-            className="col-span-2 h-10 w-full rounded-lg bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
+            className="col-span-3 h-10 w-full rounded-lg bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
           >
             Tutup Detail
           </button>
@@ -279,12 +297,15 @@ export default function DataKol() {
   const [error, setError] = useState("");
   const [selectedItem, setSelectedItem] = useState(null);
   const [advis, setAdvis] = useState(null);
+  const [upgradeSatu, setUpgradeSatu] = useState(null); // upgrade satu debitur
+  const [pesanUpgrade, setPesanUpgrade] = useState("");
   // ceklis sama dengan tab Kol > 1 di Laporan Upgrade
   const [dipilih, pilihBaris] = useCeklis("DUA_A", hariIniWib());
   const [statusBaris, setStatusBaris] = useState({});
   const [konfirmasi, setKonfirmasi] = useState(false);
   const { activeUnit } = useUnit();
   const router = useRouter();
+  const blokir = useBukaBlokir();
   const [unitHapus, setUnitHapus] = useState("");
   const [unitF, setUnitF] = useState(activeUnit.value);
   // mengikuti unit aktif di bar atas
@@ -512,8 +533,8 @@ export default function DataKol() {
     })),
   ].filter((group) => group.rows.length);
 
-  const simpanStatusTerpilih = async (kategori, keys) => {
-    const pilihan = terpilih.filter((item) => keys.includes(item.key));
+  const simpanStatusDari = (sumber) => async (kategori, keys) => {
+    const pilihan = sumber.filter((item) => keys.includes(item.key));
     await simpanKategoriMassal(
       pilihan.map((item) => ({
         unit_id: item.unitId,
@@ -542,6 +563,8 @@ export default function DataKol() {
       ...Object.fromEntries(pilihan.map((item) => [item.key, CATEGORY_LABEL[kategori]])),
     }));
   };
+
+  const simpanStatusTerpilih = simpanStatusDari(terpilih);
 
   const displayedRows = groupedRows.reduce(
     (total, group) => total + group.rows.length,
@@ -746,6 +769,7 @@ export default function DataKol() {
                     statusBaris={statusBaris}
                     onPilih={pilihBaris}
                     onAdvis={(item) => setAdvis(dataAdvisKol(item))}
+                    onUpgrade={setUpgradeSatu}
                   />
                 ))
               ) : (
@@ -760,21 +784,21 @@ export default function DataKol() {
                   <thead className="sticky top-0 z-20 bg-zinc-100">
                     {/* HEADER DESKTOP */}
                     <tr>
-                      <th className="w-12 border-b border-zinc-200 bg-zinc-100 px-4 py-4 text-center font-bold text-zinc-700">
+                      <th className="w-12 border-b border-zinc-200 bg-zinc-100 px-4 py-3 text-center font-bold text-zinc-700">
                         No.
                       </th>
 
                       {DESKTOP_COLUMNS.map((column) => (
                         <th
                           key={column.index}
-                          className={`border-b border-zinc-200 bg-zinc-100 px-3 py-4 text-left font-bold text-zinc-700 ${LEBAR[column.index] || ""}`}
+                          className={`border-b border-zinc-200 bg-zinc-100 px-3 py-3 text-left font-bold text-zinc-700 ${LEBAR[column.index] || ""}`}
                         >
                           {column.label}
                         </th>
                       ))}
 
-                      <th className="w-32 border-b border-zinc-200 bg-zinc-100 px-4 py-4 text-center font-bold text-zinc-700">
-                        Detail
+                      <th className="w-80 border-b border-zinc-200 bg-zinc-100 px-3 py-3 text-center font-bold text-zinc-700">
+                        Aksi
                       </th>
                     </tr>
                   </thead>
@@ -800,6 +824,7 @@ export default function DataKol() {
                           statusBaris={statusBaris}
                           onPilih={pilihBaris}
                           onAdvis={(item) => setAdvis(dataAdvisKol(item))}
+                    onUpgrade={setUpgradeSatu}
                         />
                       ));
                     })()}
@@ -828,10 +853,36 @@ export default function DataKol() {
         cekStatus={cekKategoriMassal}
         simpanStatus={simpanStatusTerpilih}
         onKosongkan={() => pilihBaris(terpilih.map((item) => item.ceklis), false)}
-        aksiLain={{
+        tombolUpgrade
+        aksiLain={[
+          blokir
+            ? {
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <LockOpen size={15} />
+                    Blokir
+                  </span>
+                ),
+                judul: "Buka blokir debitur yang dipilih",
+                onClick: () => {
+                  const pilih = terpilih.map(dataBlokirKol);
+                  const belum = pilih.filter((d) => !blokir.terbuka[String(d.norekPinjaman ?? "").trim()]);
+                  if (!belum.length) {
+                    window.alert("Semua debitur yang dipilih sudah ada di Blokiran Pinjaman.");
+                    return;
+                  }
+                  if (belum.length < pilih.length) {
+                    window.alert(`${pilih.length - belum.length} debitur sudah ada di Blokiran Pinjaman dan dilewati.`);
+                  }
+                  blokir.bukaBanyak(belum);
+                },
+              }
+            : null,
+          {
           label: (
             <span className="inline-flex items-center gap-1.5">
-              <FileText size={15} /> LMAP
+              <FileText size={15} />
+              LMAP
             </span>
           ),
           judul: "Masukkan debitur yang diceklis ke template Underlying LMAP",
@@ -858,7 +909,8 @@ export default function DataKol() {
             }
             router.push("/admin/surat/underlying-lmap");
           },
-        }}
+          },
+        ]}
       />
 
       {konfirmasi ? (
@@ -929,9 +981,33 @@ export default function DataKol() {
         item={selectedItem}
         onClose={() => setSelectedItem(null)}
         onAdvis={(item) => setAdvis(dataAdvisKol(item))}
+                    onUpgrade={setUpgradeSatu}
       />
 
       <PilihAdvis data={advis} onClose={() => setAdvis(null)} />
+
+      {upgradeSatu ? (
+        <JendelaProses
+          judul="Upgrade"
+          items={[{ ...dataAdvisKol(upgradeSatu), key: upgradeSatu.key, statusKini: "" }]}
+          opsiStatus={CATEGORY_GROUPS}
+          cekStatus={cekKategoriMassal}
+          simpanStatus={simpanStatusDari([upgradeSatu])}
+          tanpaAdvis
+          onClose={() => setUpgradeSatu(null)}
+          onSelesai={(teks) => {
+            setUpgradeSatu(null);
+            setSelectedItem(null);
+            setPesanUpgrade(teks);
+            window.setTimeout(() => setPesanUpgrade(""), 4500);
+          }}
+        />
+      ) : null}
+      {pesanUpgrade ? (
+        <div role="status" className="fixed inset-x-3 bottom-4 z-[300] mx-auto max-w-md rounded-xl bg-emerald-800 px-4 py-3 text-sm font-medium text-white shadow-lg">
+          {pesanUpgrade}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -958,7 +1034,7 @@ function KotakPilih({ label, ...props }) {
   );
 }
 
-function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPilih, statusBaris }) {
+function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, onUpgrade, dipilih, onPilih, statusBaris }) {
   const keys = group.rows.map((item) => item.ceklis);
   const semua = keys.every((key) => dipilih.has(key));
   const kotakGrup = (
@@ -1017,7 +1093,7 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
             title="Klik untuk melihat detail lengkap"
           >
             {/* DESKTOP: NOMOR */}
-            <td className="border-b border-zinc-100 px-4 py-4 text-center text-xs text-zinc-400">
+            <td className="border-b border-zinc-100 px-4 py-3 text-center text-xs text-zinc-400">
               {kotak}
               <span className="mt-1 block">{number}</span>
             </td>
@@ -1026,7 +1102,7 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
             {DESKTOP_COLUMNS.map((column) => (
               <td
                 key={column.index}
-                className="break-words border-b border-zinc-100 px-3 py-4 text-xs leading-5 text-zinc-700"
+                className="break-words border-b border-zinc-100 px-3 py-3 text-xs leading-5 text-zinc-700"
               >
                 <span
                   className={
@@ -1054,18 +1130,13 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
               </td>
             ))}
 
-            {/* DESKTOP: DETAIL */}
-            <td className="border-b border-zinc-100 px-4 py-4 text-center">
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] font-semibold text-zinc-600 transition group-hover:border-blue-200 group-hover:bg-white group-hover:text-blue-700">
-                <Eye className="h-3.5 w-3.5" />
-                Detail
-              </span>
-              <TombolAdvis
-                nama={row?.[6]}
-                onClick={() => onAdvis(item)}
-                className="mt-2 !px-2.5"
-              />
-              <TombolBukaBlokir data={dataBlokirKol(item)} className="mt-1.5 !px-2 !text-[11px]" />
+            {/* DESKTOP: AKSI (klik baris untuk detail) */}
+            <td className="border-b border-zinc-100 px-3 py-3">
+              <div className="grid grid-cols-3 gap-1.5">
+                <TombolAdvis nama={row?.[6]} onClick={() => onAdvis(item)} className="!h-9 w-full !px-1.5" />
+                <TombolBukaBlokir data={dataBlokirKol(item)} className="!h-9 w-full !gap-1 !px-1 !text-[11px]" />
+                <TombolUpgrade onClick={() => onUpgrade(item)} className="!h-9 w-full !gap-1 !px-1 !text-[11px]" />
+              </div>
             </td>
           </tr>
         );
@@ -1078,7 +1149,7 @@ const AWAL_TAMPIL = 10;
 const WARNA_KOL = { "2A": "bg-amber-100 text-amber-900", "2B": "bg-orange-100 text-orange-900", "2C": "bg-orange-200 text-orange-950" };
 
 /** Satu MKS di HP: kepala yang ikut menempel saat digulir, lalu kartu debiturnya. */
-function KelompokKartu({ group, unitGabungan, onSelect, onAdvis, dipilih, onPilih, statusBaris }) {
+function KelompokKartu({ group, unitGabungan, onSelect, onAdvis, onUpgrade, dipilih, onPilih, statusBaris }) {
   const [buka, setBuka] = useState(true);
   const [tampil, setTampil] = useState(AWAL_TAMPIL);
   const semuaDipilih = group.rows.every((item) => dipilih.has(item.ceklis));
@@ -1170,9 +1241,10 @@ function KelompokKartu({ group, unitGabungan, onSelect, onAdvis, dipilih, onPili
                     ) : null}
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2 px-4 pb-4 pl-12">
-                  <TombolAdvis nama={row?.[6]} onClick={() => onAdvis(item)} className="!h-11 w-full !text-sm" />
-                  <TombolBukaBlokir data={dataBlokirKol(item)} className="!h-11 w-full !px-2 !text-sm" />
+                <div className="grid grid-cols-3 gap-2 px-4 pb-4 pl-12">
+                  <TombolAdvis nama={row?.[6]} onClick={() => onAdvis(item)} className="!h-11 w-full !px-1 !text-sm" />
+                  <TombolBukaBlokir data={dataBlokirKol(item)} className="!h-11 w-full !gap-1 !px-1 !text-[13px]" />
+                  <TombolUpgrade onClick={() => onUpgrade(item)} className="!h-11 w-full !px-1 !text-sm" />
                 </div>
               </li>
             );

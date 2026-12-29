@@ -553,6 +553,97 @@ function DaftarBlokir({ unit }) {
 }
 
 /* foto tabel per SGP (MKS) untuk dikirim ke WhatsApp, seperti Kol > 1 */
+// ===== Isian Debet AGF (saldo AGF, jumlah setor bulan ini, catatan) =====
+// Diisi Admin di detail debitur, dipakai di foto WA. Disimpan di perangkat untuk bulan berjalan.
+const EVT_ISIAN_AGF = "josjis-isian-agf";
+const kunciIsianAgf = () => `josjis_blokir_agf_${new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" }).slice(0, 7)}`;
+function bacaIsianAgf() {
+  if (typeof window === "undefined") return {};
+  try {
+    const bulan = JSON.parse(window.localStorage.getItem(kunciIsianAgf()) || "null");
+    if (bulan) return bulan;
+    // isian lama (disimpan per hari) dibawa ke bulan ini
+    const hariIni = `josjis_blokir_wa_${new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" })}`;
+    return JSON.parse(window.localStorage.getItem(hariIni) || "{}");
+  } catch {
+    return {};
+  }
+}
+function useIsianAgf() {
+  const [isian, setLokal] = useState(bacaIsianAgf);
+  const ref = useRef(isian);
+  ref.current = isian;
+  useEffect(() => {
+    const segarkan = () => setLokal(bacaIsianAgf());
+    window.addEventListener(EVT_ISIAN_AGF, segarkan);
+    return () => window.removeEventListener(EVT_ISIAN_AGF, segarkan);
+  }, []);
+  const setIsian = useCallback((ubah) => {
+    const baru = typeof ubah === "function" ? ubah(ref.current) : ubah;
+    ref.current = baru;
+    setLokal(baru);
+    try {
+      window.localStorage.setItem(kunciIsianAgf(), JSON.stringify(baru));
+    } catch {
+      // penyimpanan penuh
+    }
+    window.dispatchEvent(new Event(EVT_ISIAN_AGF));
+  }, []);
+  return [isian, setIsian];
+}
+const keAngka = (v) => Number(String(v ?? "").replace(/[^\d-]/g, "")) || 0;
+// Jumlah setor boleh beberapa kali: "500000+250000+100000" langsung dijumlah
+const bagianSetor = (v) => String(v ?? "").split("+").map(keAngka).filter(Boolean);
+const rapikanSetor = (v) => String(v ?? "").replace(/[^\d+]/g, "").replace(/\+{2,}/g, "+").replace(/^\+/, "");
+// tampilan isian setor: tiap angka diberi titik ribuan, tanda + tetap
+const formatSetor = (v) => String(v ?? "").replace(/\d+/g, (d) => Number(d).toLocaleString("id-ID")).replace(/\+/g, " + ");
+const rekPinjaman = (r) => String(r?.nomor_rekening_pinjaman || "").trim();
+
+/** Hitung saldo, setor, kekurangan, dan keterangan bayar satu debitur. */
+function hitungAgf(r, isian, saldoRaport) {
+  const isi = isian[r.id] || {};
+  const saldo = isi.saldo !== undefined && isi.saldo !== "" ? keAngka(isi.saldo) : saldoRaport[rekPinjaman(r)];
+  const daftarSetor = bagianSetor(isi.setor);
+  const setor = daftarSetor.reduce((n, x) => n + x, 0);
+  const kekurangan = saldo === undefined ? null : Math.max(0, blokiranSekarang(r) - saldo - setor);
+  // dianggap sudah bayar bila ditandai bayar ATAU ada jumlah setor bulan ini
+  const status =
+    !r.sudah_bayar && !setor
+      ? { teks: "Belum bayar sama sekali", warna: "text-red-700" }
+      : kekurangan === 0
+        ? { teks: "Sudah bayar, blokiran tercukupi", warna: "text-emerald-700" }
+        : { teks: "Sudah bayar, saldo belum menutupi blokiran", warna: "text-amber-700" };
+  return { saldo, setor, kaliSetor: daftarSetor.length, kekurangan, status, catatan: isi.catatan || "" };
+}
+
+/** Saldo_AGF1 dari RaportMU (pinjaman aktif) per rekening pinjaman. */
+function useSaldoRaport(baris) {
+  const [peta, setPeta] = useState({});
+  const kunci = [...new Set(baris.map(rekPinjaman).filter(Boolean))].sort().join(",");
+  useEffect(() => {
+    const rek = kunci ? kunci.split(",") : [];
+    if (!rek.length) return;
+    let batal = false;
+    supabase
+      .from("raportmu_aktif")
+      .select("rekening, data")
+      .in("rekening", rek)
+      .then(({ data }) => {
+        if (batal) return;
+        const baru = {};
+        (data || []).forEach((d) => {
+          const s = Array.isArray(d.data) ? Number(d.data[26]) : NaN;
+          if (Number.isFinite(s)) baru[String(d.rekening).trim()] = s;
+        });
+        setPeta(baru);
+      });
+    return () => {
+      batal = true;
+    };
+  }, [kunci]);
+  return peta;
+}
+
 function KirimFoto({ baris, unitNama, onClose }) {
   const tabel = useRef(null);
   const grup = useMemo(() => {
@@ -577,88 +668,13 @@ function KirimFoto({ baris, unitNama, onClose }) {
   const total = (f) => isi.reduce((n, r) => n + (Number(f(r)) || 0), 0);
   const angka = (n) => Math.round(Number(n) || 0).toLocaleString("id-ID");
 
-  // Saldo AGF diambil dari RaportMU (pinjaman aktif), bisa diganti Admin bila nasabah sudah setor.
-  // Jumlah setor diisi Admin. Isian disimpan di perangkat untuk hari ini.
-  const kunciIsian = `josjis_blokir_wa_${new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" })}`;
-  const [saldoRaport, setSaldoRaport] = useState({});
-  const [isian, setIsian] = useState(() => {
-    try {
-      return JSON.parse(window.localStorage.getItem(kunciIsian) || "{}");
-    } catch {
-      return {};
-    }
-  });
-  const [foto, setFoto] = useState(false);
-
-  useEffect(() => {
-    const rek = [...new Set(baris.map((r) => String(r.nomor_rekening_pinjaman || "").trim()).filter(Boolean))];
-    if (!rek.length) return;
-    let batal = false;
-    supabase
-      .from("raportmu_aktif")
-      .select("rekening, data")
-      .in("rekening", rek)
-      .then(({ data }) => {
-        if (batal) return;
-        const peta = {};
-        (data || []).forEach((d) => {
-          const s = Array.isArray(d.data) ? Number(d.data[26]) : NaN;
-          if (Number.isFinite(s)) peta[String(d.rekening).trim()] = s;
-        });
-        setSaldoRaport(peta);
-      });
-    return () => {
-      batal = true;
-    };
-  }, [baris]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(kunciIsian, JSON.stringify(isian));
-    } catch {
-      // penyimpanan penuh
-    }
-  }, [isian, kunciIsian]);
-
-  const keAngka = (v) => Number(String(v ?? "").replace(/[^\d-]/g, "")) || 0;
-  const saldoAgf = (r) => {
-    const ubah = isian[r.id]?.saldo;
-    if (ubah !== undefined && ubah !== "") return keAngka(ubah);
-    return saldoRaport[String(r.nomor_rekening_pinjaman || "").trim()];
-  };
-  // Jumlah setor boleh beberapa kali: "500000+250000+100000" langsung dijumlah
-  const bagianSetor = (v) => String(v ?? "").split("+").map(keAngka).filter(Boolean);
-  const setor = (r) => bagianSetor(isian[r.id]?.setor).reduce((n, x) => n + x, 0);
-  const kekurangan = (r) => {
-    const s = saldoAgf(r);
-    if (s === undefined) return null;
-    return Math.max(0, blokiranSekarang(r) - s - setor(r));
-  };
-  // Selesai hanya bila sudah bayar DAN saldo AGF sudah menutup blokiran
-  const statusBayar = (r) => {
-    // dianggap sudah bayar bila ditandai bayar ATAU ada jumlah setor bulan ini
-    if (!r.sudah_bayar && !setor(r)) return { teks: "Belum bayar sama sekali", warna: "text-red-700" };
-    if (kekurangan(r) === 0) return { teks: "Sudah bayar, blokiran tercukupi", warna: "text-emerald-700" };
-    return { teks: "Sudah bayar, saldo belum menutupi blokiran", warna: "text-amber-700" };
-  };
-  const ubahIsian = (id, kolom, nilai) =>
-    setIsian((c) => ({
-      ...c,
-      [id]: { ...c[id], [kolom]: kolom === "setor" ? nilai.replace(/[^\d+]/g, "").replace(/\+{2,}/g, "+").replace(/^\+/, "") : nilai.replace(/[^\d]/g, "") },
-    }));
-  // tampilan isian setor: tiap angka diberi titik ribuan, tanda + tetap
-  const formatSetor = (v) => String(v ?? "").replace(/\d+/g, (d) => Number(d).toLocaleString("id-ID")).replace(/\+/g, " + ");
-  const tambahSetoran = (id) =>
-    setIsian((c) => {
-      const lama = String(c[id]?.setor ?? "");
-      return lama && !lama.endsWith("+") ? { ...c, [id]: { ...c[id], setor: `${lama}+` } } : c;
-    });
-  const formatIsian = (v) => (v === undefined || v === "" ? "" : keAngka(v).toLocaleString("id-ID"));
+  const saldoRaport = useSaldoRaport(baris);
+  const [isian] = useIsianAgf();
+  const agf = (r) => hitungAgf(r, isian, saldoRaport);
 
   async function kirimWa() {
     setKirim(true);
     setGalat("");
-    setFoto(true);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     try {
       const ok = await kirimGambarWa({
@@ -674,13 +690,10 @@ function KirimFoto({ baris, unitNama, onClose }) {
       if (err?.name !== "AbortError") setGalat(err?.message || "Gambar gagal dibuat atau dikirim.");
     } finally {
       setKirim(false);
-      setFoto(false);
     }
   }
 
   const th = "whitespace-nowrap border border-zinc-300 bg-zinc-100 px-2.5 py-1.5 text-left font-semibold text-zinc-800";
-  const masukan =
-    "w-28 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-right text-xs tabular-nums outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100";
   const td = "whitespace-nowrap border border-zinc-200 px-2.5 py-1.5 text-zinc-800";
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-zinc-950/40 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Kirim foto tabel">
@@ -752,80 +765,16 @@ function KirimFoto({ baris, unitNama, onClose }) {
                     <td className={td}>{r.nomor_rekening_pinjaman || "-"}</td>
                     <td className={td}>{r.nomor_rekening_tabungan || "-"}</td>
                     <td className={`${td} text-right font-semibold`}>{angka(blokiranSekarang(r))}</td>
-                    <td className={`${td} text-right`}>
-                      {foto ? (
-                        saldoAgf(r) === undefined ? "-" : angka(saldoAgf(r))
-                      ) : (
-                        <input
-                          inputMode="numeric"
-                          aria-label={`Saldo AGF ${r.nama_debitur}`}
-                          value={isian[r.id]?.saldo !== undefined ? formatIsian(isian[r.id].saldo) : saldoAgf(r) === undefined ? "" : angka(saldoAgf(r))}
-                          placeholder="Isi"
-                          onChange={(e) => ubahIsian(r.id, "saldo", e.target.value)}
-                          className={masukan}
-                        />
-                      )}
-                    </td>
-                    <td className={`${td} text-right`}>
-                      {foto ? (
-                        setor(r) ? angka(setor(r)) : "-"
-                      ) : (
-                        <div className="flex flex-col items-end gap-1">
-                          <div className="flex items-center gap-1">
-                            <input
-                              id={`setor-${r.id}`}
-                              inputMode="numeric"
-                              aria-label={`Jumlah setor ${r.nama_debitur}`}
-                              value={formatSetor(isian[r.id]?.setor)}
-                              placeholder="0"
-                              onChange={(e) => ubahIsian(r.id, "setor", e.target.value)}
-                              className={`${masukan} !w-40`}
-                            />
-                            <button
-                              type="button"
-                              title="Tambah setoran lagi"
-                              aria-label={`Tambah setoran ${r.nama_debitur}`}
-                              disabled={!setor(r)}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                const el = document.getElementById(`setor-${r.id}`);
-                                el?.focus();
-                                tambahSetoran(r.id);
-                                setTimeout(() => el?.setSelectionRange(el.value.length, el.value.length), 0);
-                              }}
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-amber-300 bg-amber-50 text-base font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-40"
-                            >
-                              +
-                            </button>
-                          </div>
-                          {bagianSetor(isian[r.id]?.setor).length > 1 ? (
-                            <span className="text-[11px] font-semibold text-emerald-700">
-                              {bagianSetor(isian[r.id]?.setor).length}x setor = {angka(setor(r))}
-                            </span>
-                          ) : null}
-                        </div>
-                      )}
-                    </td>
-                    <td className={`${td} text-right font-semibold ${kekurangan(r) ? "text-red-700" : "text-emerald-700"}`}>
-                      {kekurangan(r) === null ? "-" : kekurangan(r) ? angka(kekurangan(r)) : "Cukup"}
+                    <td className={`${td} text-right`}>{agf(r).saldo === undefined ? "-" : angka(agf(r).saldo)}</td>
+                    <td className={`${td} text-right`}>{agf(r).setor ? angka(agf(r).setor) : "-"}</td>
+                    <td className={`${td} text-right font-semibold ${agf(r).kekurangan ? "text-red-700" : "text-emerald-700"}`}>
+                      {agf(r).kekurangan === null ? "-" : agf(r).kekurangan ? angka(agf(r).kekurangan) : "Cukup"}
                     </td>
                     <td className={td}>{r.nama_mks || "-"}</td>
                     <td className={td}>
-                      <span className={`font-semibold ${statusBayar(r).warna}`}>{statusBayar(r).teks}</span>
+                      <span className={`font-semibold ${agf(r).status.warna}`}>{agf(r).status.teks}</span>
                     </td>
-                    <td className={`${td} min-w-[10rem] max-w-[16rem] whitespace-normal`}>
-                      {foto ? (
-                        isian[r.id]?.catatan || ""
-                      ) : (
-                        <input
-                          aria-label={`Catatan ${r.nama_debitur}`}
-                          value={isian[r.id]?.catatan || ""}
-                          placeholder="Tulis catatan"
-                          onChange={(e) => setIsian((c) => ({ ...c, [r.id]: { ...c[r.id], catatan: e.target.value } }))}
-                          className={`${masukan} !w-full !text-left`}
-                        />
-                      )}
-                    </td>
+                    <td className={`${td} min-w-[10rem] max-w-[16rem] whitespace-normal`}>{agf(r).catatan}</td>
                   </tr>
                 ))}
               </tbody>
@@ -834,7 +783,7 @@ function KirimFoto({ baris, unitNama, onClose }) {
         </div>
         <div className="space-y-2 border-t border-zinc-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <p className="text-xs text-zinc-500">
-            Saldo AGF dari RaportMU, bisa diganti bila nasabah sudah setor. Kekurangan = blokiran − saldo AGF − jumlah setor. Setor lebih dari sekali? Tekan + lalu isi nominal berikutnya, totalnya dihitung otomatis.
+            Saldo AGF, jumlah setor, dan catatan diisi di detail debitur (ketuk nama debitur di daftar). Kekurangan = blokiran − saldo AGF − jumlah setor.
           </p>
           {galat ? (
             <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -853,6 +802,104 @@ function KirimFoto({ baris, unitNama, onClose }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/* isian Debet AGF di detail debitur: dipakai untuk foto WA */
+function IsianAgf({ row }) {
+  const baris = useMemo(() => [row], [row]);
+  const saldoRaport = useSaldoRaport(baris);
+  const [isian, setIsian] = useIsianAgf();
+  const isi = isian[row.id] || {};
+  const h = hitungAgf(row, isian, saldoRaport);
+  const dariRaport = saldoRaport[rekPinjaman(row)];
+  const setorRef = useRef(null);
+  const ubah = (kolom, nilai) => setIsian((c) => ({ ...c, [row.id]: { ...c[row.id], [kolom]: nilai } }));
+  const tambahSetoran = () => {
+    const lama = String(isi.setor ?? "");
+    if (lama && !lama.endsWith("+")) ubah("setor", `${lama}+`);
+    const el = setorRef.current;
+    el?.focus();
+    setTimeout(() => el?.setSelectionRange(el.value.length, el.value.length), 0);
+  };
+  const kotak =
+    "h-12 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base tabular-nums text-zinc-900 outline-none focus:border-[#174C40] focus:ring-2 focus:ring-emerald-100";
+
+  return (
+    <section className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-3">
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="shrink-0 text-sm font-semibold text-zinc-800">Debet AGF bulan ini</h3>
+        <span className={`text-right text-xs font-semibold ${h.status.warna}`}>{h.status.teks}</span>
+      </div>
+
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-zinc-600">Saldo AGF saat ini</span>
+        <input
+          inputMode="numeric"
+          value={isi.saldo !== undefined && isi.saldo !== "" ? keAngka(isi.saldo).toLocaleString("id-ID") : ""}
+          placeholder={dariRaport === undefined ? "Isi saldo AGF" : dariRaport.toLocaleString("id-ID")}
+          onChange={(e) => ubah("saldo", e.target.value.replace(/[^\d]/g, ""))}
+          className={kotak}
+        />
+        <span className="mt-1 block text-[11px] text-zinc-500">
+          {dariRaport === undefined ? "Tidak ada di RaportMU, isi manual." : "Kosongkan untuk memakai saldo dari RaportMU."}
+        </span>
+      </label>
+
+      <div>
+        <label htmlFor={`setor-detail-${row.id}`} className="mb-1 block text-xs font-medium text-zinc-600">
+          Jumlah setor bulan ini
+        </label>
+        <div className="flex gap-2">
+          <input
+            id={`setor-detail-${row.id}`}
+            ref={setorRef}
+            inputMode="numeric"
+            value={formatSetor(isi.setor)}
+            placeholder="0"
+            onChange={(e) => ubah("setor", rapikanSetor(e.target.value))}
+            className={kotak}
+          />
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={tambahSetoran}
+            disabled={!h.setor}
+            aria-label="Tambah setoran lagi"
+            className="flex h-12 shrink-0 items-center gap-1 rounded-lg border border-[#174C40] bg-white px-3 text-sm font-semibold text-[#174C40] hover:bg-emerald-50 disabled:border-zinc-300 disabled:text-zinc-400"
+          >
+            <Plus size={16} /> Setoran
+          </button>
+        </div>
+        <span className="mt-1 block text-[11px] text-zinc-500">
+          {h.kaliSetor > 1 ? (
+            <b className="text-emerald-700">
+              {h.kaliSetor}x setor = {rp(h.setor)}
+            </b>
+          ) : (
+            "Setor lebih dari sekali? Tekan Setoran lalu isi nominal berikutnya."
+          )}
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2.5 text-sm ring-1 ring-zinc-200">
+        <span className="text-zinc-600">Kekurangan untuk menutup AGF</span>
+        <b className={`shrink-0 whitespace-nowrap tabular-nums ${h.kekurangan ? "text-red-700" : "text-emerald-700"}`}>
+          {h.kekurangan === null ? "-" : h.kekurangan ? rp(h.kekurangan) : "Cukup"}
+        </b>
+      </div>
+
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-zinc-600">Catatan</span>
+        <textarea
+          rows={2}
+          value={isi.catatan || ""}
+          placeholder="Mis. janji setor 31 Des"
+          onChange={(e) => ubah("catatan", e.target.value)}
+          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none focus:border-[#174C40] focus:ring-2 focus:ring-emerald-100"
+        />
+      </label>
+    </section>
   );
 }
 
@@ -971,6 +1018,8 @@ function Detail({ row, admin, unitKode, onClose, onBerubah, navigasi }) {
           ) : (
             <TandaBayar sudah={row.sudah_bayar} />
           )}
+
+          {admin ? <IsianAgf row={row} /> : null}
 
 
           {gagal ? (

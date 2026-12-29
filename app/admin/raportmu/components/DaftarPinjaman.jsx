@@ -26,6 +26,16 @@ const PER_HALAMAN = 25;
 const selectCls =
   "h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-2.5 text-base text-zinc-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm";
 
+// warna kol: 1 lancar, 2x dalam perhatian, 3 ke atas NPL
+const warnaKol = (kol) => {
+  const k = String(kol || "").trim().toUpperCase().replace(/^0+(?=\d)/, "");
+  if (k === "1") return "bg-emerald-50 text-emerald-800 ring-emerald-200";
+  if (k.startsWith("2")) return "bg-amber-50 text-amber-800 ring-amber-200";
+  if (k) return "bg-red-50 text-red-700 ring-red-200";
+  return "bg-zinc-100 text-zinc-600 ring-zinc-200";
+};
+const KOLOM_DEBITUR = "lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_7.5rem_10rem_9.5rem] lg:items-center lg:gap-5";
+
 const hitung = (baris) => ({ noa: baris.length, bade: baris.reduce((t, b) => t + b.bade, 0) });
 
 function Ringkas({ label, data, tebal }) {
@@ -302,30 +312,61 @@ function IsiDaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) 
         <>
           {pribadi ? null : (
             <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
-              <h2 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-bold text-zinc-900">Per SGP/MKS</h2>
-              <table className="w-full text-sm tabular-nums">
-                <thead className="text-xs text-zinc-500">
-                  <tr>
-                    <th className="px-4 py-2 text-left font-semibold">SGP/MKS</th>
-                    <th className="px-2 py-2 text-right font-semibold">KUM</th>
-                    <th className="px-2 py-2 text-right font-semibold">KUR</th>
-                    <th className="px-4 py-2 text-right font-semibold">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100">
-                  {rekap.map((r) => (
-                    <tr key={r.nama}>
-                      <td className="px-4 py-2.5">
-                        <span className="break-words font-semibold text-zinc-800">{r.nama || "-"}</span>
-                        <span className="block text-xs text-zinc-500">Bade {juta(r.total.bade)}</span>
-                      </td>
-                      <td className="px-2 py-2.5 text-right text-zinc-700">{r.kum.noa || "-"}</td>
-                      <td className="px-2 py-2.5 text-right text-zinc-700">{r.kur.noa || "-"}</td>
-                      <td className="px-4 py-2.5 text-right font-bold text-zinc-900">{r.total.noa}</td>
+              <div className="flex items-baseline justify-between gap-3 border-b border-zinc-200 px-4 py-3">
+                <h2 className="text-sm font-bold text-zinc-900">Per SGP/MKS</h2>
+                <span className="text-xs text-zinc-500">{rekap.length} SGP/MKS</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm tabular-nums">
+                  <colgroup>
+                    <col />
+                    <col className="w-[16%] sm:w-[22%]" />
+                    <col className="w-[16%] sm:w-[22%]" />
+                    <col className="w-[18%] sm:w-[20%]" />
+                  </colgroup>
+                  <thead className="bg-zinc-50 text-xs text-zinc-500">
+                    <tr>
+                      <th className="px-4 py-2 text-left font-semibold">SGP/MKS</th>
+                      <th className="px-3 py-2 text-right font-semibold">KUM</th>
+                      <th className="px-3 py-2 text-right font-semibold">KUR</th>
+                      <th className="px-4 py-2 text-right font-semibold">Total</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {rekap.map((r) => {
+                      const terbesar = rekap[0]?.total.noa || 1;
+                      return (
+                        <tr key={r.nama} className="hover:bg-zinc-50/70">
+                          <td className="px-4 py-3 align-middle">
+                            <button
+                              type="button"
+                              onClick={() => setMks(mks === r.nama ? "" : r.nama)}
+                              className="block min-h-0 text-left font-semibold text-zinc-900 hover:text-[#174C40] hover:underline"
+                              title="Tampilkan debitur SGP/MKS ini saja"
+                            >
+                              {r.nama || "-"}
+                            </button>
+                            <span className="block text-xs text-zinc-500 sm:hidden">Bade {juta(r.total.bade)}</span>
+                            <span className="mt-1.5 block h-1.5 w-full max-w-[14rem] overflow-hidden rounded-full bg-zinc-100">
+                              <span className="block h-full rounded-full bg-[#174C40]/70" style={{ width: `${(r.total.noa / terbesar) * 100}%` }} />
+                            </span>
+                          </td>
+                          {[r.kum, r.kur].map((d, i) => (
+                            <td key={i} className="px-3 py-3 text-right align-middle">
+                              <span className="block font-semibold text-zinc-800">{d.noa || "-"}</span>
+                              {d.noa ? <span className="hidden text-xs text-zinc-500 sm:block">{juta(d.bade)}</span> : null}
+                            </td>
+                          ))}
+                          <td className="px-4 py-3 text-right align-middle">
+                            <span className="block font-bold text-zinc-900">{r.total.noa}</span>
+                            <span className="hidden whitespace-nowrap text-xs text-zinc-500 sm:block">{juta(r.total.bade)}</span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </section>
           )}
 
@@ -349,6 +390,13 @@ function IsiDaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) 
                 <Download size={15} /> Unduh Excel
               </button>
             </div>
+            <div className={`hidden border-b border-zinc-200 bg-zinc-50 py-2 pl-12 pr-4 text-xs font-semibold text-zinc-500 ${KOLOM_DEBITUR}`}>
+              <span>Debitur</span>
+              <span>{pribadi ? "Produk" : "SGP/MKS · Produk"}</span>
+              <span className="text-right">Bade</span>
+              <span className="text-right">Angsuran</span>
+              <span className="text-right">Tunggakan</span>
+            </div>
             <ul className="divide-y divide-zinc-100">
               {potong.map((b) => (
                 <li key={b.key} className={`flex items-stretch ${dipilih.has(b.key) ? "bg-emerald-50/60" : ""}`}>
@@ -364,7 +412,7 @@ function IsiDaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) 
                   <button
                     type="button"
                     onClick={() => setDetail(b)}
-                    className="block min-w-0 flex-1 py-3 pl-1 pr-4 text-left hover:bg-zinc-50 lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_9rem_9rem_9rem] lg:items-center lg:gap-4"
+                    className={`block min-w-0 flex-1 py-3 pl-1 pr-4 text-left hover:bg-zinc-50 ${KOLOM_DEBITUR}`}
                   >
                     <span className="flex items-start justify-between gap-3">
                       <span className="min-w-0">
@@ -373,22 +421,35 @@ function IsiDaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) 
                       </span>
                       <span className="shrink-0 text-sm font-bold tabular-nums text-zinc-900 lg:hidden">{juta(b.bade)}</span>
                     </span>
-                    <span className="mt-0.5 block text-xs text-zinc-600 lg:mt-0">
-                      <span className="block break-words">
-                        {pribadi ? null : b.mks}
-                        {!unit && !pribadi ? ` · ${LABEL_UNIT[b.unit]}` : ""}
-                      </span>
-                      <span className="block">
-                        {b.produk} · Kol {b.kol || "-"}
+                    <span className="mt-1 block text-xs text-zinc-600 lg:mt-0">
+                      {pribadi ? null : (
+                        <span className="block break-words">
+                          {b.mks}
+                          {!unit ? ` · ${LABEL_UNIT[b.unit]}` : ""}
+                        </span>
+                      )}
+                      <span className="mt-1 flex flex-wrap gap-1.5">
+                        <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-700">{b.produk}</span>
+                        <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${warnaKol(b.kol)}`}>Kol {b.kol || "-"}</span>
                       </span>
                     </span>
                     <span className="hidden text-right text-sm font-semibold tabular-nums text-zinc-900 lg:block">{juta(b.bade)}</span>
-                    <span className="mt-1 flex justify-between gap-3 text-xs text-zinc-600 lg:mt-0 lg:block lg:text-right">
-                      <span className="block">Angsuran {rupiah(b.angsuran)}</span>
-                      <span className="block">JT {tempo && b.tempo ? tanggal(b.tempo.iso) : `tiap tanggal ${b.tanggalAngsuran || "-"}`}</span>
+                    <span className="mt-1.5 flex justify-between gap-3 text-xs text-zinc-600 lg:mt-0 lg:block lg:text-right">
+                      <span className="block tabular-nums">
+                        <span className="lg:hidden">Angsuran </span>
+                        <span className="font-semibold text-zinc-800">{rupiah(b.angsuran)}</span>
+                      </span>
+                      <span className="block text-zinc-500">JT {tempo && b.tempo ? tanggal(b.tempo.iso) : `tgl ${b.tanggalAngsuran || "-"}`}</span>
                     </span>
-                    <span className={`block text-xs lg:text-right ${b.tunggakan ? "mt-0.5 font-semibold text-red-700 lg:mt-0" : "hidden text-zinc-500 lg:block"}`}>
-                      {b.tunggakan ? `Tunggakan ${rupiah(b.tunggakan)}` : "Tidak menunggak"}
+                    <span className={`text-xs lg:text-right ${b.tunggakan ? "mt-1.5 block lg:mt-0" : "hidden lg:block"}`}>
+                      {b.tunggakan ? (
+                        <span className="inline-flex rounded-md bg-red-50 px-1.5 py-0.5 font-semibold tabular-nums text-red-700 ring-1 ring-inset ring-red-200">
+                          <span className="lg:hidden">Tunggakan&nbsp;</span>
+                          {rupiah(b.tunggakan)}
+                        </span>
+                      ) : (
+                        <span className="text-zinc-400">Tidak menunggak</span>
+                      )}
                     </span>
                   </button>
                 </li>

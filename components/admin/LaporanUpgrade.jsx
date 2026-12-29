@@ -296,6 +296,47 @@ function getMergedStats(rows, selections, product, lines) {
   });
 }
 
+// Template 4 (Laporan Penyelia): upgrade per SGP/MKS. Semua kategori yang menaikkan kol dihitung upgrade
+// (Up to 01, Pendebetan AGF, Easy Call, Up NPL to 2), KUM dan KUR tidak dibedakan.
+// Barisnya mengikuti kol awal debitur, naik satu tingkat.
+const KATEGORI_UPGRADE_T4 = ["UP_TO_1", "DEBET_AGF", "EASYCALL", "NPL_UP_TO_1", "NPL_DEBET_AGF", "NPL_EASYCALL", "NPL_UP_TO_2"];
+const LANGKAH_KOL_T4 = [
+  { label: "KOL 2A KE KOL 1", kol: ["2A"], selalu: true },
+  { label: "KOL 2B KE KOL 2A", kol: ["2B"] },
+  { label: "KOL 2C KE KOL 2B", kol: ["2C"] },
+  { label: "NPL KE 2C", kol: ["3", "4", "5"], selalu: true },
+];
+const kolPendek = (kol) => String(kol ?? "").trim().toUpperCase().replace(/^KOL\s*/, "").replace(/^0+(?=\d)/, "");
+const namaSgp = (nama) =>
+  String(nama || "")
+    .toLowerCase()
+    .replace(/\b\p{L}/gu, (h) => h.toUpperCase());
+
+function laporanPerSgp(rows, selections, unit) {
+  const jt = (n) => (Number(n) || 0).toLocaleString("id-ID", { maximumFractionDigits: 1 });
+  const naik = rows.filter((row) => {
+    const s = getSelection(row, selections);
+    return !s.perlu_diperiksa && KATEGORI_UPGRADE_T4.includes(s.kategori);
+  });
+  const daftarMks = [...new Set(rows.map((row) => row.mks))]
+    .filter((mks) => mks !== "MKS tidak diketahui" || naik.some((row) => row.mks === mks))
+    .sort((a, b) => a.localeCompare(b, "id"));
+  const out = [`Unit : ${unit || "-"}`];
+  daftarMks.forEach((mks) => {
+    out.push("");
+    out.push(`SGP : ${namaSgp(mks)}`);
+    LANGKAH_KOL_T4.forEach((langkah) => {
+      const isi = naik.filter((row) => row.mks === mks && langkah.kol.includes(kolPendek(row.kol)));
+      if (!isi.length && !langkah.selalu) return;
+      const bade = isi.reduce((n, row) => n + row.bade, 0);
+      out.push(`${langkah.label} : ${formatNumber(isi.length)} Noa / ${jt(bade)} jt`);
+    });
+  });
+  out.push("");
+  out.push("Terima kasih");
+  return out.join("\n");
+}
+
 function formatNoa(item) {
   return `${formatNumber(item.count)} NoA/${formatNumber(item.bade)} jt`;
 }
@@ -1131,6 +1172,13 @@ function LaporanUpgradePage({ pengawas = false }) {
   );
 
   const reportText = useMemo(() => {
+    if (template === "4") {
+      const unitPendek = String(activeUnit?.value || unitName || "")
+        .replace(/^([A-Za-z]+)\s*(\d+)$/, "$1 $2")
+        .toUpperCase();
+      return laporanPerSgp(reportRows, selections, unitPendek);
+    }
+
     if (template === "3") {
       const juta = (n) => (Number(n) || 0).toLocaleString("id-ID", { maximumFractionDigits: 3 });
       const unitPendek = String(activeUnit?.value || unitName || "")
@@ -1783,11 +1831,12 @@ function LaporanUpgradePage({ pengawas = false }) {
           </div>
         </div>
 
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[
             ["1", "Template 1", "Update Kualitas hari ini"],
             ["2", "Template 2", "Semangat Pagi (Urgent)"],
             ["3", "Template 3", "Posisi 15.00 WIB"],
+            ["4", "Laporan Penyelia", "Upgrade per SGP"],
           ].map(([value, title, subtitle]) => (
             <button
               key={value}

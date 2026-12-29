@@ -58,6 +58,17 @@ function getDuration(start, end) {
   return `${hours} H ${minutes} M`;
 }
 
+function menitLembur(start, end) {
+  const ubah = (v) => {
+    const m = String(v || "").match(/^(\d{1,2}):(\d{2})/);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const a = ubah(start);
+  const b = ubah(end);
+  if (a === null || b === null) return 0;
+  return b - a < 0 ? b - a + 24 * 60 : b - a;
+}
+
 function formatTimeRange(start, end) {
   if (!start || !end) return "-";
 
@@ -75,19 +86,29 @@ export default function TabelLembur({
   saving,
 }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-sm shadow-zinc-900/[0.02]">
-      <div className="border-b border-zinc-100 px-4 py-4 sm:px-5">
-        <h2 className="text-base font-semibold text-zinc-900">
+    <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+      <div className="border-b border-zinc-200 px-4 py-3 sm:px-5">
+        <h2 className="text-base font-bold text-zinc-900">
           Data Lembur {MONTHS[calendarMonth]} {calendarYear}
         </h2>
-
-        <p className="mt-1 text-sm text-zinc-500">
-          Seluruh pengajuan lembur pada unit{" "}
-          <span className="font-medium text-zinc-700">
-            {currentUnitInfo.name}
-          </span>
-          .
-        </p>
+        <p className="mt-0.5 text-xs text-zinc-500">Unit {currentUnitInfo.name}</p>
+        {monthRecords.length ? (
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-emerald-50 px-3 py-2 ring-1 ring-inset ring-emerald-100">
+              <p className="text-[11px] text-emerald-800">Hari lembur</p>
+              <p className="text-lg font-bold tabular-nums text-emerald-900">{new Set(monthRecords.map((r) => r.tanggal)).size}</p>
+            </div>
+            <div className="rounded-xl bg-zinc-50 px-3 py-2 ring-1 ring-inset ring-zinc-200">
+              <p className="text-[11px] text-zinc-600">Total jam</p>
+              <p className="text-lg font-bold tabular-nums text-zinc-900">
+                {(() => {
+                  const menit = monthRecords.reduce((n, r) => n + menitLembur(r.jam_mulai, r.jam_selesai), 0);
+                  return `${Math.floor(menit / 60)} jam${menit % 60 ? ` ${menit % 60} mnt` : ""}`;
+                })()}
+              </p>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {loading ? (
@@ -100,8 +121,8 @@ export default function TabelLembur({
         </div>
       ) : (
         <>
-          {/* MOBILE: TANGGAL, KEGIATAN, DAN JAM */}
-          <div className="divide-y divide-zinc-100 md:hidden">
+          {/* daftar ringkas: tanggal, pekerjaan, jam */}
+          <div className="divide-y divide-zinc-100">
             {monthRecords.map((record) => (
               <article
                 key={record.id}
@@ -159,70 +180,6 @@ export default function TabelLembur({
             ))}
           </div>
 
-          {/* DESKTOP: TABEL LENGKAP */}
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[700px] text-sm">
-              <thead>
-                <tr className="border-b border-zinc-100 bg-zinc-50/70 text-left text-xs font-medium uppercase tracking-wide text-zinc-500">
-                  <th className="px-4 py-3">Tanggal</th>
-                  <th className="px-4 py-3">Waktu</th>
-                  <th className="px-4 py-3">Durasi</th>
-                  <th className="px-4 py-3">Pekerjaan</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-zinc-100">
-                {monthRecords.map((record) => (
-                  <tr
-                    key={record.id}
-                    className="transition-colors hover:bg-zinc-50/60"
-                  >
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-zinc-700">
-                      {formatDateShort(record.tanggal)}
-                    </td>
-
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-zinc-600">
-                      {formatTimeRange(record.jam_mulai, record.jam_selesai)}
-                    </td>
-
-                    <td className="whitespace-nowrap px-4 py-3 text-zinc-600">
-                      {getDuration(record.jam_mulai, record.jam_selesai)}
-                    </td>
-
-                    <td className="px-4 py-3 text-zinc-600">
-                      {record.pekerjaan || "-"}
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleEdit(record)}
-                          className="rounded-lg p-2 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-900"
-                          title="Edit"
-                          aria-label="Edit lembur"
-                        >
-                          <Pencil size={16} />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(record.id)}
-                          disabled={saving}
-                          className="rounded-lg p-2 text-zinc-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                          title="Hapus"
-                          aria-label="Hapus lembur"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </>
       )}
     </section>

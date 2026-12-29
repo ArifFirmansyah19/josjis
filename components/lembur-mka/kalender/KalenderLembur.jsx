@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   MONTHS,
   NATIONAL_HOLIDAYS_2026,
@@ -8,76 +8,62 @@ import {
 } from "../utils/lemburConstants";
 import { dateKey } from "../utils/lemburHelpers";
 
-function CalendarDay({ date, selected, today, holiday, hasOvertime, onClick }) {
-  if (!date)
-    return <div className="aspect-square bg-zinc-50/50" aria-hidden="true" />;
+const jam = (v) => String(v || "").slice(0, 5);
+
+function CalendarDay({ date, selected, today, holiday, records = [], onClick }) {
+  if (!date) return <div className="min-h-16 border-b border-r border-zinc-100 bg-zinc-50/60 sm:min-h-24" aria-hidden="true" />;
   const key = dateKey(date);
-  const isSunday = date.getDay() === 0;
-  const isSaturday = date.getDay() === 6;
-  let background = "bg-white hover:bg-zinc-50";
-  if (holiday || isSunday) background = "bg-red-50 hover:bg-red-100";
-  else if (isSaturday) background = "bg-amber-50 hover:bg-amber-100";
-  if (today && !selected) background = "bg-blue-50 hover:bg-blue-100";
-  if (hasOvertime && !selected)
-    background = "bg-emerald-50 hover:bg-emerald-100";
-  if (selected) background = "bg-zinc-900 text-white hover:bg-zinc-800";
+  const libur = Boolean(holiday) || date.getDay() === 0;
+  const sabtu = date.getDay() === 6;
+  const lembur = records.length > 0;
+  const pertama = records[0];
+
+  const latar = lembur
+    ? "bg-emerald-50/70 hover:bg-emerald-50"
+    : libur
+      ? "bg-red-50/50 hover:bg-red-50"
+      : sabtu
+        ? "bg-amber-50/50 hover:bg-amber-50"
+        : "bg-white hover:bg-zinc-50";
+  const warnaAngka = today
+    ? "bg-[#174C40] text-white"
+    : libur
+      ? "text-red-600"
+      : sabtu
+        ? "text-amber-700"
+        : "text-zinc-800";
+
   return (
     <button
       type="button"
       onClick={() => onClick(key)}
-      title={holiday || "Klik untuk melihat atau mengajukan lembur"}
+      title={holiday || (lembur ? "Lihat lembur" : "Ajukan lembur")}
+      aria-label={`${date.getDate()} ${MONTHS[date.getMonth()]}${holiday ? `, ${holiday}` : ""}${lembur ? `, ${records.length} lembur` : ""}`}
+      aria-pressed={selected}
       className={[
-        "relative aspect-square min-w-0 border-r border-b border-zinc-200 p-1.5 text-left transition sm:p-2",
-        background,
+        "relative flex min-h-16 min-w-0 flex-col items-start justify-start gap-0.5 border-b border-r border-zinc-100 p-1.5 text-left transition sm:min-h-24 sm:p-2",
+        latar,
+        selected ? "z-10 outline outline-2 -outline-offset-2 outline-[#174C40]" : "",
       ].join(" ")}
     >
-      <div className="flex items-start justify-between gap-1">
-        <span
-          className={[
-            "flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold sm:h-8 sm:w-8",
-            selected
-              ? "bg-white text-zinc-900"
-              : holiday || isSunday
-                ? "text-red-600"
-                : isSaturday
-                  ? "text-amber-700"
-                  : "text-zinc-800",
-            today && !selected ? "ring-2 ring-blue-500 ring-offset-1" : "",
-          ].join(" ")}
-        >
-          {date.getDate()}
-        </span>
-        {hasOvertime && (
-          <span
-            className={[
-              "mt-1 h-2 w-2 shrink-0 rounded-full",
-              selected ? "bg-emerald-300" : "bg-emerald-500",
-            ].join(" ")}
-          />
-        )}
-      </div>
-      <div className="mt-1">
-        {holiday && (
-          <div
-            className={[
-              "line-clamp-2 text-[8px] font-medium leading-tight sm:text-[9px]",
-              selected ? "text-red-200" : "text-red-600",
-            ].join(" ")}
-          >
-            {holiday}
-          </div>
-        )}
-        {hasOvertime && (
-          <div
-            className={[
-              "mt-0.5 text-[8px] font-semibold sm:text-[9px]",
-              selected ? "text-emerald-200" : "text-emerald-700",
-            ].join(" ")}
-          >
-            Lembur
-          </div>
-        )}
-      </div>
+      <span className={`flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${warnaAngka}`}>
+        {date.getDate()}
+      </span>
+      {holiday ? (
+        <span className="line-clamp-2 text-[9px] font-medium leading-tight text-red-600 sm:text-[10px]">{holiday}</span>
+      ) : null}
+      {lembur ? (
+        <>
+          {/* HP: titik saja; layar lebar: jam lembur */}
+          <span className="absolute right-1.5 top-2 h-2 w-2 rounded-full bg-emerald-600 sm:hidden" />
+          <span className="hidden w-full truncate rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white sm:block">
+            {jam(pertama?.jam_mulai)}–{jam(pertama?.jam_selesai)}
+          </span>
+          {records.length > 1 ? (
+            <span className="hidden text-[10px] font-semibold text-emerald-800 sm:block">+{records.length - 1} lagi</span>
+          ) : null}
+        </>
+      ) : null}
     </button>
   );
 }
@@ -94,111 +80,68 @@ export default function KalenderLembur({
   getRecordsForDate,
   handleCalendarClick,
 }) {
+  const tombol =
+    "inline-flex h-11 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50";
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-3 border-b border-zinc-200 bg-zinc-50/80 p-4 sm:p-5 md:flex-row md:items-center md:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900 text-white">
-            <CalendarDays size={20} />
-          </div>
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-400">
-              Kalender Lembur
-            </div>
-            <div className="text-lg font-bold text-zinc-900">
-              {MONTHS[calendarMonth]} {calendarYear}
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={goToday}
-            className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
-          >
-            Hari ini
-          </button>
-          <button
-            type="button"
-            onClick={goPreviousMonth}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
-            aria-label="Bulan sebelumnya"
-          >
+    <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 sm:px-5">
+        <h2 className="text-base font-bold text-zinc-900">
+          {MONTHS[calendarMonth]} {calendarYear}
+        </h2>
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={goPreviousMonth} className={`${tombol} w-11`} aria-label="Bulan sebelumnya">
             <ChevronLeft size={18} />
           </button>
-          <button
-            type="button"
-            onClick={goNextMonth}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
-            aria-label="Bulan berikutnya"
-          >
+          <button type="button" onClick={goToday} className={`${tombol} px-3 text-sm font-semibold`}>
+            Hari ini
+          </button>
+          <button type="button" onClick={goNextMonth} className={`${tombol} w-11`} aria-label="Bulan berikutnya">
             <ChevronRight size={18} />
           </button>
         </div>
       </div>
-      <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-b border-zinc-200 px-4 py-3 text-xs font-medium text-zinc-500 sm:px-5">
-        <div className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded bg-red-100 ring-1 ring-red-200" />
-          Tanggal merah
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded bg-amber-100 ring-1 ring-amber-200" />
-          Sabtu
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded bg-blue-100 ring-1 ring-blue-200" />
-          Hari ini
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded bg-emerald-100 ring-1 ring-emerald-200" />
-          Ada lembur
-        </div>
+
+      <div className="grid grid-cols-7 border-b border-zinc-200 bg-zinc-50">
+        {WEEKDAYS_SHORT.map((day, index) => (
+          <div
+            key={day}
+            className={`py-2 text-center text-xs font-semibold ${index === 0 ? "text-red-600" : index === 6 ? "text-amber-700" : "text-zinc-500"}`}
+          >
+            {day}
+          </div>
+        ))}
       </div>
-      <div className="flex justify-center px-3 py-5 sm:px-5 sm:py-6">
-        <div className="w-full max-w-[590px] overflow-hidden rounded-xl border border-zinc-200 shadow-sm">
-          <div className="grid grid-cols-7 bg-zinc-100/90">
-            {WEEKDAYS_SHORT.map((day, index) => (
-              <div
-                key={day}
-                className={[
-                  "border-r border-b border-zinc-200 px-1 py-2 text-center text-[10px] font-bold uppercase tracking-wide sm:text-xs",
-                  index === 0
-                    ? "text-red-600"
-                    : index === 6
-                      ? "text-amber-700"
-                      : "text-zinc-600",
-                ].join(" ")}
-              >
-                {day}
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-7">
-            {calendarCells.map((date, index) => {
-              if (!date) {
-                return (
-                  <CalendarDay
-                    key={`empty-${index}`}
-                    date={null}
-                    onClick={() => {}}
-                  />
-                );
-              }
-              const key = dateKey(date);
-              return (
-                <CalendarDay
-                  key={key}
-                  date={date}
-                  selected={selectedDate === key}
-                  today={today === key}
-                  holiday={NATIONAL_HOLIDAYS_2026[key]}
-                  hasOvertime={getRecordsForDate(key).length > 0}
-                  onClick={handleCalendarClick}
-                />
-              );
-            })}
-          </div>
-        </div>
+      <div className="grid grid-cols-7 [&>*:nth-child(7n)]:border-r-0">
+        {calendarCells.map((date, index) => {
+          if (!date) return <CalendarDay key={`empty-${index}`} date={null} />;
+          const key = dateKey(date);
+          return (
+            <CalendarDay
+              key={key}
+              date={date}
+              selected={selectedDate === key}
+              today={today === key}
+              holiday={NATIONAL_HOLIDAYS_2026[key]}
+              records={getRecordsForDate(key)}
+              onClick={handleCalendarClick}
+            />
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500 sm:px-5">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Ada lembur
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#174C40] ring-2 ring-[#174C40]/20" /> Hari ini
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-red-100 ring-1 ring-red-200" /> Minggu / tanggal merah
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-amber-100 ring-1 ring-amber-200" /> Sabtu
+        </span>
       </div>
     </section>
   );

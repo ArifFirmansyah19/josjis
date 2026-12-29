@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useJumlahPengingat } from "@/lib/pengingat";
 import { usePathname } from "next/navigation";
 import {
   BriefcaseBusiness,
@@ -17,30 +18,41 @@ import {
 
 /*
  * Navigasi bawah gaya aplikasi HP (tampil di bawah lebar laptop).
- * Tab terakhir "Menu" membuka laci menu lengkap.
+ * Tab "Menu" (paling kiri) membuka laci menu lengkap; Beranda di tengah.
  */
 const TAB = {
   ADMIN: [
-    { label: "Beranda", href: "/admin/dashboard", icon: Home },
     { label: "Pekerjaan", href: "/admin/my-work", icon: BriefcaseBusiness },
+    { label: "Beranda", href: "/admin/dashboard", icon: Home },
     { label: "RaportMU", href: "/admin/raportmu", icon: FileSpreadsheet },
     { label: "Blokir", href: "/admin/blokiran", icon: LockKeyhole },
   ],
   MKS: [
-    { label: "Beranda", href: "/mks/dashboard", icon: Home },
     { label: "Advis", href: "/mks/advis", icon: FileText },
+    { label: "Beranda", href: "/mks/dashboard", icon: Home },
     { label: "Data PK", href: "/mks/data-pk", icon: Database },
     { label: "RaportMU", href: "/mks/raportmu", icon: FileSpreadsheet },
   ],
   PENGAWAS: [
-    { label: "Beranda", href: "/pengawas/dashboard", icon: Home },
     { label: "Kol > 1", href: "/pengawas/raportmu/kol", icon: TrendingDown },
+    { label: "Beranda", href: "/pengawas/dashboard", icon: Home },
     { label: "Booking", href: "/pengawas/raportmu/booking", icon: Wallet },
     { label: "Pipeline", href: "/pengawas/pipeline", icon: CalendarDays },
   ],
 };
 
 const aktif = (pathname, href) => pathname === href || pathname?.startsWith(`${href}/`);
+
+/** pengingat yang belum dicentang, di pojok tombol Menu */
+function AngkaMenu() {
+  const n = useJumlahPengingat();
+  if (!n) return null;
+  return (
+    <span className="pointer-events-none absolute right-[calc(50%-1.6rem)] top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
 
 export default function NavBawah({ peran = "ADMIN", onMenu, menuTerbuka = false }) {
   const pathname = usePathname();
@@ -61,10 +73,11 @@ export default function NavBawah({ peran = "ADMIN", onMenu, menuTerbuka = false 
     >
       <div className="mx-auto flex h-16 max-w-xl items-stretch px-1">
         {/* Menu di kiri, searah dengan laci menu yang muncul dari kiri */}
-        <button type="button" onClick={onMenu} aria-expanded={menuTerbuka} aria-label="Buka semua menu" className={kelasTab(menuTerbuka || !adaYangAktif)}>
+        <button type="button" onClick={onMenu} aria-expanded={menuTerbuka} aria-label="Buka semua menu" className={`relative ${kelasTab(menuTerbuka || !adaYangAktif)}`}>
           <span className={pil(menuTerbuka || !adaYangAktif)}>
             <LayoutGrid size={20} strokeWidth={menuTerbuka || !adaYangAktif ? 2.4 : 2} />
           </span>
+          {peran === "ADMIN" ? <AngkaMenu /> : null}
           <span>Menu</span>
         </button>
         {tab.map((t) => {
