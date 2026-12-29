@@ -28,6 +28,7 @@ import {
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import AktivitasTerakhir from "@/components/admin/AktivitasTerakhir";
 
 /* =========================================================
    MENU
@@ -163,6 +164,17 @@ function StatCard({
     slate: "bg-slate-100 text-slate-700",
   };
 
+  // garis atas berwarna sama dengan ikon, supaya kartu mudah dibedakan
+  const garis = {
+    emerald: "border-t-emerald-400",
+    blue: "border-t-blue-400",
+    amber: "border-t-amber-400",
+    violet: "border-t-violet-400",
+    red: "border-t-red-400",
+    cyan: "border-t-cyan-400",
+    slate: "border-t-slate-300",
+  }[color] || "border-t-emerald-400";
+
   const content = (
     <div className="flex h-full items-start justify-between gap-2 sm:gap-3">
       <div className="min-w-0">
@@ -193,7 +205,7 @@ function StatCard({
     return (
       <Link
         href={href}
-        className="block rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+        className={`block rounded-2xl border border-t-4 border-slate-200 bg-white p-3.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5 ${garis}`}
       >
         {content}
       </Link>
@@ -201,7 +213,7 @@ function StatCard({
   }
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5">
+    <div className={`rounded-2xl border border-t-4 border-slate-200 bg-white p-3.5 shadow-sm sm:p-5 ${garis}`}>
       {content}
     </div>
   );
@@ -594,7 +606,7 @@ export default function AdminDashboardPage() {
           <div>
             <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium">
               <Activity size={14} />
-              JOSJIS · ADMINISTRATOR
+              Administrator JOSJIS
             </div>
 
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
@@ -1002,6 +1014,8 @@ export default function AdminDashboardPage() {
           </>
         )}
       </section>
+
+      <AktivitasTerakhir />
 
       {/* MODAL LISTRIK */}
 

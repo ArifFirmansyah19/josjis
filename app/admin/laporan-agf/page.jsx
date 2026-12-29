@@ -806,6 +806,7 @@ function LaporanAgfPage() {
                       <td className="min-w-0 px-2 py-3 align-top">
                         <p className="break-words font-semibold text-zinc-900">{r.nama_debitur || "-"}</p>
                         <p className="mt-0.5 font-mono text-xs text-zinc-500">{r.rekening_pinjaman}</p>
+                        <p className="mt-0.5 font-mono text-xs text-zinc-500">CIF {r.cif || "-"}</p>
                       </td>
                       <td className="px-2 py-3 text-right align-top">
                         <p className="font-semibold text-zinc-900">{rupiah2(r.bade)}</p>
@@ -869,7 +870,8 @@ function LaporanAgfPage() {
                           <span>
                             Kol {r.kol || "-"} · {r.produk || "-"}
                           </span>
-                          <span className="col-span-2 break-all">AGF {r.rek_agf || "-"}</span>
+                          <span className="col-span-2 break-all">Rek AGF {r.rek_agf || "-"}</span>
+                          <span className="col-span-2 break-all">CIF {r.cif || "-"}</span>
                           <span className="col-span-2 break-words">MKS {r.mks || "-"}</span>
                         </span>
                       </span>

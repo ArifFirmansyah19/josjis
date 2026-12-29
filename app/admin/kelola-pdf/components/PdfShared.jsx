@@ -5,28 +5,82 @@ import { formatBytes } from "../lib/pdf-utils";
 
 export function ModeSelector({ mode, onChange }) {
   const items = [
-    { id: "compress", label: "Kompres PDF", description: "Kecilkan ukuran PDF", icon: Archive },
-    { id: "image-to-pdf", label: "Gambar → PDF", description: "Jadikan gambar PDF A4", icon: ImageIcon },
-    { id: "merge", label: "Gabungkan PDF", description: "Satukan beberapa PDF", icon: Merge },
-    { id: "pages", label: "Atur Halaman", description: "Hapus, putar, urutkan", icon: FileText },
-    { id: "split", label: "Pisahkan PDF", description: "Pilih halaman tertentu", icon: Scissors },
+    { id: "compress", label: "Kompres", description: "Kecilkan ukuran PDF", icon: Archive },
+    { id: "image-to-pdf", label: "Gambar ke PDF", description: "Foto jadi PDF A4", icon: ImageIcon },
+    { id: "merge", label: "Gabungkan", description: "Satukan beberapa PDF", icon: Merge },
+    { id: "pages", label: "Atur halaman", description: "Hapus, putar, urutkan", icon: FileText },
+    { id: "split", label: "Pisahkan", description: "Ambil halaman tertentu", icon: Scissors },
   ];
-  return <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">{items.map((item) => {
-    const Icon = item.icon; const active = mode === item.id;
-    return <button key={item.id} type="button" onClick={() => onChange(item.id)} className={`rounded-2xl border p-4 text-left transition ${active ? "border-zinc-900 bg-zinc-900 text-white shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50"}`}>
-      <div className="flex items-start gap-3"><div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${active ? "bg-white/10" : "bg-zinc-100"}`}><Icon className="h-4 w-4" /></div><div className="min-w-0"><div className="text-xs font-bold">{item.label}</div><div className={`mt-1 text-[10px] ${active ? "text-zinc-300" : "text-zinc-400"}`}>{item.description}</div></div></div>
-    </button>;
-  })}</div>;
+  return (
+    <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:grid lg:grid-cols-5 lg:overflow-visible" role="tablist" aria-label="Pilih alat PDF">
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = mode === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.id)}
+            className={`flex min-h-14 shrink-0 items-center gap-2.5 rounded-2xl border px-3 py-2 text-left transition lg:min-h-16 ${
+              active ? "border-teal-700 bg-teal-700 text-white shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+            }`}
+          >
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${active ? "bg-white/15" : "bg-orange-50 text-orange-700"}`}>
+              <Icon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block whitespace-nowrap text-sm font-bold">{item.label}</span>
+              <span className={`hidden text-[11px] lg:block ${active ? "text-white/75" : "text-zinc-500"}`}>{item.description}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export function UploadArea({ mode, files, loading, onClick }) {
   const imageMode = mode === "image-to-pdf";
-  return <button type="button" onClick={onClick} disabled={loading} className="group w-full rounded-2xl border-2 border-dashed border-zinc-200 bg-white p-6 text-left transition hover:border-zinc-400 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60">
-    <div className="flex flex-col items-center justify-center text-center"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500 transition group-hover:bg-zinc-900 group-hover:text-white">{imageMode ? <FileImage className="h-5 w-5" /> : <Upload className="h-5 w-5" />}</div>
-      <div className="mt-3 text-sm font-semibold text-zinc-800">{files.length ? `${files.length} file dipilih` : imageMode ? "Pilih gambar" : mode === "merge" ? "Pilih beberapa PDF" : "Upload PDF"}</div>
-      <div className="mt-1 text-[11px] text-zinc-400">{imageMode ? "JPG, JPEG, PNG, WEBP, BMP, GIF" : mode === "merge" ? "Pilih dua atau lebih file PDF" : "Klik untuk memilih file PDF"}</div>
-    </div>
-  </button>;
+  const total = files.reduce((n, f) => n + (f.size || 0), 0);
+  if (files.length) {
+    return (
+      <div className="rounded-2xl border border-zinc-200 bg-white p-3 shadow-sm">
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700">
+            {imageMode ? <FileImage className="h-5 w-5" /> : <FileText className="h-5 w-5" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold text-zinc-900">{files.length === 1 ? files[0].name : `${files.length} file dipilih`}</p>
+            <p className="text-xs text-zinc-500">{formatBytes(total)}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClick}
+            disabled={loading}
+            className="inline-flex min-h-10 shrink-0 items-center rounded-lg border border-zinc-200 px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+          >
+            {mode === "merge" || imageMode ? "Ganti/tambah" : "Ganti file"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={loading}
+      className="group flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-zinc-300 bg-white px-4 py-8 text-center transition hover:border-teal-600 hover:bg-teal-50/30 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-700">
+        {imageMode ? <FileImage className="h-5 w-5" /> : <Upload className="h-5 w-5" />}
+      </span>
+      <span className="mt-3 text-sm font-bold text-zinc-800">{imageMode ? "Pilih foto atau gambar" : mode === "merge" ? "Pilih beberapa PDF" : "Pilih file PDF"}</span>
+      <span className="mt-1 text-xs text-zinc-500">{imageMode ? "JPG, PNG, WEBP, BMP, GIF · bisa langsung dari kamera HP" : mode === "merge" ? "Dua file atau lebih" : "Satu file PDF"}</span>
+    </button>
+  );
 }
 
 export function ColorModeSelector({ value, onChange, title }) {
@@ -42,7 +96,19 @@ export function SmallActionButton({ children, onClick, disabled, danger, title }
 }
 
 export function PdfNotes() {
-  return <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4"><div className="flex gap-3"><Info className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" /><div className="text-[11px] leading-5 text-zinc-500"><div className="font-semibold text-zinc-700">Catatan</div><ul className="mt-1 list-disc space-y-0.5 pl-4"><li>File asli tidak ditimpa; hasil dibuat sebagai file baru.</li><li>Kompres PDF mencari kualitas paling jelas yang muat di ukuran pilihan. Bila halaman perlu dijadikan gambar, teksnya tidak bisa dipilih atau dicari lagi.</li><li>PDF yang sangat panjang membutuhkan memori dan waktu lebih banyak untuk membuat preview.</li><li>Pada HP, lokasi penyimpanan mengikuti dukungan browser.</li></ul></div></div></div>;
+  return (
+    <details className="rounded-2xl border border-zinc-200 bg-white p-4 text-sm text-zinc-600">
+      <summary className="flex min-h-6 cursor-pointer items-center gap-2 font-semibold text-zinc-700">
+        <Info className="h-4 w-4 text-zinc-400" /> Catatan
+      </summary>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-zinc-500">
+        <li>File asli tidak diubah; hasil dibuat sebagai file baru.</li>
+        <li>Kompres mencari kualitas paling jelas yang muat di ukuran pilihan. Bila halaman perlu dijadikan gambar, teksnya tidak bisa dipilih atau dicari lagi.</li>
+        <li>PDF yang sangat panjang butuh memori dan waktu lebih banyak untuk membuat pratinjau.</li>
+        <li>Di HP, lokasi penyimpanan mengikuti browser (biasanya folder Unduhan).</li>
+      </ul>
+    </details>
+  );
 }
 
 export { formatBytes };

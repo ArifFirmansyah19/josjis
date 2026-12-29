@@ -1,4 +1,4 @@
-// Unduh List Pembukaan Blokir: PDF (A4 mendatar) atau Excel, sesuai data yang sedang tampil.
+// Unduh Blokiran Pinjaman: PDF (A4 mendatar) atau Excel, sesuai data yang sedang tampil.
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -226,5 +226,5 @@ export async function buatExcelBlokir(rows, unitNama, filter) {
 export async function unduhBlokir(format, rows, unitNama, filter) {
   const blob = format === "pdf" ? await buatPdfBlokir(rows, unitNama, filter) : await buatExcelBlokir(rows, unitNama, filter);
   const { saveAs } = await import("file-saver");
-  saveAs(blob, `List Pembukaan Blokir ${String(unitNama || "").trim()} ${stempel()}.${format === "pdf" ? "pdf" : "xlsx"}`.replace(/\s+/g, " "));
+  saveAs(blob, `Blokiran Pinjaman ${String(unitNama || "").trim()} ${stempel()}.${format === "pdf" ? "pdf" : "xlsx"}`.replace(/\s+/g, " "));
 }

@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { APP_SESSION_COOKIE, hasValidAppSession } from "@/lib/app-session";
+import { catatAktivitas } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -103,7 +104,7 @@ export async function GET() {
       supabaseAdmin
         .from("perangkat")
         .select(
-          "id, pengguna_id, nama_perangkat, jenis_perangkat, platform, browser, aktif, terdaftar_at, last_seen_at, revoked_at, revoked_reason",
+          "id, pengguna_id, nama_perangkat, jenis_perangkat, platform, browser, aktif, terdaftar_at, last_seen_at, last_ip, revoked_at, revoked_reason",
         ),
 
       supabaseAdmin.from("pengguna_unit").select("pengguna_id, unit_id"),
@@ -113,7 +114,15 @@ export async function GET() {
         .select("id, pegawai_id, pengawas_id, kode_agen"),
     ]);
 
+    // Sesi login yang masih berlaku: dipakai untuk status Online/Offline.
+    const sesiResult = await supabaseAdmin
+      .from("user_sessions")
+      .select("user_id, created_at, expires_at")
+      .is("revoked_at", null)
+      .gt("expires_at", new Date().toISOString());
+
     const results = [
+      sesiResult,
       pegawaiResult,
       unitResult,
       penggunaResult,
@@ -145,6 +154,7 @@ export async function GET() {
       perangkat: perangkatResult.data ?? [],
       pengguna_unit: penggunaUnitResult.data ?? [],
       mks: mksResult.data ?? [],
+      sesi: sesiResult.data ?? [],
     });
   } catch (error) {
     console.error("Kesalahan API daftar pengguna:", error);
@@ -465,6 +475,13 @@ export async function POST(request: NextRequest) {
       );
       throw new Error("PENGGUNA_UNIT_INSERT_FAILED");
     }
+
+    await catatAktivitas({
+      aksi: "BUAT AKUN",
+      modul: "Pengguna",
+      deskripsi: `Membuat akun ${role} untuk ${pegawai.nama}`,
+      unitId: unitIds[0] || null,
+    });
 
     return NextResponse.json(
       {

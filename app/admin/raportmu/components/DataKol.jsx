@@ -48,15 +48,16 @@ const COLUMNS = [
   { index: 11, label: "Kol" },
   { index: 19, label: "Angsuran" },
   { index: 24, label: "Total Tunggakan" },
-  { index: 25, label: "AGF1" },
+  { index: 25, label: "Rek AGF" },
   { index: 26, label: "Saldo AGF1" },
   { index: 27, label: "Kecukupan Saldo" },
   { index: 28, label: "Easy Coll" },
   { index: 30, label: "Nama MKS" },
+  { index: 36, label: "CIF" },
 ];
 
 // rekening tampil di bawah nama, saldo di bawah rekening AGF; sisanya ada di detail
-const DESKTOP_COLUMNS = COLUMNS.filter((column) => ![5, 26, 28, 30].includes(column.index));
+const DESKTOP_COLUMNS = COLUMNS.filter((column) => ![5, 26, 28, 30, 36].includes(column.index));
 const LEBAR = { 6: "w-[18%]", 25: "w-[14%]", 24: "w-[12%]", 19: "w-[10%]", 11: "w-14", 14: "w-16" };
 
 const MKS_PRIORITY = ["syech", "aris", "andri", "fadil"];
@@ -76,7 +77,7 @@ function formatNumber(value) {
 function formatCell(column, value) {
   if (value === null || value === undefined || value === "") return "-";
 
-  if ([5, 11, 25].includes(column.index)) {
+  if ([5, 11, 25, 36].includes(column.index)) {
     return String(value);
   }
 
@@ -496,7 +497,7 @@ export default function DataKol() {
     (!unitF || item.unit === unitF) &&
     (!mksF || item.mks === mksF) &&
     (!kol || String(item.row?.[11] ?? "").trim().toUpperCase() === kol) &&
-    (!kata || [item.row?.[6], item.row?.[5], item.row?.[25]].some((v) => String(v ?? "").toLowerCase().includes(kata)));
+    (!kata || [item.row?.[6], item.row?.[5], item.row?.[25], item.row?.[36]].some((v) => String(v ?? "").toLowerCase().includes(kata)));
   const daftarMks = groupedRows
     .filter((group) => group.rows.some((item) => !unitF || item.unit === unitF))
     .map((group) => group.name);
@@ -679,7 +680,9 @@ export default function DataKol() {
               />
               <div className="col-span-2 flex flex-wrap gap-1.5 xl:hidden" role="group" aria-label="Pilih kol">
                 {["", ...KOL_LEBIH_1].map((k) => {
-                  const jumlah = groupedRows.flatMap((group) => group.rows).filter((item) => cocok(item, k)).length;
+                  const isi = groupedRows.flatMap((group) => group.rows).filter((item) => cocok(item, k));
+                  const jumlah = isi.length;
+                  const bade = isi.reduce((n, item) => n + (Number(item.row?.[8]) || 0), 0);
                   if (k && !jumlah && kolF !== k) return null;
                   return (
                     <button
@@ -687,11 +690,16 @@ export default function DataKol() {
                       type="button"
                       aria-pressed={kolF === k}
                       onClick={() => setKolF(k)}
-                      className={`h-11 rounded-lg border px-2 text-sm font-semibold sm:px-3 ${
+                      className={`min-h-11 rounded-lg border px-2 py-1 text-left text-sm font-semibold leading-tight sm:px-3 ${
                         kolF === k ? "border-[#174C40] bg-[#174C40] text-white" : "border-zinc-300 bg-white text-zinc-700"
                       }`}
                     >
-                      {k ? `Kol ${k}` : "Semua"} <span className={kolF === k ? "text-emerald-100" : "text-zinc-500"}>{jumlah}</span>
+                      <span className="block">
+                        {k ? `Kol ${k}` : "Semua"} <span className={kolF === k ? "text-emerald-100" : "text-zinc-500"}>{jumlah}</span>
+                      </span>
+                      <span className={`block text-[11px] font-medium tabular-nums ${kolF === k ? "text-emerald-100" : "text-zinc-500"}`}>
+                        Bade {formatNumber(bade)} jt
+                      </span>
                     </button>
                   );
                 })}
@@ -707,6 +715,20 @@ export default function DataKol() {
                   {formatNumber(kelompokTampil.reduce((n, group) => n + group.rows.length, 0))} dari{" "}
                   {formatNumber(displayedRows)} debitur
                 </p>
+              </div>
+              {/* total bade: semua, lalu per kol */}
+              <div className="flex flex-wrap gap-1.5">
+                {["", ...KOL_LEBIH_1].map((k) => {
+                  const isi = groupedRows.flatMap((group) => group.rows).filter((item) => cocok(item, k));
+                  if (k && !isi.length) return null;
+                  const bade = isi.reduce((n, item) => n + (Number(item.row?.[8]) || 0), 0);
+                  return (
+                    <span key={k || "semua"} className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs text-zinc-700">
+                      <b className="text-zinc-900">{k ? `Kol ${k}` : "Semua"}</b> {isi.length} NoA · Bade{" "}
+                      <b className="tabular-nums text-zinc-900">{formatNumber(bade)} jt</b>
+                    </span>
+                  );
+                })}
               </div>
 
             </div>
@@ -914,6 +936,16 @@ export default function DataKol() {
   );
 }
 
+/** "Bade 450,2 jt · 2A 300 jt · 2B 150,2 jt" untuk satu kelompok debitur. */
+function ringkasBade(rows) {
+  const total = rows.reduce((n, item) => n + (Number(item.row?.[8]) || 0), 0);
+  const perKol = KOL_LEBIH_1.map((k) => {
+    const isi = rows.filter((item) => String(item.row?.[11] ?? "").trim().toUpperCase() === k);
+    return isi.length ? `${k} ${formatNumber(isi.reduce((n, item) => n + (Number(item.row?.[8]) || 0), 0))} jt` : "";
+  }).filter(Boolean);
+  return [`Bade ${formatNumber(total)} jt`, ...(perKol.length > 1 ? perKol : [])].join(" · ");
+}
+
 function KotakPilih({ label, ...props }) {
   return (
     <input
@@ -954,7 +986,7 @@ function FragmentGroup({ group, getRowNumber, onSelect, onAdvis, dipilih, onPili
             </div>
 
             <span className="rounded-full border border-blue-100 bg-white px-3 py-1 text-[11px] font-semibold text-blue-700">
-              {formatNumber(group.rows.length)} debitur
+              {formatNumber(group.rows.length)} debitur · {ringkasBade(group.rows)}
             </span>
           </div>
         </td>
@@ -1068,9 +1100,12 @@ function KelompokKartu({ group, unitGabungan, onSelect, onAdvis, dipilih, onPili
           type="button"
           aria-expanded={buka}
           onClick={() => setBuka((v) => !v)}
-          className="flex h-12 min-w-0 flex-1 items-center justify-between gap-3 pr-4 text-left"
+          className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-3 py-1.5 pr-4 text-left"
         >
-          <span className="truncate text-sm font-bold text-zinc-900">{group.name}</span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-bold text-zinc-900">{group.name}</span>
+            <span className="block text-[11px] font-medium tabular-nums text-zinc-600">{ringkasBade(group.rows)}</span>
+          </span>
           <span className="flex shrink-0 items-center gap-1.5 text-xs text-zinc-600">
             {group.rows.length} debitur
             <ChevronDown className={`h-4 w-4 transition-transform ${buka ? "rotate-180" : ""}`} />

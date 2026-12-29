@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Menu, Search, X } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { ChevronDown, ChevronRight, Menu, Search, X } from "lucide-react";
+import { cariHalaman } from "./Sidebar";
 import MenuAkun from "./akun/MenuAkun";
 import LoncengKerjaan from "./LoncengKerjaan";
 import PencarianGlobal from "./PencarianGlobal";
@@ -11,6 +13,10 @@ export default function Topbar({ onMenuClick }) {
   const { selectedUnit, setSelectedUnit, units } = useUnit();
 
   const [searchOpen, setSearchOpen] = useState(false);
+  const pathname = usePathname();
+  const halaman = cariHalaman(pathname);
+  const warna = halaman?.section?.warna || "#6EE7B7";
+  const IkonHalaman = halaman?.item?.icon;
 
   const unitSelector = (
     <div className="relative min-w-0">
@@ -45,16 +51,38 @@ export default function Topbar({ onMenuClick }) {
           <Menu className="h-5 w-5" />
         </button>
 
+        {/* Posisi halaman di laptop: modul dan nama halaman, warna sama dengan menu */}
+        {halaman ? (
+          <div className="hidden min-w-0 shrink items-center gap-3 lg:flex">
+            {IkonHalaman ? (
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#123B32]"
+                style={{ backgroundColor: `${warna}40` }}
+              >
+                <IkonHalaman size={19} strokeWidth={2.1} />
+              </span>
+            ) : null}
+            <div className="min-w-0">
+              {halaman.section ? (
+                <p className="flex items-center gap-1 text-xs font-medium text-zinc-500">
+                  {halaman.section.label} <ChevronRight size={12} aria-hidden />
+                </p>
+              ) : null}
+              <p className="truncate text-[15px] font-bold text-zinc-900">{halaman.item.label}</p>
+            </div>
+          </div>
+        ) : null}
+
         {/* Pemilih unit HP (di baris utama) */}
         <div className="min-w-0 flex-1 sm:hidden">{unitSelector}</div>
 
         {/* Pencarian desktop dan tablet */}
-        <div className="hidden max-w-xl flex-1 md:block">
+        <div className="hidden max-w-md flex-1 md:block lg:ml-auto">
           <PencarianGlobal />
         </div>
 
         {/* Aksi kanan */}
-        <div className="flex shrink-0 items-center gap-0.5 sm:ml-auto sm:gap-2">
+        <div className="flex shrink-0 items-center gap-0.5 sm:ml-auto sm:gap-2 lg:ml-0">
           {/* Tombol pencarian mobile */}
           <button
             type="button"

@@ -1,984 +1,492 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useUnit } from "@/components/UnitContext";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Archive,
+  CheckCircle2,
+  Clock3,
   Database,
   Download,
   FileSpreadsheet,
-  FileText,
   FolderArchive,
-  History,
-  Info,
+  Loader2,
   RefreshCw,
-  Search,
-  ShieldCheck,
+  RotateCcw,
   Upload,
-  X,
-  CheckCircle2,
-  Clock3,
-  HardDrive,
-  Users,
-  ClipboardList,
-  FileArchive,
 } from "lucide-react";
-import { LapisKembali } from "@/lib/kembali";
-import { cariUnit } from "@/lib/unit";
+import SandiDialog from "@/components/admin/data/SandiDialog";
+import HasilImpor from "@/components/admin/data/HasilImpor";
+import { PAKET } from "@/lib/data-paket";
+import {
+  bukaUnduhan,
+  buatBackup,
+  daftarBackup,
+  eksporData,
+  formatUkuran,
+  periksaImpor,
+  simpanImpor,
+  unduhBackup,
+  unggahUntukImpor,
+} from "@/lib/data-klien";
 
-/* =========================================================
-   DUMMY DATA
-   NANTI DIGANTI DENGAN DATA BACKUP SEBENARNYA
-========================================================= */
-
-const DUMMY_BACKUPS = [
-  {
-    id: 1,
-    nama: "Backup JOSJIS JKK1",
-    unit: "JKK1",
-    tanggal: "2026-09-30 17:42",
-    ukuran: "8,4 MB",
-    jenis: "FULL BACKUP",
-    dibuatOleh: "Superadmin",
-    status: "Berhasil",
-    file: "josjis-backup-jkk1-2026-09-30.zip",
-  },
-  {
-    id: 2,
-    nama: "Export Data PK JKK1",
-    unit: "JKK1",
-    tanggal: "2026-09-30 15:21",
-    ukuran: "1,8 MB",
-    jenis: "EXPORT",
-    dibuatOleh: "Superadmin",
-    status: "Berhasil",
-    file: "pk-jkk1-2026-09-30.xlsx",
-  },
-  {
-    id: 3,
-    nama: "Backup JOSJIS JKK2",
-    unit: "JKK2",
-    tanggal: "2026-09-29 17:15",
-    ukuran: "7,9 MB",
-    jenis: "FULL BACKUP",
-    dibuatOleh: "Superadmin",
-    status: "Berhasil",
-    file: "josjis-backup-jkk2-2026-09-29.zip",
-  },
+const TAB = [
+  { id: "backup", label: "Backup", icon: Archive },
+  { id: "export", label: "Export", icon: Download },
+  { id: "restore", label: "Restore", icon: RotateCcw },
 ];
 
-/* =========================================================
-   EXPORT MENU
-========================================================= */
+const LABEL_JENIS = {
+  MANUAL: ["Manual", "bg-sky-50 text-sky-800"],
+  OTOMATIS: ["Otomatis", "bg-emerald-50 text-emerald-800"],
+  PINDAH_CABANG: ["Pindah cabang", "bg-amber-50 text-amber-800"],
+};
 
-const EXPORT_ITEMS = [
-  {
-    id: "pk",
-    title: "Data PK",
-    description: "Data Perjanjian Kredit dan informasi debitur.",
-    icon: ClipboardList,
-  },
-  {
-    id: "agunan",
-    title: "Data Agunan",
-    description: "Data SHM, legal, pengikatan, loker dan status agunan.",
-    icon: HardDrive,
-  },
-  {
-    id: "migrasi",
-    title: "Data Migrasi",
-    description: "Riwayat dan status migrasi DMS / NON-DMS.",
-    icon: RefreshCw,
-  },
-  {
-    id: "order",
-    title: "Order Agunan",
-    description: "Data order agunan dan proses pengembaliannya.",
-    icon: Archive,
-  },
-  {
-    id: "notaris",
-    title: "Pending Notaris",
-    description: "Data pengikatan dan proses yang masih di notaris.",
-    icon: FileText,
-  },
-  {
-    id: "pegawai",
-    title: "Master Pegawai",
-    description: "Data pegawai berdasarkan unit aktif.",
-    icon: Users,
-  },
-  {
-    id: "audit",
-    title: "Audit Log",
-    description: "Riwayat aktivitas pengguna dalam sistem.",
-    icon: History,
-  },
-];
+const waktu = (v) =>
+  new Date(v).toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/* =========================================================
-   PAGE
-========================================================= */
+export default function BackupPage() {
+  const [tab, setTab] = useState("backup");
+  const [daftar, setDaftar] = useState([]);
+  const [otomatisAktif, setOtomatisAktif] = useState(null);
+  const [memuat, setMemuat] = useState(true);
+  const [membuat, setMembuat] = useState(false);
+  const [pesan, setPesan] = useState(null);
+  const [dialog, setDialog] = useState(null); // { judul, keterangan, tombol, bahaya, aksi }
+  const [restoreDari, setRestoreDari] = useState(null);
 
-export default function BackupExportPage() {
-  const { activeUnit } = useUnit();
+  const muat = useCallback(async () => {
+    setMemuat(true);
+    try {
+      const d = await daftarBackup();
+      setDaftar(d.backup || []);
+      setOtomatisAktif(Boolean(d.otomatisAktif));
+    } catch (err) {
+      setPesan({ galat: true, teks: err.message });
+    } finally {
+      setMemuat(false);
+    }
+  }, []);
 
-  const [activeTab, setActiveTab] = useState("backup");
+  useEffect(() => {
+    muat();
+  }, [muat]);
 
-  const [backups, setBackups] = useState(DUMMY_BACKUPS);
+  useEffect(() => {
+    if (!pesan) return undefined;
+    const t = window.setTimeout(() => setPesan(null), pesan.galat ? 7000 : 3500);
+    return () => window.clearTimeout(t);
+  }, [pesan]);
 
-  const [search, setSearch] = useState("");
-
-  const [showBackupModal, setShowBackupModal] = useState(false);
-  const [showRestoreModal, setShowRestoreModal] = useState(false);
-
-  const [backupType, setBackupType] = useState("FULL");
-
-  const [selectedExport, setSelectedExport] = useState(null);
-
-  const [exporting, setExporting] = useState(false);
-  const [backingUp, setBackingUp] = useState(false);
-  const [restoring, setRestoring] = useState(false);
-
-  const [message, setMessage] = useState("");
-
-  const unitCode =
-    activeUnit?.kode_unit ||
-    activeUnit?.kode ||
-    activeUnit?.nama_unit ||
-    activeUnit?.value ||
-    "";
-
-  /* =======================================================
-     FILTER BACKUP
-  ======================================================= */
-
-  const filteredBackups = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-
-    return backups.filter((item) => {
-      const unitMatch =
-        cariUnit(unitCode)
-          ? item.unit === cariUnit(unitCode).value
-          : true;
-
-      const searchMatch =
-        !keyword ||
-        item.nama.toLowerCase().includes(keyword) ||
-        item.file.toLowerCase().includes(keyword) ||
-        item.jenis.toLowerCase().includes(keyword);
-
-      return unitMatch && searchMatch;
-    });
-  }, [backups, search, unitCode]);
-
-  /* =======================================================
-     CREATE BACKUP
-  ======================================================= */
-
-  function handleCreateBackup() {
-    setBackingUp(true);
-    setMessage("");
-
-    setTimeout(() => {
-      const now = new Date();
-
-      const dateText = now
-        .toLocaleString("id-ID", {
-          dateStyle: "short",
-          timeStyle: "short",
-        })
-        .replace(",", "");
-
-      const newBackup = {
-        id: Date.now(),
-        nama:
-          backupType === "FULL"
-            ? `Backup JOSJIS ${unitCode}`
-            : `Backup Data ${unitCode}`,
-        unit: unitCode,
-        tanggal: dateText,
-        ukuran: "Sedang diproses",
-        jenis: backupType === "FULL" ? "FULL BACKUP" : "DATA BACKUP",
-        dibuatOleh: "Superadmin",
-        status: "Berhasil",
-        file: `josjis-${unitCode.toLowerCase()}-${Date.now()}.zip`,
-      };
-
-      setBackups((prev) => [newBackup, ...prev]);
-
-      setBackingUp(false);
-      setShowBackupModal(false);
-
-      setMessage(
-        "Backup berhasil dibuat. Pada tahap berikutnya file akan disimpan ke penyimpanan backup JOSJIS.",
-      );
-    }, 800);
+  async function backupSekarang() {
+    setMembuat(true);
+    try {
+      const { backup } = await buatBackup();
+      setPesan({ teks: `Backup ${backup.nama_file} tersimpan.` });
+      await muat();
+    } catch (err) {
+      setPesan({ galat: true, teks: err.message });
+    } finally {
+      setMembuat(false);
+    }
   }
 
-  /* =======================================================
-     EXPORT
-  ======================================================= */
-
-  function handleExport(item) {
-    setSelectedExport(item);
-    setExporting(true);
-    setMessage("");
-
-    setTimeout(() => {
-      setExporting(false);
-
-      setMessage(
-        `Export ${item.title} ${unitCode} selesai. File siap diunduh setelah koneksi database/export engine diaktifkan.`,
-      );
-    }, 800);
-  }
-
-  /* =======================================================
-     RESTORE
-  ======================================================= */
-
-  function handleRestore() {
-    setRestoring(true);
-    setMessage("");
-
-    setTimeout(() => {
-      setRestoring(false);
-      setShowRestoreModal(false);
-
-      setMessage(
-        "Fitur restore sudah disiapkan. Proses restore database akan diaktifkan setelah mekanisme backup Supabase ditentukan.",
-      );
-    }, 800);
-  }
-
-  /* =======================================================
-     DOWNLOAD PLACEHOLDER
-  ======================================================= */
-
-  function handleDownload(item) {
-    setMessage(`Menyiapkan file ${item.file}...`);
-
-    setTimeout(() => {
-      setMessage(
-        "Download file akan terhubung ke penyimpanan backup setelah backend diaktifkan.",
-      );
-    }, 400);
-  }
-
-  /* =======================================================
-     UI
-  ======================================================= */
+  const terakhir = daftar[0];
 
   return (
-    <div className="min-h-full bg-slate-50">
-      <div className="mx-auto max-w-7xl px-3 py-4 sm:px-5 sm:py-6 lg:px-6">
-        {/* =================================================
-              HEADER
-          ================================================= */}
-
-        <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
-              <Database className="h-5 w-5" />
-            </div>
-
-            <div>
-              <h1 className="text-lg font-bold text-slate-900 sm:text-xl">
-                Backup & Export
-              </h1>
-
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm">
-              {unitCode}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSearch("");
-                setMessage("");
-              }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 shadow-sm hover:bg-slate-50"
-              title="Refresh"
-            >
-              <RefreshCw className="h-4 w-4" />
-            </button>
-          </div>
+    <main className="mx-auto w-full min-w-0 max-w-4xl space-y-4 pb-24 md:pb-8">
+      <header className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold text-zinc-900 sm:text-2xl">Backup & Export</h1>
+          <p className="text-sm text-zinc-500">Salinan seluruh data JOSJIS dalam bentuk Excel</p>
         </div>
+        <button
+          type="button"
+          onClick={muat}
+          aria-label="Muat ulang"
+          className="flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 shadow-sm hover:bg-zinc-50"
+        >
+          <RefreshCw size={17} className={memuat ? "animate-spin" : ""} />
+        </button>
+      </header>
 
-        {/* =================================================
-              MESSAGE
-          ================================================= */}
-
-        {message && (
-          <div className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-
-            <div className="flex-1 text-xs leading-5 text-emerald-800 sm:text-sm">
-              {message}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setMessage("")}
-              className="text-emerald-500 hover:text-emerald-700"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
-        {/* =================================================
-              TABS
-          ================================================= */}
-
-        <div className="mb-5 flex overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+      <div className="flex rounded-xl border border-zinc-200 bg-white p-1 shadow-sm" role="tablist">
+        {TAB.map(({ id, label, icon: Ikon }) => (
           <button
+            key={id}
             type="button"
-            onClick={() => setActiveTab("backup")}
-            className={`flex min-w-[130px] flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-bold transition ${
-              activeTab === "backup"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-500 hover:bg-slate-50"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold ${
+              tab === id ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-50"
             }`}
           >
-            <Archive className="h-4 w-4" />
-            Backup
+            <Ikon size={16} />
+            {label}
           </button>
+        ))}
+      </div>
+
+      {tab === "backup" ? (
+        <>
+          <section className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-500">
+                <Clock3 size={16} /> Backup otomatis
+              </div>
+              {otomatisAktif === null ? (
+                <p className="mt-2 text-sm text-zinc-500">Memeriksa...</p>
+              ) : otomatisAktif ? (
+                <>
+                  <p className="mt-2 flex items-center gap-1.5 text-base font-bold text-emerald-800">
+                    <CheckCircle2 size={18} /> Aktif setiap hari 01.00 WIB
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-500">14 backup otomatis terakhir disimpan, yang lebih lama dihapus.</p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-2 flex items-center gap-1.5 text-base font-bold text-amber-800">
+                    <AlertTriangle size={18} /> Belum aktif
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-600">Tambahkan pengaturan CRON_SECRET di Vercel agar backup harian berjalan.</p>
+                </>
+              )}
+            </div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-500">
+                <Database size={16} /> Backup terakhir
+              </div>
+              {terakhir ? (
+                <>
+                  <p className="mt-2 text-base font-bold text-zinc-900">{waktu(terakhir.created_at)}</p>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {Number(terakhir.jumlah_baris || 0).toLocaleString("id-ID")} baris · {formatUkuran(terakhir.ukuran_bytes)}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-base font-bold text-zinc-400">{memuat ? "Memuat..." : "Belum ada"}</p>
+              )}
+            </div>
+          </section>
 
           <button
             type="button"
-            onClick={() => setActiveTab("export")}
-            className={`flex min-w-[130px] flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-bold transition ${
-              activeTab === "export"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-500 hover:bg-slate-50"
-            }`}
+            onClick={backupSekarang}
+            disabled={membuat}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
           >
-            <Download className="h-4 w-4" />
-            Export Data
+            {membuat ? <Loader2 size={17} className="animate-spin" /> : <Archive size={17} />}
+            {membuat ? "Membuat backup, mohon tunggu..." : "Buat backup sekarang"}
           </button>
-        </div>
 
-        {/* =================================================
-              BACKUP TAB
-          ================================================= */}
-
-        {activeTab === "backup" && (
-          <>
-            {/* BACKUP ACTION */}
-
-            <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                    <ShieldCheck className="h-5 w-5" />
-                  </div>
-
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-                      Backup Data JOSJIS
-                    </h2>
-
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowBackupModal(true)}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 text-sm font-bold text-white shadow-sm hover:bg-slate-800"
-                >
-                  <Archive className="h-4 w-4" />
-                  Buat Backup
-                </button>
-              </div>
-            </section>
-
-            {/* INFO CARDS */}
-
-            <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <SummaryCard
-                icon={Archive}
-                label="Backup Tersimpan"
-                value={filteredBackups.length}
-              />
-
-              <SummaryCard icon={Database} label="Unit" value={unitCode} />
-
-              <SummaryCard
-                icon={HardDrive}
-                label="Backup Terakhir"
-                value={
-                  filteredBackups.length > 0 ? filteredBackups[0].tanggal : "-"
-                }
-                small
-              />
-
-              <SummaryCard icon={ShieldCheck} label="Status" value="Aman" />
-            </div>
-
-            {/* HISTORY */}
-
-            <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-                    Riwayat Backup
-                  </h2>
-
-                </div>
-
-                <div className="relative w-full sm:w-64">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Cari backup..."
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs outline-none focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
-                  />
-                </div>
-              </div>
-
-              {/* DESKTOP */}
-
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[850px] text-left">
-                  <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-400">
-                      <th className="px-5 py-3 font-bold">Backup</th>
-                      <th className="px-5 py-3 font-bold">Tanggal</th>
-                      <th className="px-5 py-3 font-bold">Jenis</th>
-                      <th className="px-5 py-3 font-bold">Ukuran</th>
-                      <th className="px-5 py-3 font-bold">Dibuat Oleh</th>
-                      <th className="px-5 py-3 font-bold">Status</th>
-                      <th className="px-5 py-3 text-right font-bold">Aksi</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {filteredBackups.map((item) => (
-                      <tr
-                        key={item.id}
-                        className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70"
-                      >
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-                              <FolderArchive className="h-4 w-4" />
-                            </div>
-
-                            <div>
-                              <div className="text-xs font-bold text-slate-800">
-                                {item.nama}
-                              </div>
-
-                              <div className="mt-0.5 text-[10px] text-slate-400">
-                                {item.file}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4 text-xs text-slate-600">
-                          {item.tanggal}
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600">
-                            {item.jenis}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4 text-xs text-slate-600">
-                          {item.ukuran}
-                        </td>
-
-                        <td className="px-5 py-4 text-xs text-slate-600">
-                          {item.dibuatOleh}
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <StatusBadge status={item.status} />
-                        </td>
-
-                        <td className="px-5 py-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDownload(item)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Download
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* MOBILE */}
-
-              <div className="space-y-2 p-3 md:hidden">
-                {filteredBackups.map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-xl border border-slate-200 bg-white p-3"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-                        <FolderArchive className="h-4 w-4" />
-                      </div>
-
+          <section>
+            <h2 className="mb-2 px-1 text-sm font-bold text-zinc-900">Riwayat backup</h2>
+            {memuat && !daftar.length ? (
+              <p className="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500">
+                <Loader2 size={16} className="animate-spin" /> Memuat...
+              </p>
+            ) : !daftar.length ? (
+              <p className="rounded-2xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
+                Belum ada backup. Tekan Buat backup sekarang.
+              </p>
+            ) : (
+              <ul className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+                {daftar.map((b) => {
+                  const [label, warna] = LABEL_JENIS[b.jenis] || LABEL_JENIS.MANUAL;
+                  return (
+                    <li key={b.id} className="flex flex-wrap items-center gap-3 p-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
+                        <FolderArchive size={18} />
+                      </span>
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-slate-800">
-                          {item.nama}
-                        </div>
-
-                        <div className="mt-1 break-all text-[10px] text-slate-400">
-                          {item.file}
-                        </div>
-
-                        <div className="mt-3 grid grid-cols-2 gap-2">
-                          <MobileMeta label="Tanggal" value={item.tanggal} />
-
-                          <MobileMeta label="Ukuran" value={item.ukuran} />
-
-                          <MobileMeta label="Jenis" value={item.jenis} />
-
-                          <MobileMeta label="Dibuat" value={item.dibuatOleh} />
-                        </div>
-
-                        <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
-                          <StatusBadge status={item.status} />
-
-                          <button
-                            type="button"
-                            onClick={() => handleDownload(item)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Download
-                          </button>
-                        </div>
+                        <p className="truncate text-sm font-semibold text-zinc-900">{waktu(b.created_at)}</p>
+                        <p className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+                          <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${warna}`}>{label}</span>
+                          {Number(b.jumlah_baris || 0).toLocaleString("id-ID")} baris · {formatUkuran(b.ukuran_bytes)} · {b.dibuat_oleh || "-"}
+                        </p>
                       </div>
-                    </div>
-                  </div>
-                ))}
-
-                {filteredBackups.length === 0 && (
-                  <EmptyState text="Belum ada backup." />
-                )}
-              </div>
-            </section>
-
-            {/* RESTORE */}
-
-            <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
-                    <Upload className="h-4 w-4" />
-                  </div>
-
-                  <div>
-                    <div className="text-sm font-bold text-amber-900">
-                      Restore Data
-                    </div>
-
-                    <p className="mt-1 text-xs leading-5 text-amber-800">
-                      Restore dapat mengganti data yang sedang digunakan. Fitur
-                      ini sebaiknya hanya tersedia untuk Superadmin.
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowRestoreModal(true)}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-amber-300 bg-white px-4 text-xs font-bold text-amber-800 hover:bg-amber-100"
-                >
-                  <Upload className="h-4 w-4" />
-                  Restore
-                </button>
-              </div>
-            </section>
-          </>
-        )}
-
-        {/* =================================================
-              EXPORT TAB
-          ================================================= */}
-
-        {activeTab === "export" && (
-          <>
-            <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                  <FileSpreadsheet className="h-5 w-5" />
-                </div>
-
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-                    Export Data
-                  </h2>
-
-                </div>
-              </div>
-            </section>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {EXPORT_ITEMS.map((item) => {
-                const Icon = item.icon;
-
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleExport(item)}
-                    disabled={exporting}
-                    className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-300 hover:bg-blue-50/20 disabled:cursor-wait disabled:opacity-60 sm:p-5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition group-hover:bg-blue-100 group-hover:text-blue-600">
-                        <Icon className="h-5 w-5" />
+                      <div className="flex w-full gap-2 sm:w-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRestoreDari(b);
+                            setTab("restore");
+                          }}
+                          className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 sm:flex-none"
+                        >
+                          <RotateCcw size={14} /> Restore
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDialog({
+                              judul: "Unduh backup",
+                              keterangan: `${b.nama_file} berisi file Excel semua data. Masukkan sandi login untuk mengunduh.`,
+                              tombol: "Unduh",
+                              aksi: async (sandi) => {
+                                const r = await unduhBackup(b.id, sandi);
+                                bukaUnduhan(r.url, r.namaFile);
+                              },
+                            })
+                          }
+                          className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-xs font-semibold text-white hover:bg-zinc-700 sm:flex-none"
+                        >
+                          <Download size={14} /> Unduh
+                        </button>
                       </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </>
+      ) : null}
 
-                      <Download className="h-4 w-4 text-slate-300 transition group-hover:text-blue-500" />
-                    </div>
-
-                    <div className="mt-4 text-sm font-bold text-slate-900">
-                      {item.title}
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                        {unitCode}
-                      </span>
-
-                      <span className="text-[11px] font-bold text-blue-600">
-                        Export
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* EXPORT ALL */}
-
-            <section className="mt-5 rounded-2xl border border-blue-200 bg-blue-50 p-4 sm:p-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-600 shadow-sm">
-                    <FileArchive className="h-4 w-4" />
-                  </div>
-
-                  <div>
-                    <div className="text-sm font-bold text-blue-900">
-                      Export Semua Data
-                    </div>
-
-                  </div>
-                </div>
-
+      {tab === "export" ? (
+        <section className="space-y-3">
+          <p className="px-1 text-sm text-zinc-600">
+            Pilih data yang ingin diunduh. Hasil Excel bisa diubah lalu diunggah lagi lewat Template & Import. Setiap export meminta sandi login.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              setDialog({
+                judul: "Export semua data",
+                keterangan: "File ZIP berisi Excel semua tabel (kecuali akun pengguna). Bisa makan waktu beberapa menit.",
+                tombol: "Export",
+                aksi: async (sandi) => {
+                  const r = await eksporData("semua", sandi);
+                  bukaUnduhan(r.url, r.namaFile);
+                  setPesan({ teks: `${r.namaFile} (${formatUkuran(r.ukuran)}) diunduh.` });
+                },
+              })
+            }
+            className="flex w-full items-center gap-3 rounded-2xl bg-zinc-900 p-4 text-left text-white shadow-sm hover:bg-zinc-800"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10">
+              <FolderArchive size={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold">Semua data (ZIP)</span>
+              <span className="block text-xs text-white/70">Kumpulan Excel seluruh database, kecuali akun pengguna</span>
+            </span>
+            <Download size={18} className="shrink-0" />
+          </button>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {PAKET.map((p) => (
+              <li key={p.id}>
                 <button
                   type="button"
                   onClick={() =>
-                    handleExport({
-                      id: "all",
-                      title: "Semua Data",
+                    setDialog({
+                      judul: `Export ${p.nama}`,
+                      keterangan: `${p.keterangan}. Satu file Excel, satu sheet per bagian.`,
+                      tombol: "Export",
+                      aksi: async (sandi) => {
+                        const r = await eksporData(p.id, sandi);
+                        bukaUnduhan(r.url, r.namaFile);
+                        setPesan({ teks: `${r.namaFile} diunduh.` });
+                      },
                     })
                   }
-                  disabled={exporting}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-60"
+                  className="flex min-h-16 w-full items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-3 text-left shadow-sm hover:bg-zinc-50"
                 >
-                  <FileArchive className="h-4 w-4" />
-                  Export Semua
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                    <FileSpreadsheet size={18} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-zinc-900">{p.nama}</span>
+                    <span className="line-clamp-2 block text-xs text-zinc-500">{p.keterangan}</span>
+                  </span>
                 </button>
-              </div>
-            </section>
-          </>
-        )}
-      </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
-      {/* =====================================================
-          BACKUP MODAL
-      ===================================================== */}
+      {tab === "restore" ? <Restore daftar={daftar} awal={restoreDari} onPesan={setPesan} /> : null}
 
-      {showBackupModal && (
-        <Modal
-          title="Buat Backup"
-          description={`Backup data untuk unit ${unitCode}.`}
-          onClose={() => setShowBackupModal(false)}
+      {pesan ? (
+        <div
+          role={pesan.galat ? "alert" : "status"}
+          className={`fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-[120] mx-auto max-w-md rounded-xl px-4 py-3 text-sm font-medium text-white shadow-xl md:bottom-6 ${
+            pesan.galat ? "bg-red-700" : "bg-zinc-900"
+          }`}
         >
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => setBackupType("FULL")}
-              className={`w-full rounded-xl border p-4 text-left ${
-                backupType === "FULL"
-                  ? "border-blue-300 bg-blue-50 ring-1 ring-blue-200"
-                  : "border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <Archive className="mt-0.5 h-5 w-5 text-blue-600" />
-
-                <div>
-                  <div className="text-sm font-bold text-slate-900">
-                    Full Backup
-                  </div>
-
-                  <div className="mt-1 text-xs leading-5 text-slate-500">
-                    Seluruh data JOSJIS yang terkait dengan unit aktif.
-                  </div>
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setBackupType("DATA")}
-              className={`w-full rounded-xl border p-4 text-left ${
-                backupType === "DATA"
-                  ? "border-blue-300 bg-blue-50 ring-1 ring-blue-200"
-                  : "border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <Database className="mt-0.5 h-5 w-5 text-emerald-600" />
-
-                <div>
-                  <div className="text-sm font-bold text-slate-900">
-                    Data Backup
-                  </div>
-
-                  <div className="mt-1 text-xs leading-5 text-slate-500">
-                    Backup data operasional tanpa konfigurasi sistem.
-                  </div>
-                </div>
-              </div>
-            </button>
-          </div>
-
-          <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <div className="flex items-start gap-2">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-
-              <p className="text-xs leading-5 text-slate-500">
-                Backup produksi nantinya akan menggunakan backend/storage, bukan
-                hanya menyimpan data di browser.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={() => setShowBackupModal(false)}
-              className="h-10 rounded-lg border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              Batal
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCreateBackup}
-              disabled={backingUp}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
-            >
-              {backingUp ? (
-                <>
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                  Membuat Backup...
-                </>
-              ) : (
-                <>
-                  <Archive className="h-4 w-4" />
-                  Buat Backup
-                </>
-              )}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {/* =====================================================
-          RESTORE MODAL
-      ===================================================== */}
-
-      {showRestoreModal && (
-        <Modal
-          title="Restore Data"
-          description="Pilih file backup yang akan digunakan."
-          onClose={() => setShowRestoreModal(false)}
-        >
-          <div className="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center">
-            <Upload className="mx-auto h-8 w-8 text-slate-400" />
-
-            <div className="mt-3 text-sm font-bold text-slate-700">
-              Upload file backup
-            </div>
-
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              File ZIP backup JOSJIS akan digunakan untuk proses restore.
-            </p>
-
-            <input
-              type="file"
-              accept=".zip,.json,.xlsx,.csv"
-              className="mt-4 block w-full text-xs text-slate-500"
-            />
-          </div>
-
-          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3">
-            <div className="flex items-start gap-2">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
-
-              <p className="text-xs leading-5 text-red-700">
-                Restore dapat mengganti data yang sudah ada. Pada versi
-                produksi, tindakan ini harus dikonfirmasi oleh Superadmin.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={() => setShowRestoreModal(false)}
-              className="h-10 rounded-lg border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700"
-            >
-              Batal
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRestore}
-              disabled={restoring}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60"
-            >
-              {restoring ? (
-                <>
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                  Memproses...
-                </>
-              ) : (
-                <>
-                  <Upload className="h-4 w-4" />
-                  Restore
-                </>
-              )}
-            </button>
-          </div>
-        </Modal>
-      )}
-    </div>
-  );
-}
-
-/* =========================================================
-   COMPONENTS
-========================================================= */
-
-function SummaryCard({ icon: Icon, label, value, small = false }) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-          <Icon className="h-4 w-4" />
+          {pesan.teks}
         </div>
-      </div>
+      ) : null}
 
-      <div className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-        {label}
-      </div>
-
-      <div
-        className={`mt-1 font-bold text-slate-900 ${
-          small ? "text-xs" : "text-base sm:text-lg"
-        }`}
-      >
-        {value}
-      </div>
-    </div>
+      {dialog ? (
+        <SandiDialog
+          judul={dialog.judul}
+          keterangan={dialog.keterangan}
+          tombol={dialog.tombol}
+          bahaya={dialog.bahaya}
+          onKonfirmasi={dialog.aksi}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+    </main>
   );
 }
 
-function StatusBadge({ status }) {
-  const success = status === "Berhasil";
+function Restore({ daftar, awal, onPesan }) {
+  const [sumber, setSumber] = useState(awal ? "tersimpan" : "unggah");
+  const [backupId, setBackupId] = useState(awal?.id || "");
+  const [file, setFile] = useState(null);
+  const [path, setPath] = useState("");
+  const [proses, setProses] = useState("");
+  const [hasil, setHasil] = useState(null);
+  const [tersimpan, setTersimpan] = useState(false);
+  const [minta, setMinta] = useState(false);
+  const [yakin, setYakin] = useState(false);
+  const input = useRef(null);
+
+  const isiSumber = () => (sumber === "tersimpan" ? { backup_id: backupId } : { path });
+  const siapPeriksa = sumber === "tersimpan" ? Boolean(backupId) : Boolean(file);
+
+  async function periksa() {
+    setProses("periksa");
+    setHasil(null);
+    setTersimpan(false);
+    try {
+      let p = path;
+      if (sumber === "unggah" && !p) {
+        p = await unggahUntukImpor(file);
+        setPath(p);
+      }
+      const r = await periksaImpor(sumber === "tersimpan" ? { backup_id: backupId } : { path: p });
+      setHasil(r);
+    } catch (err) {
+      onPesan({ galat: true, teks: err.message });
+    } finally {
+      setProses("");
+    }
+  }
 
   return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
-        success
-          ? "bg-emerald-50 text-emerald-700"
-          : "bg-amber-50 text-amber-700"
-      }`}
-    >
-      {success ? (
-        <CheckCircle2 className="h-3 w-3" />
-      ) : (
-        <Clock3 className="h-3 w-3" />
-      )}
-
-      {status}
-    </span>
-  );
-}
-
-function MobileMeta({ label, value }) {
-  return (
-    <div className="rounded-lg bg-slate-50 px-2.5 py-2">
-      <div className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-        {label}
+    <section className="space-y-3">
+      <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+        <AlertTriangle size={20} className="mt-0.5 shrink-0" />
+        <p className="text-sm">
+          Restore mengembalikan data dari backup: data dengan id yang sama ditimpa isi backup, data yang hilang ditambahkan kembali. Data yang dibuat
+          setelah backup tidak dihapus. Akun pengguna tidak ikut di-restore.
+        </p>
       </div>
 
-      <div className="mt-0.5 truncate text-[10px] font-semibold text-slate-600">
-        {value || "-"}
-      </div>
-    </div>
-  );
-}
-
-function EmptyState({ text }) {
-  return (
-    <div className="flex min-h-[180px] flex-col items-center justify-center text-center">
-      <Database className="h-8 w-8 text-slate-300" />
-
-      <div className="mt-3 text-sm font-semibold text-slate-600">{text}</div>
-    </div>
-  );
-}
-
-function Modal({ title, description, onClose, children }) {
-  return (
-    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/40 p-0 sm:items-center sm:p-4">
-      <LapisKembali tutup={onClose} />
-      <div className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl">
-        <div className="flex items-start justify-between border-b border-slate-200 px-4 py-4 sm:px-5">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">{title}</h2>
-
-            <p className="mt-0.5 text-xs text-slate-500">{description}</p>
-          </div>
-
+      <div className="flex rounded-xl border border-zinc-200 bg-white p-1" role="tablist">
+        {[
+          ["tersimpan", "Backup tersimpan"],
+          ["unggah", "Unggah file"],
+        ].map(([id, label]) => (
           <button
+            key={id}
             type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+            role="tab"
+            aria-selected={sumber === id}
+            onClick={() => {
+              setSumber(id);
+              setHasil(null);
+            }}
+            className={`min-h-10 flex-1 rounded-lg text-sm font-semibold ${sumber === id ? "bg-teal-700 text-white" : "text-zinc-600 hover:bg-zinc-50"}`}
           >
-            <X className="h-5 w-5" />
+            {label}
           </button>
-        </div>
-
-        <div className="min-h-0 overflow-y-auto p-4 sm:p-5">{children}</div>
+        ))}
       </div>
-    </div>
+
+      {sumber === "tersimpan" ? (
+        <select
+          value={backupId}
+          onChange={(e) => {
+            setBackupId(e.target.value);
+            setHasil(null);
+          }}
+          aria-label="Pilih backup"
+          className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-3 text-base outline-none focus:border-teal-600 sm:text-sm"
+        >
+          <option value="">Pilih backup</option>
+          {daftar.map((b) => (
+            <option key={b.id} value={b.id}>
+              {waktu(b.created_at)} · {LABEL_JENIS[b.jenis]?.[0] || b.jenis} · {formatUkuran(b.ukuran_bytes)}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          className="flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 bg-white p-6 text-center hover:border-teal-600"
+        >
+          <Upload size={22} className="text-zinc-500" />
+          <span className="text-sm font-semibold text-zinc-800">{file ? file.name : "Pilih file backup (.zip) atau Excel (.xlsx)"}</span>
+          <span className="text-xs text-zinc-500">{file ? formatUkuran(file.size) : "File dari menu Backup atau Export JOSJIS"}</span>
+          <input
+            ref={input}
+            type="file"
+            accept=".zip,.xlsx"
+            className="hidden"
+            onChange={(e) => {
+              setFile(e.target.files?.[0] || null);
+              setPath("");
+              setHasil(null);
+              e.target.value = "";
+            }}
+          />
+        </button>
+      )}
+
+      <button
+        type="button"
+        onClick={periksa}
+        disabled={!siapPeriksa || Boolean(proses)}
+        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white text-sm font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+      >
+        {proses === "periksa" ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+        {proses === "periksa" ? "Memeriksa isi file..." : "Periksa isi backup"}
+      </button>
+
+      <HasilImpor hasil={hasil} sudahSimpan={tersimpan} />
+
+      {hasil && !tersimpan && hasil.totalSiap > 0 ? (
+        <button
+          type="button"
+          onClick={() => {
+            setYakin(false);
+            setMinta(true);
+          }}
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-red-600 text-sm font-semibold text-white hover:bg-red-700"
+        >
+          <RotateCcw size={16} /> Restore {hasil.totalSiap.toLocaleString("id-ID")} baris
+        </button>
+      ) : null}
+
+      {minta ? (
+        <SandiDialog
+          judul="Restore data"
+          keterangan="Data dengan id yang sama akan ditimpa isi backup."
+          tombol="Restore sekarang"
+          bahaya
+          siap={yakin}
+          tambahan={
+            <label className="mb-3 flex items-start gap-3 rounded-xl bg-red-50 p-3 text-sm text-red-900">
+              <input type="checkbox" checked={yakin} onChange={(e) => setYakin(e.target.checked)} className="mt-0.5 h-5 w-5 accent-red-600" />
+              Saya paham data saat ini bisa tertimpa isi backup.
+            </label>
+          }
+          onKonfirmasi={async (sandi) => {
+            const r = await simpanImpor(isiSumber(), sandi);
+            setHasil(r);
+            setTersimpan(true);
+            onPesan({ teks: `${r.totalTersimpan.toLocaleString("id-ID")} baris berhasil di-restore.` });
+          }}
+          onClose={() => setMinta(false)}
+        />
+      ) : null}
+    </section>
   );
 }

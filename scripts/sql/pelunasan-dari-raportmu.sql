@@ -1,0 +1,3 @@
+-- Sudah dijalankan di Supabase (migrasi pelunasan_dari_raportmu):
+-- pk_pelunasan: pk_id boleh kosong, kolom rekening, nama_debitur, data_pinjaman, proses_agunan, siatomic_ids
+-- fungsi confirm_pelunasan_rekening (dipanggil API, service role) dan admin_order_siatomic_lunas (Admin)

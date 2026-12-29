@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { tandaiAktor } from "@/lib/aktor";
 
 export const APP_SESSION_COOKIE = "josjis_app_session";
 export const APP_SESSION_TTL_SECONDS = 6 * 60 * 60;
@@ -36,5 +37,6 @@ export async function hasValidAppSession(
     return false;
   }
 
+  if (data) tandaiAktor(userId);
   return Boolean(data);
 }

@@ -17,6 +17,47 @@ const TABEL = "komitmen_dg2a";
 const KOLOM_SINKRON = "id, status";
 const SERVER = (b) => ({ status: b.status });
 
+const angkaId = (n) => Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
+
+/**
+ * Rek AGF, bade, dan tunggakan tidak ada di file DG to 2A; diambil dari file RaportMU terakhir
+ * (hanya untuk Admin) berdasarkan nomor rekening pinjaman.
+ */
+function useRinciRaport(aktif) {
+  const [peta, setPeta] = useState(null);
+  useEffect(() => {
+    if (!aktif) return undefined;
+    let hidup = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/raportmu", { credentials: "same-origin", cache: "no-store" });
+        const { file } = (await res.json().catch(() => ({}))) || {};
+        if (!res.ok || !file?.id) return;
+        const r2 = await fetch(`/api/admin/raportmu?id=${encodeURIComponent(file.id)}`, { credentials: "same-origin", cache: "no-store" });
+        const isi = await r2.json().catch(() => null);
+        if (!hidup || !r2.ok || !Array.isArray(isi?.baris)) return;
+        const m = new Map();
+        isi.baris.forEach((r) => {
+          const rek = String(r?.[5] ?? "").replace(/\.0+$/, "").replace(/\D/g, "");
+          if (rek)
+            m.set(rek, {
+              agf: String(r?.[25] ?? "").replace(/\.0+$/, "").trim(),
+              bade: Number(r?.[8]) || 0,
+              tunggakan: Number(r?.[24]) || 0,
+            });
+        });
+        setPeta(m);
+      } catch {
+        // tanpa RaportMU, kolom tambahan tampil "-"
+      }
+    })();
+    return () => {
+      hidup = false;
+    };
+  }, [aktif]);
+  return peta;
+}
+
 function Status({ nilai }) {
   return (
     <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA[nilai] || "bg-red-50 text-red-700"}`}>{nilai || "Belum diisi"}</span>
@@ -24,8 +65,9 @@ function Status({ nilai }) {
 }
 
 /** Satu debitur: data dari file dan pilihan kolom W. */
-function Kartu({ b, isi, onUbah }) {
+function Kartu({ b, isi, onUbah, rinci }) {
   const t = b.t;
+  const r = rinci?.get(String(t.rekening || "").replace(/\D/g, ""));
   return (
     <li className={`min-w-0 rounded-xl border bg-white ${isi.ubah ? "border-amber-300 ring-1 ring-amber-200" : "border-zinc-200"}`}>
       <div className="flex items-start justify-between gap-3 px-4 pt-3">
@@ -42,6 +84,20 @@ function Kartu({ b, isi, onUbah }) {
         <div className="min-w-0">
           <dt className="text-xs text-zinc-500">CIF</dt>
           <dd className="break-all text-sm font-medium tabular-nums text-zinc-900">{t.cif || "-"}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-zinc-500">Rek AGF</dt>
+          <dd className="break-all text-sm font-medium tabular-nums text-zinc-900">{r?.agf || "-"}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-zinc-500">Bade</dt>
+          <dd className="text-sm font-medium tabular-nums text-zinc-900">{r ? `${angkaId(r.bade)} jt` : "-"}</dd>
+        </div>
+        <div className="col-span-2 min-w-0">
+          <dt className="text-xs text-zinc-500">Total tunggakan</dt>
+          <dd className={`text-sm font-medium tabular-nums ${r?.tunggakan ? "font-bold text-red-700" : "text-zinc-900"}`}>
+            {r ? `Rp ${angkaId(Math.round(r.tunggakan))}` : "-"}
+          </dd>
         </div>
       </dl>
       <label className="block border-t border-zinc-100 bg-zinc-50/70 px-4 py-3">
@@ -123,6 +179,7 @@ export default function LaporanKomitmenDg2a({ peran = "ADMIN" }) {
   const [tab, setTab] = useState("isi");
   const [cari, setCari] = useState("");
   const [saring, setSaring] = useState("");
+  const rinci = useRinciRaport(peran === "ADMIN");
 
   const muat = useCallback(async () => {
     setGalat("");
@@ -408,6 +465,7 @@ export default function LaporanKomitmenDg2a({ peran = "ADMIN" }) {
                     <Kartu
                       key={b.id}
                       b={b}
+                      rinci={rinci}
                       isi={isi[b.id]}
                       onUbah={(status) => setIsi((cur) => ({ ...cur, [b.id]: { status, ubah: true } }))}
                     />

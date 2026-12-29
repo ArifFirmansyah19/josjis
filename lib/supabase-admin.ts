@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { fetchDenganAktor } from "@/lib/aktor";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseSecretKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -13,4 +14,6 @@ export const supabaseAdmin = createClient(supabaseUrl, supabaseSecretKey, {
     persistSession: false,
     detectSessionInUrl: false,
   },
+  // identitas pengguna ikut terkirim supaya Audit Log mencatat pelakunya
+  global: { fetch: fetchDenganAktor },
 });

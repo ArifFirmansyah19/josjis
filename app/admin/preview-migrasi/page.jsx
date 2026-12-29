@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, FileStack, Pencil, Plus, RefreshCw, Search, Trash2, Undo2, X } from "lucide-react";
+import { ArrowRight, ChevronDown, FileStack, Pencil, Plus, RefreshCw, Search, Trash2, Undo2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { ConfirmDialog, EmptyState, Skeleton, btnGhost, btnPrimary, useToast } from "../pk/components/ui";
@@ -99,121 +99,135 @@ function TandaMigrasi({ row }) {
 }
 
 function KartuMobile({ row, no, dipilih, onPilih, onPenggunaan, saving, onEdit, onHapus, onBatal }) {
+  const [detail, setDetail] = useState(false);
   const kur = row.jenis_kredit === "KUR";
   const ikat = Boolean(row.jenis_pengikatan);
   return (
-    <li className={`px-4 py-3.5 ${dipilih ? "bg-emerald-50/70" : ""}`}>
-      <div className="flex items-start gap-3">
+    <li className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${dipilih ? "border-teal-600 ring-2 ring-teal-100" : "border-zinc-200"}`}>
+      <label className="flex cursor-pointer items-start gap-3 p-4 pb-2">
         <input
           type="checkbox"
           checked={dipilih}
           onChange={onPilih}
           aria-label={`Pilih ${row.nama_debitur}`}
-          className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-700"
+          className="mt-0.5 h-5 w-5 shrink-0 accent-teal-700"
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="break-words text-sm font-bold text-zinc-900">
-                <span className="mr-1 font-normal text-zinc-400">{no}.</span>
-                {row.nama_debitur || "-"}
-              </p>
-              <p className="mt-0.5 break-all font-mono text-[11px] text-zinc-500">
-                {row.rekening_kredit || "-"} · CIF {row.cif || "-"}
-              </p>
-            </div>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-start justify-between gap-2">
+            <span className="min-w-0 break-words text-base font-bold text-zinc-900">
+              <span className="mr-1 text-sm font-normal text-zinc-400">{no}.</span>
+              {row.nama_debitur || "-"}
+            </span>
             {row.sumber === "MANUAL" ? (
-              <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">Input sendiri</span>
+              <span className="shrink-0 rounded-md bg-sky-100 px-1.5 py-0.5 text-[11px] font-bold text-sky-800">Input sendiri</span>
             ) : row.isian_manual ? (
-              <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Diisi manual</span>
+              <span className="shrink-0 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">Diisi manual</span>
             ) : null}
-          </div>
-          {row.dimigrasi_at ? <TandaMigrasi row={row} /> : null}
+          </span>
+          <span className="mt-0.5 block break-all text-xs tabular-nums text-zinc-500">
+            {row.rekening_kredit || "-"} · CIF {row.cif || "-"}
+          </span>
+          <span className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
+            <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-bold text-zinc-800">{rupiah(row.limit_kredit)}</span>
+            <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-zinc-700">{row.jenis_kredit || "-"}</span>
+            <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-zinc-700">{row.tenor ? `${row.tenor} bln` : "-"}</span>
+            {row.dimigrasi_at ? <TandaMigrasi row={row} /> : null}
+          </span>
+          {row.nama_mks ? <span className="mt-1 block truncate text-xs text-zinc-500">MKS {row.nama_mks}</span> : null}
+        </span>
+      </label>
 
-          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-700">
-            <span className="font-semibold">{rupiah(row.limit_kredit)}</span>
-            <span>{row.jenis_kredit || "-"}</span>
-            <span>{row.tenor ? `${row.tenor} bln` : "-"}</span>
-            {row.nama_mks ? <span>MKS {row.nama_mks}</span> : null}
-          </div>
-
-          <div className="mt-2 divide-y divide-zinc-100 rounded-lg border border-zinc-100 bg-white px-2.5">
-            <Baris label="Nomor PK"><span className="font-mono">{row.nomor_pk || "-"}</span></Baris>
-            <Baris label="Tgl PK / aplikasi">
-              {tanggal(row.tanggal_pk)} / {tanggal(row.tanggal_aplikasi)}
-            </Baris>
-            <Baris label="No. aplikasi"><span className="font-mono">{row.nomor_aplikasi || "-"}</span></Baris>
-            {kur ? (
-              <Baris label="Penjaminan">
-                {row.asuradur_penjaminan || "-"}
-                {row.nomor_polis_penjaminan ? <span className="block font-mono">{row.nomor_polis_penjaminan}</span> : null}
-              </Baris>
-            ) : null}
-            {ikat ? (
-              <>
-                <Baris label="Pengikatan">{row.jenis_pengikatan}</Baris>
-                <Baris label="Notaris">{row.notaris || "-"}</Baris>
-                <Baris label="No. CN"><span className="font-mono">{row.nomor_covernote || "-"}</span></Baris>
-                {String(row.jenis_pengikatan).includes("APHT") ? (
-                  <Baris label="Nomor APHT"><span className="font-mono">{row.nomor_apht || "-"}</span></Baris>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-
-          <div className="mt-2 grid gap-2">
-            <div className="rounded-lg bg-zinc-50 px-2.5 py-2 text-xs">
-              <p className="mb-1 text-[11px] font-semibold text-zinc-500">Agunan utama</p>
-              <AgunanCell row={row} peran="UTAMA" />
-            </div>
-            <div className="rounded-lg bg-zinc-50 px-2.5 py-2 text-xs">
-              <p className="mb-1 text-[11px] font-semibold text-zinc-500">Agunan moral</p>
-              <AgunanCell row={row} peran="MORAL" />
-            </div>
-          </div>
-
-          <div className="mt-3 flex items-center gap-2">
-            <select
-              value={row.jenis_penggunaan || ""}
-              disabled={saving}
-              onChange={(e) => onPenggunaan(e.target.value)}
-              aria-label={`Jenis penggunaan ${row.nama_debitur}`}
-              className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 text-sm outline-none focus:border-emerald-600 disabled:opacity-60"
-            >
-              <option value="">Jenis penggunaan...</option>
-              {PENGGUNAAN.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
-            {!row.dimigrasi_at ? (
-              <button
-                type="button"
-                onClick={onEdit}
-                aria-label={`Ubah ${row.nama_debitur}`}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600"
-              >
-                <Pencil size={16} />
-              </button>
-            ) : null}
-            {row.dimigrasi_at ? (
-              <button type="button" onClick={onBatal} className={`${btnGhost} shrink-0 !px-3`}>
-                <Undo2 size={15} />
-                Batalkan
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onHapus}
-                aria-label={`Hapus ${row.nama_debitur}`}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 active:bg-red-50 active:text-red-600"
-              >
-                <Trash2 size={16} />
-              </button>
-            )}
-          </div>
+      <div className="space-y-2 px-4">
+        <div className="rounded-xl bg-zinc-50 px-3 py-2 text-xs">
+          <p className="mb-1 text-[11px] font-semibold text-zinc-500">Agunan utama</p>
+          <AgunanCell row={row} peran="UTAMA" />
         </div>
+        <div className="rounded-xl bg-zinc-50 px-3 py-2 text-xs">
+          <p className="mb-1 text-[11px] font-semibold text-zinc-500">Agunan moral</p>
+          <AgunanCell row={row} peran="MORAL" />
+        </div>
+      </div>
+
+      {detail ? (
+        <div className="mx-4 mt-2 divide-y divide-zinc-100 rounded-xl border border-zinc-100 px-3">
+          <Baris label="Nomor PK"><span className="tabular-nums">{row.nomor_pk || "-"}</span></Baris>
+          <Baris label="Tgl PK / aplikasi">
+            {tanggal(row.tanggal_pk)} / {tanggal(row.tanggal_aplikasi)}
+          </Baris>
+          <Baris label="No. aplikasi"><span className="tabular-nums">{row.nomor_aplikasi || "-"}</span></Baris>
+          {kur ? (
+            <Baris label="Penjaminan">
+              {row.asuradur_penjaminan || "-"}
+              {row.nomor_polis_penjaminan ? <span className="block tabular-nums">{row.nomor_polis_penjaminan}</span> : null}
+            </Baris>
+          ) : null}
+          {ikat ? (
+            <>
+              <Baris label="Pengikatan">{row.jenis_pengikatan}</Baris>
+              <Baris label="Notaris">{row.notaris || "-"}</Baris>
+              <Baris label="No. CN"><span className="tabular-nums">{row.nomor_covernote || "-"}</span></Baris>
+              {String(row.jenis_pengikatan).includes("APHT") ? (
+                <Baris label="Nomor APHT"><span className="tabular-nums">{row.nomor_apht || "-"}</span></Baris>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => setDetail((v) => !v)}
+        aria-expanded={detail}
+        className="mx-4 inline-flex h-10 items-center gap-1 text-xs font-semibold text-teal-700"
+      >
+        {detail ? "Sembunyikan detail PK" : `Detail PK${row.nomor_pk ? ` · ${row.nomor_pk}` : ""}`}
+        <ChevronDown size={14} className={detail ? "rotate-180" : ""} />
+      </button>
+
+      <div className="flex items-center gap-2 border-t border-zinc-100 p-3">
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">Jenis penggunaan</span>
+          <select
+            value={row.jenis_penggunaan || ""}
+            disabled={saving}
+            onChange={(e) => onPenggunaan(e.target.value)}
+            aria-label={`Jenis penggunaan ${row.nama_debitur}`}
+            className={`h-11 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:border-teal-600 disabled:opacity-60 ${
+              row.jenis_penggunaan ? "border-zinc-300" : "border-amber-300 text-amber-800"
+            }`}
+          >
+            <option value="">Pilih jenis penggunaan</option>
+            {PENGGUNAAN.map((o) => (
+              <option key={o} value={o}>
+                Penggunaan: {o}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!row.dimigrasi_at ? (
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label={`Ubah ${row.nama_debitur}`}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+          >
+            <Pencil size={16} />
+          </button>
+        ) : null}
+        {row.dimigrasi_at ? (
+          <button type="button" onClick={onBatal} className={`${btnGhost} !h-11 shrink-0 !px-3`}>
+            <Undo2 size={15} />
+            Batalkan
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onHapus}
+            aria-label={`Hapus ${row.nama_debitur}`}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+          >
+            <Trash2 size={16} />
+          </button>
+        )}
       </div>
     </li>
   );
@@ -469,24 +483,34 @@ export default function PreviewMigrasiPage() {
   }
 
   return (
-    <div className="w-full space-y-4 pb-20">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">Preview Data Migrasi</h1>
+    <div className="mx-auto w-full max-w-[1500px] space-y-3 pb-24">
+      <header className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">Preview Migrasi</h1>
+          <p className="truncate text-sm text-zinc-500">Cek data PK sebelum dimigrasi, lalu buat dokumen migrasinya</p>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <button type="button" onClick={() => load(unit)} disabled={loading || !unit} className={btnGhost}>
-            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-            Muat ulang
-          </button>
-          <button type="button" onClick={() => setManual({ row: null })} disabled={!unit} className={btnPrimary}>
-            <Plus size={15} />
-            Tambah manual
-          </button>
-        </div>
-      </div>
+        <button
+          type="button"
+          onClick={() => load(unit)}
+          disabled={loading || !unit}
+          aria-label="Muat ulang"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 shadow-sm hover:bg-zinc-50 disabled:opacity-50"
+        >
+          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+        </button>
+        <button
+          type="button"
+          onClick={() => setManual({ row: null })}
+          disabled={!unit}
+          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-50"
+        >
+          <Plus size={16} />
+          <span className="hidden sm:inline">Tambah manual</span>
+          <span className="sm:hidden">Tambah</span>
+        </button>
+      </header>
 
-      <div role="group" aria-label="Status migrasi" className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-200/70 p-1 sm:inline-grid">
+      <div role="group" aria-label="Status migrasi" className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-200 bg-white p-1 shadow-sm sm:inline-grid">
         {[
           ["BELUM", "Belum dimigrasi", rows.length - jumlahSudah],
           ["SUDAH", "Sudah dimigrasi", jumlahSudah],
@@ -496,15 +520,16 @@ export default function PreviewMigrasiPage() {
             type="button"
             aria-pressed={tab === id}
             onClick={() => gantiTab(id)}
-            className={`h-11 rounded-lg px-4 text-sm font-semibold sm:h-9 ${tab === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
+            className={`h-11 rounded-lg px-4 text-sm font-semibold sm:h-10 ${tab === id ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-50"}`}
           >
             {label} ({jumlah})
           </button>
         ))}
       </div>
 
+      <div className="sticky top-0 z-20 -mx-1 bg-[#eef3f0]/90 px-1 py-2 backdrop-blur">
       <div className="relative">
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+        <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
         <input
           type="search"
           value={search}
@@ -512,16 +537,18 @@ export default function PreviewMigrasiPage() {
             setSearch(e.target.value);
             setPage(1);
           }}
-          placeholder="Cari nama, MKS, rekening, CIF, nomor PK, agunan..."
-          className="h-10 w-full rounded-lg border border-zinc-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+          placeholder="Cari nama, MKS, rekening, CIF, nomor PK, agunan"
+          aria-label="Cari data migrasi"
+          className="h-12 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-3 text-base shadow-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 sm:text-sm"
         />
+      </div>
       </div>
 
       {error ? (
         <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">{error}</div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+      <div className="overflow-hidden md:rounded-xl md:border md:border-zinc-200 md:bg-white">
         {loading && rows.length === 0 ? (
           <div className="space-y-2 p-4">
             {[1, 2, 3, 4].map((n) => (
@@ -537,14 +564,14 @@ export default function PreviewMigrasiPage() {
           </div>
         ) : (
           <>
-          <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2.5 md:hidden">
+          <div className="mb-2 flex items-center justify-between rounded-xl border border-zinc-200 bg-white px-4 py-2 md:hidden">
             <label className="flex items-center gap-2 text-xs font-semibold text-zinc-600">
-              <input type="checkbox" checked={semuaTerpilih} onChange={togglePilihSemua} className="h-5 w-5 accent-emerald-700" />
+              <input type="checkbox" checked={semuaTerpilih} onChange={togglePilihSemua} className="h-5 w-5 accent-teal-700" />
               Pilih semua ({filtered.length})
             </label>
             <span className="text-[11px] text-zinc-400">Hal. {curPage}/{totalPages}</span>
           </div>
-          <ul className="divide-y divide-zinc-100 md:hidden">
+          <ul className="space-y-3 md:hidden">
             {visible.map((row, i) => (
               <KartuMobile
                 key={row.id}
@@ -674,7 +701,7 @@ export default function PreviewMigrasiPage() {
         )}
 
         {filtered.length > 0 ? (
-          <div className="flex flex-col gap-2 border-t border-zinc-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-3 flex flex-col gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between md:mt-0 md:rounded-none md:border-0 md:border-t">
             <p className="text-center text-xs text-zinc-500 sm:text-left">{filtered.length.toLocaleString("id-ID")} data</p>
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => setPage(Math.max(1, curPage - 1))} disabled={curPage <= 1} className={`${btnGhost} !h-10 flex-1 !px-3 sm:!h-9 sm:flex-none`}>

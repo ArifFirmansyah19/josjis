@@ -68,9 +68,12 @@ export function tunggakan(v) {
 }
 
 /** Bade dari file dalam juta. */
+/** Bade dari file cluster dalam rupiah (124.520.332,47 -> Rp 124.520.332); angka kecil dianggap juta. */
 export const bade = (v) => {
   const n = sebagaiAngka(v);
-  return n === null ? String(v ?? "") : `${n.toLocaleString("id-ID", { maximumFractionDigits: 2 })} jt`;
+  if (n === null) return String(v ?? "");
+  if (Math.abs(n) < 100000) return `${n.toLocaleString("id-ID", { maximumFractionDigits: 2 })} jt`;
+  return `Rp ${Math.round(n).toLocaleString("id-ID")}`;
 };
 
 /** Isi yang ditampilkan dari satu baris (array kolom A sampai AY). */

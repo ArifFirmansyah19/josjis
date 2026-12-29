@@ -7,6 +7,7 @@ import { useUnit } from "@/components/UnitContext";
 import { kirimBlokir } from "@/components/admin/BukaBlokir";
 import { useKembali } from "@/lib/kembali";
 import { useKerjaan } from "@/lib/kerjaan";
+import { cariHalaman } from "@/components/Sidebar";
 import CeklisDebitur from "../pemeriksaan/components/CeklisDebitur";
 import Progres from "../pemeriksaan/components/Progres";
 
@@ -17,6 +18,25 @@ const teksUmur = (hari) => (hari === null || hari === undefined ? "" : hari === 
 const TITIK = { merah: "bg-red-600", kuning: "bg-amber-500", biasa: "bg-zinc-300" };
 const WARNA_UMUR = { merah: "text-red-700 font-semibold", kuning: "text-amber-800 font-medium", biasa: "text-zinc-500" };
 const ARTI = { merah: "Mendesak", kuning: "Perlu perhatian", biasa: "Dipantau" };
+
+/** Warna dan ikon modul pekerjaan, sama dengan menu samping. */
+function modul(href) {
+  const h = cariHalaman(href);
+  return { warna: h?.section?.warna || "#6EE7B7", Ikon: h?.item?.icon || null, nama: h?.section?.label || h?.item?.label || "" };
+}
+
+function IkonModul({ href, besar = false }) {
+  const { warna, Ikon } = modul(href);
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-xl text-[#123B32] ${besar ? "h-10 w-10" : "h-9 w-9"}`}
+      style={{ backgroundColor: `${warna}45` }}
+      aria-hidden
+    >
+      {Ikon ? <Ikon size={besar ? 19 : 17} strokeWidth={2.1} /> : null}
+    </span>
+  );
+}
 
 export default function MyWorkPage() {
   const { activeUnit } = useUnit();
@@ -120,18 +140,22 @@ function Kerjaan({ activeUnit }) {
             </div>
           ) : null}
 
-          <section aria-label="Ringkasan pekerjaan" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          <section aria-label="Ringkasan pekerjaan" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
             {kategori.map((k) => (
               <button
                 key={k.id}
                 type="button"
                 onClick={() => setPilih(k.id)}
                 disabled={!k.item.length}
-                className={`flex min-h-24 flex-col justify-between rounded-xl border bg-white px-3.5 py-3 text-left disabled:bg-zinc-50 ${
-                  k.merah ? "border-red-300 hover:bg-red-50/50" : "border-zinc-200 enabled:hover:bg-zinc-50"
+                style={{ borderTopColor: modul(k.halaman).warna }}
+                className={`flex min-h-28 flex-col justify-between rounded-2xl border border-t-4 bg-white px-3.5 py-3 text-left shadow-sm disabled:opacity-60 ${
+                  k.merah ? "border-x-red-200 border-b-red-200 enabled:hover:bg-red-50/40" : "border-x-zinc-200 border-b-zinc-200 enabled:hover:bg-zinc-50"
                 }`}
               >
-                <span className="text-sm font-medium leading-snug text-zinc-700">{k.judul}</span>
+                <span className="flex items-start justify-between gap-2">
+                  <span className="text-sm font-semibold leading-snug text-zinc-800">{k.judul}</span>
+                  <IkonModul href={k.halaman} />
+                </span>
                 <span className="mt-2 flex items-baseline justify-between gap-2">
                   <span className={`text-2xl font-bold tabular-nums ${k.item.length ? "text-zinc-900" : "text-zinc-400"}`}>
                     {k.galat ? "-" : k.item.length.toLocaleString("id-ID")}
@@ -154,7 +178,7 @@ function Kerjaan({ activeUnit }) {
                 .filter((k) => k.item.length)
                 .sort((a, b) => Boolean(b.merah) - Boolean(a.merah))
                 .map((k) => (
-                  <section key={k.id} className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+                  <section key={k.id} className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
                     <Judul k={k} />
                     <Daftar item={k.item.slice(0, RINGKAS)} {...aksi} />
                     {k.item.length > RINGKAS ? (
@@ -192,15 +216,22 @@ function Kerjaan({ activeUnit }) {
 }
 
 function Judul({ k }) {
+  const { warna, nama } = modul(k.halaman);
   return (
-    <header className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3">
-      <div className="min-w-0">
-        <h2 className="text-sm font-bold text-zinc-900">{k.judul}</h2>
-        <p className="mt-0.5 text-xs text-zinc-500">{k.aturan}</p>
+    <header className="flex items-center gap-3 border-b border-zinc-200 px-4 py-3" style={{ boxShadow: `inset 4px 0 0 ${warna}` }}>
+      <IkonModul href={k.halaman} besar />
+      <div className="min-w-0 flex-1">
+        <h2 className="text-[15px] font-bold text-zinc-900">{k.judul}</h2>
+        <p className="mt-0.5 text-xs text-zinc-500">
+          {nama ? `${nama}. ` : ""}
+          {k.aturan}
+        </p>
       </div>
       {k.merah ? (
-        <span className="shrink-0 rounded-md bg-red-100 px-2 py-1 text-xs font-semibold text-red-800">{k.merah} mendesak</span>
-      ) : null}
+        <span className="shrink-0 rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-800">{k.merah} mendesak</span>
+      ) : (
+        <span className="shrink-0 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700">{k.item.length}</span>
+      )}
     </header>
   );
 }

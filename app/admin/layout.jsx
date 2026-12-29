@@ -1,15 +1,21 @@
 import { redirect } from "next/navigation";
 import { ambilProfilSesi } from "@/lib/admin-konteks";
 import DashboardLayout from "@/components/DashboardLayout";
+import { catatAksesDitolak } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_ROLES = ["ADMIN", "MKS", "PENGAWAS"];
+const DASBOR = { MKS: "/mks/dashboard", PENGAWAS: "/pengawas/dashboard" };
 
 export default async function AdminLayout({ children }) {
   const profile = await ambilProfilSesi();
 
-  if (!ALLOWED_ROLES.includes(profile.role)) {
+  // Halaman /admin hanya untuk Admin. MKS/Pengawas yang mengetik alamat admin dicatat lalu dikembalikan.
+  if (profile.role !== "ADMIN") {
+    if (DASBOR[profile.role]) {
+      await catatAksesDitolak(profile.user_id, profile.role, "ADMIN");
+      redirect(DASBOR[profile.role]);
+    }
     redirect("/");
   }
 

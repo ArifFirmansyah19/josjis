@@ -8,6 +8,7 @@ import {
   createAppSessionToken,
   hashAppSessionToken,
 } from "@/lib/app-session";
+import { catatAktivitas } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -86,6 +87,16 @@ export async function POST(request: Request) {
       !ALLOWED_ROLES.includes(profile.role as AllowedRole) ||
       !profile.email_utama
     ) {
+      await catatAktivitas({
+        authId: profile?.user_id ?? null,
+        aksi: "LOGIN",
+        modul: "Keamanan",
+        deskripsi: profile
+          ? `Gagal masuk: akun ${profile.status !== "AKTIF" ? "tidak aktif" : "tidak diizinkan"} (NIP ${nip})`
+          : `Percobaan masuk dengan NIP tidak terdaftar: ${nip}`,
+        status: "GAGAL",
+      });
+
       return NextResponse.json(
         {
           success: false,
@@ -127,6 +138,32 @@ export async function POST(request: Request) {
       });
 
     if (authError || !authData.user) {
+      await catatAktivitas({
+        authId: profile.user_id,
+        aksi: "LOGIN",
+        modul: "Akun",
+        deskripsi: "Gagal masuk: password salah",
+        status: "GAGAL",
+      });
+
+      // 3 kali salah dalam 15 menit ditandai sebagai percobaan mencurigakan
+      const { count } = await supabaseAdmin
+        .from("audit_log")
+        .select("id", { count: "exact", head: true })
+        .eq("auth_user_id", profile.user_id)
+        .eq("aksi", "LOGIN")
+        .eq("status", "GAGAL")
+        .gte("created_at", new Date(Date.now() - 15 * 60 * 1000).toISOString());
+      if ((count ?? 0) >= 3 && (count ?? 0) % 3 === 0) {
+        await catatAktivitas({
+          authId: profile.user_id,
+          aksi: "LOGIN MENCURIGAKAN",
+          modul: "Keamanan",
+          deskripsi: `${count} kali salah password dalam 15 menit`,
+          status: "DITOLAK",
+        });
+      }
+
       return NextResponse.json(
         {
           success: false,
@@ -287,6 +324,13 @@ export async function POST(request: Request) {
         console.error("Gagal mencatat waktu login:", updateLoginError.message);
       }
     }
+
+    await catatAktivitas({
+      authId: authData.user.id,
+      aksi: "LOGIN",
+      modul: "Akun",
+      deskripsi: "Masuk ke JOSJIS",
+    });
 
     // 11. Tentukan tujuan berdasarkan role dan status password.
     const wajibGantiPassword =

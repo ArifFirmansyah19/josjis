@@ -20,6 +20,10 @@ import {
 import { useUnit } from "@/components/UnitContext";
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
 import { LapisKembali } from "@/lib/kembali";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { dataAdvis, simpanTitipanAdvis } from "@/lib/advis-titipan";
+import AgunanTerkait from "./AgunanTerkait";
 
 const STATUS_OPTIONS = [
   { value: "AKTIF", label: "Aktif" },
@@ -27,10 +31,6 @@ const STATUS_OPTIONS = [
   { value: "SEMUA", label: "Semua" },
 ];
 
-const PAID_OFF_OPTIONS = [
-  { value: "PELUNASAN", label: "Pelunasan" },
-  { value: "JATUH_TEMPO_TENOR", label: "Jatuh Tempo Tenor" },
-];
 
 function formatRupiah(value) {
   const amount = Number(value || 0);
@@ -330,6 +330,10 @@ export default function PelunasanPinjamanPage() {
     });
   }, [allRows, statusFilter, search]);
 
+  const [batas, setBatas] = useState(60);
+  useEffect(() => setBatas(60), [statusFilter, search, unitCode]);
+  const tampilData = useMemo(() => filteredData.slice(0, batas), [filteredData, batas]);
+
   const handleCompleted = () => {
     setShowProcessModal(false);
     setSelected(null);
@@ -454,7 +458,7 @@ export default function PelunasanPinjamanPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredData.map((item) => (
+                  {tampilData.map((item) => (
                     <tr
                       key={item.id}
                       onClick={() => setSelected(item)}
@@ -502,7 +506,7 @@ export default function PelunasanPinjamanPage() {
             </div>
 
             <div className="divide-y divide-zinc-100 md:hidden">
-              {filteredData.map((item) => (
+              {tampilData.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -524,6 +528,18 @@ export default function PelunasanPinjamanPage() {
                 </button>
               ))}
             </div>
+
+            {filteredData.length > batas && (
+              <div className="border-t border-zinc-100 p-3">
+                <button
+                  type="button"
+                  onClick={() => setBatas((b) => b + 60)}
+                  className="h-11 w-full rounded-xl border border-zinc-200 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                >
+                  Tampilkan lagi ({filteredData.length - batas} tersisa)
+                </button>
+              </div>
+            )}
 
             {filteredData.length === 0 && (
               <div className="px-5 py-14 text-center">
@@ -660,7 +676,10 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
                 label="Tenor"
                 value={item.tenor ? `${item.tenor} Bulan` : "-"}
               />
-              <InfoItem label="Status PK" value={item.status} />
+              <InfoItem label="Bade" value={item.bade !== null && item.bade !== undefined ? formatRupiah(item.bade) : "-"} />
+              <InfoItem label="Kol" value={item.kol} />
+              <InfoItem label="Tunggakan" value={item.tunggakan ? formatRupiah(item.tunggakan) : "-"} />
+              <InfoItem label="Status" value={item.status} />
             </div>
           </section>
 
@@ -669,7 +688,7 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-blue-700" />
                 <h3 className="text-sm font-bold text-zinc-900">
-                  Bukti Paid Off
+                  Data Paid Off
                 </h3>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -682,7 +701,7 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
                   }
                 />
                 <InfoItem
-                  label="Tanggal Paid Off"
+                  label="Tanggal Pelunasan"
                   value={formatDate(paidOff.tanggal_paid_off)}
                 />
                 {paidOff.jenis_paid_off === "PELUNASAN" && (
@@ -696,8 +715,14 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
                   />
                 )}
                 <InfoItem
-                  label="Bukti diterima"
-                  value={formatDate(paidOff.tanggal_bukti_diterima)}
+                  label="Agunan"
+                  value={
+                    paidOff.proses_agunan === "ORDER"
+                      ? `Diorder (keterangan LUNAS), ${paidOff.siatomic_ids?.length || 0} data`
+                      : paidOff.proses_agunan === "TANPA_ORDER"
+                        ? "Tidak diorder"
+                        : "-"
+                  }
                 />
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-white p-3">
@@ -705,7 +730,7 @@ function DetailModal({ item, unitCode, onClose, onProcess }) {
                   <FileImage className="h-5 w-5 text-blue-600" />
                   <div>
                     <div className="text-sm font-semibold text-zinc-800">
-                      {paidOff.nama_file_asli || "Foto BDS"}
+                      {paidOff.bdsUrl ? paidOff.nama_file_asli || "Foto BDS" : "Advis Pelunasan"}
                     </div>
                   </div>
                 </div>
@@ -822,16 +847,18 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
   const [advisError, setAdvisError] = useState("");
   const [advisPdf, setAdvisPdf] = useState("");
   const [advisFileName, setAdvisFileName] = useState("Advis_Pelunasan.pdf");
-  const [jenis, setJenis] = useState("PELUNASAN");
+  const jenis = "PELUNASAN"; // jenis Paid Off tidak dipilih lagi
   const [tanggal, setTanggal] = useState(
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(
       new Date(),
     ),
   );
   const [nominal, setNominal] = useState("");
-  const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [dipilihAgunan, setDipilihAgunan] = useState(new Set());
+  const [hasilAgunan, setHasilAgunan] = useState(null);
+  const router = useRouter();
 
   async function handleCetakAdvisPelunasan() {
     setAdvisError("");
@@ -857,7 +884,12 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    const proses = event.nativeEvent?.submitter?.value === "ORDER" ? "ORDER" : "TANPA_ORDER";
     setError("");
+    if (proses === "ORDER" && !dipilihAgunan.size) {
+      setError("Pilih agunan yang akan diorder, atau pilih Paid Off saja.");
+      return;
+    }
 
     if (!tanggal) {
       setError("Tanggal Paid Off wajib diisi.");
@@ -872,18 +904,14 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
         return;
       }
     }
-    if (!file) {
-      setError("Foto BDS wajib diunggah.");
-      return;
-    }
 
     const formData = new FormData();
-    formData.append("pkId", item.id);
-    formData.append("jenisPaidOff", jenis);
+    formData.append("unitCode", unitCode);
+    formData.append("rekening", item.norek);
+    formData.append("prosesAgunan", proses);
+    formData.append("siatomicIds", JSON.stringify(proses === "ORDER" ? [...dipilihAgunan] : []));
     formData.append("tanggalPaidOff", tanggal);
-    if (jenis === "PELUNASAN")
-      formData.append("nominalPelunasan", nominal.trim());
-    formData.append("bds", file);
+    formData.append("nominalPelunasan", nominal.trim());
 
     setBusy(true);
     try {
@@ -895,7 +923,28 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
       if (!response.ok || !result.success) {
         throw new Error(result.message || "Proses Paid Off gagal disimpan.");
       }
+      // agunan dikunci dengan keterangan LUNAS; bisa dibatalkan di menu Siatomic & Order Agunan
+      if (proses === "ORDER") {
+        const { data: order, error: orderError } = await supabase.rpc("admin_order_siatomic_lunas", { p_ids: [...dipilihAgunan] });
+        const gagal = orderError ? [{ debitur: item.nama, alasan: orderError.message }] : order?.gagal || [];
+        if (gagal.length) {
+          window.alert(
+            `Paid Off tersimpan, tetapi ${gagal.length} agunan belum terorder:\n` +
+              gagal.map((g) => `- ${g.debitur || "-"}: ${g.alasan}`).join("\n") +
+              "\n\nOrder bisa dilakukan lagi di menu Siatomic & Order Agunan.",
+          );
+        }
+      }
       onCompleted?.();
+      // lanjut ke Advis Pelunasan dengan data debitur terisi
+      simpanTitipanAdvis([
+        {
+          ...dataAdvis({ nama: item.nama, norekPinjaman: item.norek, norekTabungan: item.rekeningTabungan }),
+          nominalPelunasan: nominal.trim(),
+          tanggalPelunasan: tanggal,
+        },
+      ]);
+      router.push("/admin/advis/pelunasan?dari=laporan");
     } catch (err) {
       setError(err.message || "Terjadi kesalahan saat menyimpan Paid Off.");
     } finally {
@@ -906,7 +955,7 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-3 sm:p-4">
       <LapisKembali tutup={onClose} />
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-xl">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-xl">
         <div className="flex items-start justify-between border-b border-zinc-100 px-5 py-4">
           <div>
             <h3 className="text-base font-bold text-zinc-900">
@@ -927,28 +976,6 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-zinc-600">
-              Jenis Paid Off
-            </label>
-            <select
-              value={jenis}
-              onChange={(event) => setJenis(event.target.value)}
-              className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
-            >
-              {PAID_OFF_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <p className="mt-1.5 text-xs text-zinc-500">
-              {jenis === "PELUNASAN"
-                ? "Foto BDS umumnya diterima H+1 setelah tanggal pelunasan."
-                : "Foto BDS untuk jatuh tempo tenor dicatat pada Hari H jatuh tempo."}
-            </p>
-          </div>
-
           {jenis === "PELUNASAN" && (
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-zinc-600">
@@ -1014,7 +1041,7 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-zinc-600">
-              Tanggal Paid Off
+              Tanggal Pelunasan
             </label>
             <div className="relative">
               <CalendarDays className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
@@ -1027,41 +1054,26 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
               />
             </div>
             <p className="mt-1 text-xs text-zinc-400">
-              Tanggal transaksi pelunasan atau tanggal jatuh tempo sebenarnya,
-              bukan tanggal upload foto.
+              Otomatis hari ini, bisa diganti.
             </p>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-zinc-600">
-              Foto BDS (Bukti Paid Off)
-            </label>
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50 px-4 py-7 text-center hover:bg-zinc-100">
-              <FileImage className="h-7 w-7 text-zinc-400" />
-              <span className="mt-2 text-sm font-semibold text-zinc-700">
-                {file ? file.name : "Pilih foto bukti Paid Off"}
-              </span>
-              <span className="mt-1 text-xs text-zinc-400">
-                JPG, PNG, atau WEBP · Maksimal 5 MB
-              </span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(event) => setFile(event.target.files?.[0] || null)}
-              />
-            </label>
           </div>
 
           <div className="rounded-xl border border-amber-100 bg-amber-50 p-3">
             <div className="flex gap-2">
               <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
               <p className="text-xs leading-5 text-amber-800">
-                Setelah disimpan, sistem akan mencatat bukti BDS dan mengubah
-                status PK dari AKTIF menjadi LUNAS. Data ini akan menjadi sumber
-                untuk modul Agunan Lunas.
+                Setelah disimpan, pinjaman menjadi LUNAS
+                (status Data PK ikut berubah bila ada). &quot;Paid Off + order agunan&quot;
+                langsung mengunci agunan terpilih dengan keterangan LUNAS; order bisa
+                dibatalkan kapan saja di menu Siatomic &amp; Order Agunan. &quot;Paid Off saja&quot;
+                tidak mengubah agunan. Setelah itu halaman Advis Pelunasan langsung terbuka.
               </p>
             </div>
+          </div>
+
+          <div>
+            <p className="mb-1.5 block text-xs font-semibold text-zinc-600">Agunan di Siatomic &amp; order agunan</p>
+            <AgunanTerkait item={item} dipilih={dipilihAgunan} setDipilih={setDipilihAgunan} onHasil={setHasilAgunan} />
           </div>
 
           {error && (
@@ -1070,7 +1082,7 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
             </div>
           )}
 
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-col gap-2 pt-1 sm:flex-row">
             <button
               type="button"
               onClick={onClose}
@@ -1081,21 +1093,22 @@ function PaidOffModal({ item, unitCode, onClose, onCompleted }) {
             </button>
             <button
               type="submit"
-              disabled={
-                busy || !file || (jenis === "PELUNASAN" && !nominal.trim())
-              }
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              value="TANPA_ORDER"
+              disabled={busy || !nominal.trim() || !tanggal}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-white px-4 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {busy ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Menyimpan...
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-4 w-4" /> Konfirmasi Paid Off
-                </>
-              )}
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Paid Off saja
             </button>
+            {hasilAgunan?.length ? (
+              <button
+                type="submit"
+                value="ORDER"
+                disabled={busy || !nominal.trim() || !tanggal || !dipilihAgunan.size}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Paid Off + order agunan
+              </button>
+            ) : null}
           </div>
         </form>
       </div>

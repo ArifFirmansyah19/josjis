@@ -8,6 +8,7 @@ import FotoAkun from "@/components/akun/FotoAkun";
 import { useAkun } from "@/lib/akun";
 import { PencatatHalaman, useKembali } from "@/lib/kembali";
 import NavBawah from "@/components/NavBawah";
+import DetakAktif from "@/components/DetakAktif";
 import {
   Archive,
   BarChart3,
@@ -219,6 +220,7 @@ export default function MksLayoutClient({ peran = "MKS", nama, unitNama, childre
   return (
     <div className="mks-ui ada-nav-bawah flex min-h-screen w-full bg-slate-50 text-zinc-900" style={{ "--lebar-menu": "250px" }}>
       <PencatatHalaman />
+      <DetakAktif />
       {/* overlay HP */}
       <button
         type="button"

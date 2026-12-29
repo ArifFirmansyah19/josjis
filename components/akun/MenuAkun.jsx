@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, ChevronDown, KeyRound, Loader2, LogOut, Settings } from "lucide-react";
+import { Camera, ChevronDown, CloudOff, KeyRound, Loader2, LogOut, Settings, SlidersHorizontal } from "lucide-react";
 import { useUnit } from "@/components/UnitContext";
 import { keluarAkun, namaPeran, unggahFoto, useAkun } from "@/lib/akun";
 import FotoAkun from "./FotoAkun";
@@ -96,6 +96,23 @@ export default function MenuAkun() {
             <Link href="/admin/akun#password" onClick={() => setBuka(false)} className={BARIS}>
               <KeyRound size={16} className="text-zinc-400" /> Ubah password
             </Link>
+            {!akun?.role || akun.role === "ADMIN" ? (
+              <Link href="/admin/pengaturan" onClick={() => setBuka(false)} className={BARIS}>
+                <SlidersHorizontal size={16} className="text-zinc-400" /> Pengaturan sistem
+              </Link>
+            ) : null}
+            {!akun?.role || akun.role === "ADMIN" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setBuka(false);
+                  window.dispatchEvent(new CustomEvent("josjis:buka-offline"));
+                }}
+                className={BARIS}
+              >
+                <CloudOff size={16} className="text-zinc-400" /> Mode offline
+              </button>
+            ) : null}
           </div>
           {pesan ? <p className="px-4 py-2 text-xs text-red-700">{pesan}</p> : null}
           <div className="mt-1 border-t border-zinc-100 pt-1">

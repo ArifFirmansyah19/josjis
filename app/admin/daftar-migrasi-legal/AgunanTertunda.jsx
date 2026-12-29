@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, ChevronDown, Loader2, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowRight, ChevronDown, Landmark, Loader2, MoreVertical, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Dialog, btnGhost, btnPrimary } from "../pk/components/ui";
 import { rupiah, tanggal } from "../pk/components/pkData";
@@ -157,100 +157,131 @@ export default function KartuTertunda({ item, namaMks, namaNotaris, onUbah, onEd
     );
   }
 
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const tutup = () => setMenu(false);
+    window.addEventListener("pointerdown", tutup);
+    return () => window.removeEventListener("pointerdown", tutup);
+  }, [menu]);
+  const st = STATUS_AGUNAN[item.status_agunan];
+  const ringkas = [item.jenis_pinjaman, item.limit_kredit ? rupiah(item.limit_kredit) : null, POSISI_LABEL[item.posisi_agunan] || item.posisi_agunan]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <article className="flex min-w-0 flex-col rounded-xl border border-zinc-200 bg-white p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="break-words text-base font-bold leading-snug text-zinc-900">{item.nama_debitur}</h2>
-          <p className="mt-0.5 break-all text-sm text-zinc-500">{item.rekening_pinjaman}</p>
+    <article className={`flex min-w-0 flex-col rounded-2xl border bg-white shadow-sm ${bisa ? "border-emerald-200" : "border-zinc-200"}`}>
+      <div className="flex items-start gap-3 p-4 pb-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h2 className="truncate text-base font-bold text-zinc-900">{item.nama_debitur}</h2>
+            <span className="shrink-0 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-bold text-zinc-600">{jenis(item)}</span>
+          </div>
+          <p className="truncate text-xs tabular-nums text-zinc-500">
+            {item.rekening_pinjaman}
+            {d.nomor_pk ? ` · ${d.nomor_pk}` : ""}
+          </p>
         </div>
-        <span className="shrink-0 rounded-md bg-zinc-100 px-2 py-1 text-xs font-semibold text-zinc-700">{jenis(item)}</span>
-      </div>
-
-      <div className={`mt-3 flex gap-2 rounded-lg p-3 text-sm leading-5 ${bisa ? "bg-emerald-100 text-emerald-950" : "bg-amber-100 text-amber-950"}`}>
-        {bisa ? <ArrowRight size={18} className="mt-0.5 shrink-0" /> : <TriangleAlert size={18} className="mt-0.5 shrink-0" />}
-        <div className="min-w-0">
-          <p className="break-words font-semibold">{item.kekurangan}</p>
-          {item.catatan ? <p className="mt-1 whitespace-pre-wrap break-words">Catatan: {item.catatan}</p> : null}
-        </div>
-      </div>
-
-      <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
-        {item.preview_id ? <Rincian label="Nomor PK" lebar>{d.nomor_pk}</Rincian> : null}
-        <Rincian label="Kredit">{[item.jenis_pinjaman, d.jenis_penggunaan].filter(Boolean).join(", ")}</Rincian>
-        <Rincian label="Limit">{item.limit_kredit ? rupiah(item.limit_kredit) : "-"}</Rincian>
-        <Rincian label="Posisi agunan">{POSISI_LABEL[item.posisi_agunan] || item.posisi_agunan}</Rincian>
-        <Rincian label="Status agunan">{STATUS_AGUNAN[item.status_agunan]?.label}</Rincian>
-        <Rincian label="MKS" lebar>{namaMks || d.nama_mks}</Rincian>
-        {buka ? (
-          <>
-            <Rincian label="Tanggal PK">{tanggal(d.tanggal_pk)}</Rincian>
-            <Rincian label="Tenor">{item.tenor_bulan ? `${item.tenor_bulan} bulan` : "-"}</Rincian>
-            <Rincian label="CIF">{d.cif}</Rincian>
-            <Rincian label="Nomor aplikasi">{d.nomor_aplikasi}</Rincian>
-            <Rincian label="Tanggal aplikasi">{tanggal(d.tanggal_aplikasi)}</Rincian>
-            <Rincian label="Tanggal migrasi legal">{tanggal(item.tanggal_migrasi)}</Rincian>
-            <Rincian label="Pengikatan">{d.jenis_pengikatan || (item.status_legal === "MORAL" ? "Moral obligasi" : item.status_legal)}</Rincian>
-            <Rincian label="Notaris">{d.notaris || namaNotaris}</Rincian>
-            {item.preview_id ? null : (
-              <>
-                <Rincian label="Desa">{item.desa}</Rincian>
-                <Rincian label="Luas">{item.luas_m2 ? `${Number(item.luas_m2).toLocaleString("id-ID")} m²` : "-"}</Rincian>
-                <Rincian label="Tanggal terbit">{tanggal(item.tanggal_terbit)}</Rincian>
-                <Rincian label="Tanggal order">{tanggal(item.tanggal_order)}</Rincian>
-                <Rincian label="Debitur yang diorder" lebar>{item.nama_debitur_order}</Rincian>
-              </>
-            )}
-            <Rincian label="Nomor covernote" lebar>{d.nomor_covernote}</Rincian>
-            {item.jenis_pinjaman === "KUR" ? (
-              <Rincian label="Penjaminan" lebar>
-                {[d.asuradur_penjaminan, d.nomor_polis_penjaminan].filter(Boolean).join(", ")}
-              </Rincian>
-            ) : null}
-            <Rincian label="Semua agunan utama" lebar>{d.agunan_utama}</Rincian>
-            <Rincian label="Semua agunan moral" lebar>{d.agunan_moral}</Rincian>
-          </>
-        ) : null}
-      </dl>
-      <div className="mt-1 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          aria-expanded={buka}
-          onClick={() => setBuka((v) => !v)}
-          className="inline-flex h-11 items-center gap-1 text-sm font-semibold text-[#174C40]"
-        >
-          {buka ? "Ringkas" : "Lihat data lengkap"}
-          <ChevronDown size={16} className={buka ? "rotate-180" : ""} />
-        </button>
+        {st ? <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${st.tone}`}>{st.label}</span> : null}
         {item.preview_id ? null : (
-          <span className="flex">
-            <button type="button" onClick={onEdit} className="h-11 px-3 text-sm font-semibold text-zinc-600 hover:text-zinc-900">
-              Edit data
-            </button>
+          <div className="relative -mr-2 -mt-1 shrink-0" onPointerDown={(e) => e.stopPropagation()}>
             <button
               type="button"
-              onClick={onHapus}
-              aria-label={`Hapus ${item.teks_agunan}`}
-              className="-mr-2 flex h-11 w-11 items-center justify-center text-zinc-500 hover:text-red-700"
+              onClick={() => setMenu((v) => !v)}
+              aria-label={`Pilihan untuk ${item.nama_debitur}`}
+              aria-expanded={menu}
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100"
             >
-              <Trash2 size={16} />
+              <MoreVertical size={17} />
             </button>
-          </span>
+            {menu ? (
+              <div className="absolute right-0 top-11 z-30 w-40 overflow-hidden rounded-xl border border-zinc-200 bg-white py-1 shadow-xl">
+                <button type="button" onClick={() => { setMenu(false); onEdit(); }} className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-zinc-800 hover:bg-zinc-50">
+                  <Pencil size={15} /> Edit data
+                </button>
+                <button type="button" onClick={() => { setMenu(false); onHapus(); }} className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-red-700 hover:bg-red-50">
+                  <Trash2 size={15} /> Hapus
+                </button>
+              </div>
+            ) : null}
+          </div>
         )}
       </div>
 
-      {galat ? <p className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{galat}</p> : null}
-      <div className="mt-auto grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => setEdit(true)} disabled={proses} className={`${btnGhost} !h-11 !px-2`}>
+      <div className="mx-4 rounded-xl bg-zinc-50 p-3">
+        <p className="flex items-start gap-2 text-sm font-semibold text-zinc-900">
+          <Landmark size={16} className="mt-0.5 shrink-0 text-amber-600" />
+          <span className="min-w-0 break-words">{item.teks_agunan || "Agunan"}</span>
+        </p>
+        <p className={`mt-1.5 flex items-start gap-2 text-xs leading-5 ${bisa ? "text-emerald-800" : "text-amber-800"}`}>
+          {bisa ? <ArrowRight size={14} className="mt-0.5 shrink-0" /> : <TriangleAlert size={14} className="mt-0.5 shrink-0" />}
+          <span className={`min-w-0 break-words ${buka ? "" : "line-clamp-2"}`}>{item.kekurangan}</span>
+        </p>
+        {item.catatan ? <p className={`mt-1.5 whitespace-pre-wrap break-words pl-6 text-xs text-zinc-600 ${buka ? "" : "line-clamp-2"}`}>Catatan: {item.catatan}</p> : null}
+      </div>
+
+      <div className="px-4 pt-3">
+        <p className="truncate text-xs text-zinc-600">{ringkas}</p>
+        <p className="truncate text-xs text-zinc-500">MKS {namaMks || d.nama_mks || "-"}</p>
+      </div>
+
+      {buka ? (
+        <dl className="mx-4 mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 border-t border-zinc-100 pt-3">
+          <Rincian label="Kredit">{[item.jenis_pinjaman, d.jenis_penggunaan].filter(Boolean).join(", ")}</Rincian>
+          <Rincian label="Limit">{item.limit_kredit ? rupiah(item.limit_kredit) : "-"}</Rincian>
+          <Rincian label="Tanggal PK">{tanggal(d.tanggal_pk)}</Rincian>
+          <Rincian label="Tenor">{item.tenor_bulan ? `${item.tenor_bulan} bulan` : "-"}</Rincian>
+          <Rincian label="CIF">{d.cif}</Rincian>
+          <Rincian label="Nomor aplikasi">{d.nomor_aplikasi}</Rincian>
+          <Rincian label="Tanggal aplikasi">{tanggal(d.tanggal_aplikasi)}</Rincian>
+          <Rincian label="Tanggal migrasi legal">{tanggal(item.tanggal_migrasi)}</Rincian>
+          <Rincian label="Pengikatan">{d.jenis_pengikatan || (item.status_legal === "MORAL" ? "Moral obligasi" : item.status_legal)}</Rincian>
+          <Rincian label="Notaris">{d.notaris || namaNotaris}</Rincian>
+          {item.preview_id ? null : (
+            <>
+              <Rincian label="Desa">{item.desa}</Rincian>
+              <Rincian label="Luas">{item.luas_m2 ? `${Number(item.luas_m2).toLocaleString("id-ID")} m²` : "-"}</Rincian>
+              <Rincian label="Tanggal terbit">{tanggal(item.tanggal_terbit)}</Rincian>
+              <Rincian label="Tanggal order">{tanggal(item.tanggal_order)}</Rincian>
+              <Rincian label="Debitur yang diorder" lebar>{item.nama_debitur_order}</Rincian>
+            </>
+          )}
+          <Rincian label="Nomor covernote" lebar>{d.nomor_covernote}</Rincian>
+          {item.jenis_pinjaman === "KUR" ? (
+            <Rincian label="Penjaminan" lebar>
+              {[d.asuradur_penjaminan, d.nomor_polis_penjaminan].filter(Boolean).join(", ")}
+            </Rincian>
+          ) : null}
+          <Rincian label="Semua agunan utama" lebar>{d.agunan_utama}</Rincian>
+          <Rincian label="Semua agunan moral" lebar>{d.agunan_moral}</Rincian>
+        </dl>
+      ) : null}
+
+      <button
+        type="button"
+        aria-expanded={buka}
+        onClick={() => setBuka((v) => !v)}
+        className="mx-4 inline-flex h-10 items-center gap-1 self-start text-xs font-semibold text-teal-700"
+      >
+        {buka ? "Ringkas" : "Lihat data lengkap"}
+        <ChevronDown size={14} className={buka ? "rotate-180" : ""} />
+      </button>
+
+      {galat ? <p className="mx-4 mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{galat}</p> : null}
+      <div className="mt-auto grid grid-cols-2 gap-2 border-t border-zinc-100 p-3">
+        <button type="button" onClick={() => setEdit(true)} disabled={proses} className={`${btnGhost} !h-11 !px-2 ${bisa ? "" : "col-span-2 sm:col-span-1"}`}>
           <Pencil size={15} />
           Ubah status
         </button>
-        <button type="button" onClick={migrasikan} disabled={proses || !bisa} className={`${btnPrimary} !h-11 !px-2`}>
-          {proses ? <Loader2 size={15} className="animate-spin" /> : null}
-          {proses ? "Memproses..." : "Migrasikan"}
-        </button>
+        {bisa ? (
+          <button type="button" onClick={migrasikan} disabled={proses} className={`${btnPrimary} !h-11 !px-2`}>
+            {proses ? <Loader2 size={15} className="animate-spin" /> : null}
+            {proses ? "Memproses..." : "Migrasikan"}
+          </button>
+        ) : (
+          <p className="col-span-2 self-center text-[11px] leading-4 text-zinc-500 sm:col-span-1">Bisa dimigrasi setelah di cabang dan siap migrasi.</p>
+        )}
       </div>
-      {bisa ? null : <p className="mt-2 text-xs leading-5 text-zinc-600">Migrasikan aktif setelah posisinya di cabang dan statusnya siap migrasi.</p>}
 
       {edit ? <UbahStatus item={item} onClose={() => setEdit(false)} onSelesai={onUbah} /> : null}
     </article>

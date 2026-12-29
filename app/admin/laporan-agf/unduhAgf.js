@@ -26,7 +26,7 @@ const tglId = (v) => {
     : d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Jakarta" });
 };
 
-/** Data buka blokir unit ini (dari List Pembukaan Blokir), terbaru dulu. */
+/** Data buka blokir unit ini (dari Blokiran Pinjaman), terbaru dulu. */
 async function ambilBlokir(kodeUnit) {
   const res = await fetch(`/api/request-buka-blokir?${new URLSearchParams({ bulan: "semua", unit_kode: kodeUnit })}`, {
     cache: "no-store",
@@ -169,7 +169,7 @@ export async function unduhDokumenAgf({ rows, unit, format = "excel" }) {
   });
 
   ws.addRow([]);
-  ws.addRow(["", "Hijau = sudah update, kuning = belum update. Nominal blokir dari List Pembukaan Blokir."]).getCell(2).font = {
+  ws.addRow(["", "Hijau = sudah update, kuning = belum update. Nominal blokir dari Blokiran Pinjaman."]).getCell(2).font = {
     italic: true,
     size: 9,
     color: { argb: "FF71717A" },
@@ -282,7 +282,7 @@ export async function buatPdfAgf({ urut, cari, unit }) {
     doc.setFont("helvetica", "italic");
     doc.setFontSize(7);
     doc.setTextColor(113, 113, 122);
-    doc.text("Hijau = sudah update, kuning = belum update. Nominal blokir dari List Pembukaan Blokir.", kiri, 203);
+    doc.text("Hijau = sudah update, kuning = belum update. Nominal blokir dari Blokiran Pinjaman.", kiri, 203);
     doc.text(`Halaman ${i} dari ${n}`, 297 - kiri, 203, { align: "right" });
   }
   return { blob: doc.output("blob"), total: urut.length, sudah };

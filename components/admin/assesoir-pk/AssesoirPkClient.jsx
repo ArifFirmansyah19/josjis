@@ -149,6 +149,17 @@ export default function AssesoirPkClient({ mksId = null }) {
     );
   }
 
+  // warna per jenis dokumen, supaya cepat dibedakan
+  const WARNA = {
+    "Surat Pernyataan": { ikon: "bg-sky-100 text-sky-700", teks: "text-sky-700", garis: "border-l-sky-400" },
+    "Surat Kuasa": { ikon: "bg-violet-100 text-violet-700", teks: "text-violet-700", garis: "border-l-violet-400" },
+    "Dokumen PK": { ikon: "bg-emerald-100 text-emerald-700", teks: "text-emerald-700", garis: "border-l-emerald-400" },
+    "Dokumen OTS": { ikon: "bg-amber-100 text-amber-700", teks: "text-amber-700", garis: "border-l-amber-400" },
+    Dokumentasi: { ikon: "bg-rose-100 text-rose-700", teks: "text-rose-700", garis: "border-l-rose-400" },
+    Perhitungan: { ikon: "bg-teal-100 text-teal-700", teks: "text-teal-700", garis: "border-l-teal-400" },
+  };
+  const warnaDari = (kategori) => WARNA[kategori] || { ikon: "bg-zinc-100 text-zinc-700", teks: "text-zinc-500", garis: "border-l-zinc-300" };
+
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 px-3 pb-6 sm:space-y-6 sm:px-5 lg:px-6">
       <div className="min-w-0">
@@ -165,9 +176,9 @@ export default function AssesoirPkClient({ mksId = null }) {
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">
         {menus.map((menu) => {
           const Icon = menu.icon;
+          const w = warnaDari(menu.category);
 
-          const className =
-            "group flex min-h-[88px] min-w-0 items-center gap-3 rounded-xl border border-zinc-200 bg-white p-3 text-left transition hover:border-zinc-300 hover:shadow-sm active:bg-zinc-50 sm:min-h-[112px] sm:gap-4 sm:rounded-2xl sm:p-4";
+          const className = `group flex min-h-[88px] min-w-0 items-center gap-3 rounded-xl border border-l-4 border-zinc-200 bg-white p-3 text-left transition hover:border-zinc-300 hover:shadow-md active:bg-zinc-50 sm:min-h-[104px] sm:gap-4 sm:rounded-2xl sm:p-4 ${w.garis}`;
 
           return (
             <button
@@ -176,12 +187,12 @@ export default function AssesoirPkClient({ mksId = null }) {
               onClick={() => setSelected(menu.id)}
               className={className}
             >
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700 transition group-hover:bg-zinc-200 sm:size-11">
+              <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl transition sm:size-12 ${w.ikon}`}>
                 <Icon size={20} />
               </span>
 
               <span className="min-w-0 flex-1">
-                <span className="block text-[10px] font-medium uppercase tracking-wide text-zinc-400 sm:text-xs">
+                <span className={`block text-xs font-semibold ${w.teks}`}>
                   {menu.category}
                 </span>
 

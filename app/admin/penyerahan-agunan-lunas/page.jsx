@@ -1538,7 +1538,7 @@ export default function PenyerahanAgunanLunasPage() {
                   <col />
                   <col className="w-[110px]" />
                   <col className="w-[150px]" />
-                  <col className="w-[148px]" />
+                  <col className="w-[220px]" />
                 </colgroup>
                 <thead className="bg-zinc-50/70 text-xs font-medium text-zinc-500">
                   <tr>

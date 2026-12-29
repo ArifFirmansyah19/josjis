@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { APP_SESSION_COOKIE, hashAppSessionToken } from "@/lib/app-session";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { catatAktivitas } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -19,6 +20,10 @@ export async function POST() {
 
     // Cabut hanya sesi yang tokennya cocok dengan cookie perangkat ini.
     // Logout dari perangkat lama tidak boleh mencabut sesi perangkat baru.
+    if (user) {
+      await catatAktivitas({ authId: user.id, aksi: "LOGOUT", modul: "Akun", deskripsi: "Keluar dari JOSJIS" });
+    }
+
     if (user && sessionToken) {
       const tokenHash = hashAppSessionToken(sessionToken);
 

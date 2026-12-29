@@ -491,7 +491,7 @@ async function createByAdmin(actor, body) {
   if (cekError) throw cekError;
   if (ada?.length) {
     return jsonError(
-      "Debitur ini masih punya blokiran yang belum ditutup. Ubah atau tutup dulu di List Pembukaan Blokir.",
+      "Debitur ini masih punya blokiran yang belum ditutup. Ubah atau tutup dulu di Blokiran Pinjaman.",
       409,
     );
   }

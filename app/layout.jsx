@@ -1,4 +1,5 @@
 import "./globals.css";
+import { Plus_Jakarta_Sans } from "next/font/google";
 
 import Providers from "./providers";
 
@@ -31,9 +32,17 @@ export const viewport = {
   themeColor: "#174C40",
 };
 
+// huruf utama JOSJIS: tegas, mudah dibaca di HP, angka rapi di tabel
+const hurufJosjis = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  display: "swap",
+  variable: "--font-josjis",
+});
+
 export default function RootLayout({ children }) {
   return (
-    <html lang="id">
+    <html lang="id" className={hurufJosjis.variable}>
       <body>
         <Providers>{children}</Providers>
       </body>

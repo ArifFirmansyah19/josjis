@@ -9,8 +9,6 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const STORAGE_BUCKET = "dokumen-paid-off";
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 function fail(message: string, status = 400) {
   return NextResponse.json(
@@ -33,53 +31,6 @@ function jakartaToday() {
   );
 }
 
-function safeFileName(value: string) {
-  return (
-    value
-      .replace(/[\r\n\0]/g, "")
-      .replace(/[^\w.\- ()]/g, "_")
-      .trim()
-      .slice(0, 180) || "bukti-paid-off"
-  );
-}
-
-async function hasValidImageSignature(file: File) {
-  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-
-  if (file.type === "image/jpeg") {
-    return (
-      bytes.length >= 3 &&
-      bytes[0] === 0xff &&
-      bytes[1] === 0xd8 &&
-      bytes[2] === 0xff
-    );
-  }
-
-  if (file.type === "image/png") {
-    return (
-      bytes.length >= 8 &&
-      bytes[0] === 0x89 &&
-      bytes[1] === 0x50 &&
-      bytes[2] === 0x4e &&
-      bytes[3] === 0x47 &&
-      bytes[4] === 0x0d &&
-      bytes[5] === 0x0a &&
-      bytes[6] === 0x1a &&
-      bytes[7] === 0x0a
-    );
-  }
-
-  if (file.type === "image/webp") {
-    return (
-      bytes.length >= 12 &&
-      String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
-      String.fromCharCode(...bytes.slice(8, 12)) === "WEBP"
-    );
-  }
-
-  return false;
-}
-
 async function resolveUnit(unitCode: string) {
   if (!/^[A-Z0-9_-]{2,20}$/.test(unitCode)) return null;
 
@@ -94,20 +45,51 @@ async function resolveUnit(unitCode: string) {
   return data;
 }
 
+const normRek = (v: unknown) => String(v ?? "").replace(/\.0+$/, "").replace(/\D/g, "");
+const teks = (v: unknown) => String(v ?? "").trim();
+const angka = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+// Supabase membatasi 1.000 baris sekali ambil
+async function ambilSemua(buat: () => any) {
+  const hasil: any[] = [];
+  for (let dari = 0; ; dari += 1000) {
+    const { data, error } = await buat().range(dari, dari + 999);
+    if (error) throw error;
+    hasil.push(...(data || []));
+    if (!data || data.length < 1000) return hasil;
+  }
+}
+
+/** Satu baris pinjaman dari kolom RaportMU (urutan kolom sama dengan file RaportMU). */
+function dariRaportmu(r: any[]) {
+  return {
+    nama: teks(r?.[6]),
+    norek: normRek(r?.[5]),
+    cif: normRek(r?.[36]),
+    rekeningTabungan: normRek(r?.[25]),
+    produk: teks(r?.[14]).toUpperCase(),
+    limitJuta: angka(r?.[7]),
+    badeJuta: angka(r?.[8]),
+    kol: teks(r?.[11]),
+    tunggakan: angka(r?.[24]),
+    tenor: teks(r?.[37]),
+    tanggalCair: teks(r?.[15]).slice(0, 10),
+    mks: teks(r?.[30]),
+    noAplikasi: teks(r?.[43]),
+  };
+}
+
+/*
+ * Daftar pinjaman = pinjaman aktif di RaportMU terakhir (raportmu_aktif, diganti tiap unggah file baru)
+ * ditambah pinjaman yang sudah diproses Paid Off. Data PK dipakai bila ada (nomor PK, tanggal PK).
+ */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const unitCode = (params.get("unitCode") || "").trim().toUpperCase();
-  const status = (params.get("status") || "SEMUA").toUpperCase();
-  const keyword = (params.get("q") || "")
-    .trim()
-    .replace(/[,%()"]/g, "")
-    .slice(0, 80);
 
-  if (!["AKTIF", "LUNAS", "SEMUA"].includes(status)) {
-    return fail("Filter status tidak valid.");
-  }
-
-  // Cek sesi dan cari unit bersamaan (dulu berurutan sehingga lambat)
   const [auth, unitResult] = await Promise.all([
     requireSerahTerimaAuth(),
     resolveUnit(unitCode).then(
@@ -116,6 +98,7 @@ export async function GET(request: NextRequest) {
     ),
   ]);
   if (!auth.ok) return fail(auth.error, auth.status);
+  if (auth.role === "MKS") return fail("Menu ini hanya untuk Admin dan Pengawas.", 403);
 
   try {
     if (unitResult.error) throw unitResult.error;
@@ -125,109 +108,104 @@ export async function GET(request: NextRequest) {
       return fail("Anda tidak memiliki akses ke unit tersebut.", 403);
     }
 
-    // Satu permintaan: data PK + nama MKS + data paid off sekaligus
-    let query = supabaseAdmin
-      .from("pk")
-      .select(
-        "id, unit_id, mks_id, cif, nama_debitur, nomor_pk, tanggal_pk, rekening_kredit, rekening_tabungan, limit_kredit, jangka_waktu, jenis_pengajuan_kredit, status_pk, tanggal_acuan_angsuran, mks:mks_id(pegawai:pegawai_id(nama)), pk_pelunasan(id, pk_id, jenis_paid_off, nominal_pelunasan, tanggal_paid_off, tanggal_bukti_diterima, bds_path, nama_file_asli, tipe_file, ukuran_file_bytes, created_at)",
-      )
-      .eq("unit_id", unit.id)
-      .order("nama_debitur", { ascending: true })
-      .limit(5000);
-
-    if (status !== "SEMUA") query = query.eq("status_pk", status);
-
-    if (keyword) {
-      query = query.or(
-        [
-          `nama_debitur.ilike.%${keyword}%`,
-          `rekening_kredit.ilike.%${keyword}%`,
-          `cif.ilike.%${keyword}%`,
-          `nomor_pk.ilike.%${keyword}%`,
-        ].join(","),
-      );
-    }
-
-    const [pkResult, aktifResult, lunasResult] = await Promise.all([
-      query,
-      supabaseAdmin
-        .from("pk")
-        .select("id", { count: "exact", head: true })
-        .eq("unit_id", unit.id)
-        .eq("status_pk", "AKTIF"),
-      supabaseAdmin
-        .from("pk")
-        .select("id", { count: "exact", head: true })
-        .eq("unit_id", unit.id)
-        .eq("status_pk", "LUNAS"),
+    const [aktif, pkRows, lunasRows, infoRes] = await Promise.all([
+      ambilSemua(() => supabaseAdmin.from("raportmu_aktif").select("id, rekening, nama, nama_mks, data").eq("unit_id", unit.id).order("id")),
+      ambilSemua(() =>
+        supabaseAdmin
+          .from("pk")
+          .select("id, nomor_pk, tanggal_pk, rekening_kredit, rekening_tabungan, cif, limit_kredit, jangka_waktu, jenis_pengajuan_kredit, status_pk")
+          .eq("unit_id", unit.id)
+          .order("id"),
+      ),
+      ambilSemua(() =>
+        supabaseAdmin
+          .from("pk_pelunasan")
+          .select("id, pk_id, rekening, nama_debitur, data_pinjaman, jenis_paid_off, nominal_pelunasan, tanggal_paid_off, tanggal_bukti_diterima, bds_path, nama_file_asli, tipe_file, ukuran_file_bytes, proses_agunan, siatomic_ids, created_at")
+          .eq("unit_id", unit.id)
+          .order("id"),
+      ),
+      supabaseAdmin.from("raportmu_aktif_info").select("posisi, nama_file, diperbarui_at").maybeSingle(),
     ]);
 
-    if (pkResult.error) {
-      console.error("GET pelunasan PK:", pkResult.error.message);
-      return fail("Data pinjaman gagal dimuat.", 500);
-    }
-    if (aktifResult.error || lunasResult.error) {
-      console.error("Summary pelunasan:", aktifResult.error || lunasResult.error);
-      return fail("Ringkasan pelunasan gagal dimuat.", 500);
-    }
+    const pkByRek = new Map<string, any>();
+    const pkById = new Map<string, any>();
+    pkRows.forEach((p: any) => {
+      pkById.set(p.id, p);
+      const k = normRek(p.rekening_kredit);
+      if (k) pkByRek.set(k, p);
+    });
+    const lunasByRek = new Map<string, any>();
+    lunasRows.forEach((l: any) => {
+      const k = l.rekening || normRek(pkById.get(l.pk_id)?.rekening_kredit);
+      if (k) lunasByRek.set(k, l);
+    });
 
-    const pkRows = pkResult.data || [];
-    const satu = (v: any) => (Array.isArray(v) ? v[0] : v) || null;
-
-    // Tautan foto BDS dibuat sekaligus dalam satu permintaan
-    const paidOffRows = pkRows.map((row: any) => satu(row.pk_pelunasan)).filter(Boolean);
-    const paths = paidOffRows.map((row: any) => row.bds_path).filter(Boolean);
+    const paths = lunasRows.map((l: any) => l.bds_path).filter(Boolean);
     const urlByPath = new Map<string, string>();
     if (paths.length) {
-      const { data: signed, error: signedError } = await supabaseAdmin.storage
-        .from(STORAGE_BUCKET)
-        .createSignedUrls(paths, 600);
+      const { data: signed, error: signedError } = await supabaseAdmin.storage.from(STORAGE_BUCKET).createSignedUrls(paths, 600);
       if (signedError) console.error("Signed URL BDS:", signedError.message);
-      for (const item of signed || []) {
-        if (item.path && item.signedUrl) urlByPath.set(item.path, item.signedUrl);
-      }
+      for (const item of signed || []) if (item.path && item.signedUrl) urlByPath.set(item.path, item.signedUrl);
     }
 
-    const data = pkRows.map((row: any) => {
-      const lunas = satu(row.pk_pelunasan);
+    const susun = (r: any[], lunas: any) => {
+      const d = dariRaportmu(r);
+      const pk = pkByRek.get(d.norek) || (lunas?.pk_id ? pkById.get(lunas.pk_id) : null);
       return {
-        id: row.id,
-        unitId: row.unit_id,
-        nama: row.nama_debitur,
-        mks: satu(satu(row.mks)?.pegawai)?.nama || "-",
-
-        // Rekening pinjaman
-        norek: row.rekening_kredit,
-        rekening_kredit: row.rekening_kredit,
-        rekeningKredit: row.rekening_kredit,
-
-        // Rekening tabungan untuk Advis Pelunasan
-        rekening_tabungan: row.rekening_tabungan,
-        rekeningTabungan: row.rekening_tabungan,
-        nomor_rekening_tabungan: row.rekening_tabungan,
-
-        cif: row.cif,
-        noPk: row.nomor_pk,
-        tanggalPk: row.tanggal_pk,
-        produk: row.jenis_pengajuan_kredit,
-        limit: row.limit_kredit,
-        tenor: row.jangka_waktu,
-        tanggalAcuanAngsuran: row.tanggal_acuan_angsuran,
-        status: row.status_pk,
-        pelunasan: lunas
-          ? { ...lunas, bdsUrl: urlByPath.get(lunas.bds_path) || null }
-          : null,
+        id: d.norek,
+        unitId: unit.id,
+        nama: d.nama || lunas?.nama_debitur || "-",
+        mks: d.mks || "-",
+        norek: d.norek,
+        rekening_kredit: d.norek,
+        rekeningKredit: d.norek,
+        rekening_tabungan: d.rekeningTabungan || pk?.rekening_tabungan || "",
+        rekeningTabungan: d.rekeningTabungan || pk?.rekening_tabungan || "",
+        nomor_rekening_tabungan: d.rekeningTabungan || pk?.rekening_tabungan || "",
+        cif: d.cif || pk?.cif || "",
+        noPk: pk?.nomor_pk || "",
+        pkId: pk?.id || null,
+        tanggalPk: pk?.tanggal_pk || d.tanggalCair || null,
+        produk: d.produk || pk?.jenis_pengajuan_kredit || "",
+        limit: d.limitJuta !== null ? d.limitJuta * 1000000 : pk?.limit_kredit ?? null,
+        bade: d.badeJuta !== null ? d.badeJuta * 1000000 : null,
+        kol: d.kol,
+        tunggakan: d.tunggakan,
+        tenor: d.tenor || pk?.jangka_waktu || "",
+        noAplikasi: d.noAplikasi,
+        status: lunas ? "LUNAS" : "AKTIF",
+        pelunasan: lunas ? { ...lunas, bdsUrl: urlByPath.get(lunas.bds_path) || null } : null,
       };
+    };
+
+    const terpakai = new Set<string>();
+    const data: any[] = aktif.map((row: any) => {
+      const r = Array.isArray(row.data) ? row.data : [];
+      const k = normRek(row.rekening || r[5]);
+      terpakai.add(k);
+      return susun(r, lunasByRek.get(k));
     });
+    // sudah Paid Off dan tidak ada lagi di RaportMU terbaru
+    lunasRows.forEach((l: any) => {
+      const k = l.rekening || normRek(pkById.get(l.pk_id)?.rekening_kredit);
+      if (!k || terpakai.has(k)) return;
+      terpakai.add(k);
+      const r = Array.isArray(l.data_pinjaman) ? l.data_pinjaman : [];
+      const item = susun(r, l);
+      if (!item.norek) Object.assign(item, { id: k, norek: k, rekening_kredit: k, rekeningKredit: k });
+      data.push(item);
+    });
+    data.sort((a, b) => String(a.nama).localeCompare(String(b.nama), "id"));
 
     return NextResponse.json(
       {
         success: true,
         unit: { id: unit.id, name: unit.nama_unit, code: unit.kode_unit },
+        sumber: infoRes.data || null,
         data,
         summary: {
-          totalAktif: aktifResult.count || 0,
-          totalLunas: lunasResult.count || 0,
+          totalAktif: data.filter((d) => d.status === "AKTIF").length,
+          totalLunas: data.filter((d) => d.status === "LUNAS").length,
         },
       },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } },
@@ -246,147 +224,64 @@ export async function POST(request: NextRequest) {
     return fail("Hanya ADMIN aktif yang dapat memproses Paid Off.", 403);
   }
 
-  let uploadedPath: string | null = null;
-
   try {
     const formData = await request.formData();
-    const pkId = String(formData.get("pkId") || "").trim();
-    const jenisPaidOff = String(formData.get("jenisPaidOff") || "")
-      .trim()
-      .toUpperCase();
+    const unitCode = String(formData.get("unitCode") || "").trim().toUpperCase();
+    const rekening = normRek(formData.get("rekening"));
+    // cukup nominal dan tanggal; tanpa jenis Paid Off dan foto BDS
+    const jenisPaidOff = "PELUNASAN";
     const tanggalPaidOff = String(formData.get("tanggalPaidOff") || "").trim();
-    const nominalRaw = String(formData.get("nominalPelunasan") || "").trim();
-    const nominalPelunasan = jenisPaidOff === "PELUNASAN" ? nominalRaw : null;
-    const file = formData.get("bds");
-
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        pkId,
-      )
-    ) {
-      return fail("ID pinjaman tidak valid.");
+    const nominalPelunasan = String(formData.get("nominalPelunasan") || "").trim();
+    const prosesAgunan = String(formData.get("prosesAgunan") || "TANPA_ORDER").trim().toUpperCase();
+    let siatomicIds: string[] = [];
+    try {
+      const daftar = JSON.parse(String(formData.get("siatomicIds") || "[]"));
+      if (Array.isArray(daftar)) siatomicIds = daftar.map(String).filter((v) => /^[0-9a-f-]{36}$/i.test(v)).slice(0, 50);
+    } catch {
+      siatomicIds = [];
     }
 
-    if (!["PELUNASAN", "JATUH_TEMPO_TENOR"].includes(jenisPaidOff)) {
-      return fail("Jenis Paid Off tidak valid.");
-    }
+    if (!rekening) return fail("Rekening pinjaman tidak valid.");
+    if (!["ORDER", "TANPA_ORDER"].includes(prosesAgunan)) return fail("Pilihan proses agunan tidak valid.");
+    if (!validDate(tanggalPaidOff)) return fail("Tanggal pelunasan tidak valid.");
 
-    if (!validDate(tanggalPaidOff)) {
-      return fail("Tanggal Paid Off tidak valid.");
-    }
-
-    // Simpan nominal sebagai teks agar koma desimal dan jumlah digit aslinya
-    // (tanpa desimal, 1, 2, atau 3 digit) tidak dibulatkan atau dinormalisasi.
+    // Nominal disimpan sebagai teks agar koma desimal dan jumlah digit aslinya tidak berubah.
     const nominalPattern = /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,3})?$/;
-    if (
-      jenisPaidOff === "PELUNASAN" &&
-      !nominalPattern.test(nominalPelunasan || "")
-    ) {
-      return fail(
-        "Nominal pelunasan wajib diisi. Gunakan format angka Indonesia dan maksimal 3 angka di belakang koma.",
-      );
+    if (!nominalPattern.test(nominalPelunasan)) {
+      return fail("Nominal pelunasan wajib diisi. Gunakan format angka Indonesia dan maksimal 3 angka di belakang koma.");
     }
 
-    if (!(file instanceof File) || file.size < 1) {
-      return fail("Foto BDS wajib diunggah.");
-    }
+    const unit = await resolveUnit(unitCode);
+    if (!unit) return fail("Unit aktif tidak ditemukan.", 404);
+    if (!canAccessSerahTerimaUnit(auth, unit.id)) return fail("Anda tidak memiliki akses ke unit tersebut.", 403);
 
-    if (file.size > MAX_FILE_SIZE) {
-      return fail("Ukuran foto BDS maksimal 5 MB.", 413);
-    }
-
-    if (!ALLOWED_TYPES.has(file.type)) {
-      return fail("Format foto harus JPG, PNG, atau WEBP.");
-    }
-
-    if (!(await hasValidImageSignature(file))) {
-      return fail("Isi file tidak sesuai dengan format gambar yang dipilih.");
-    }
-
-    const { data: pk, error: pkError } = await supabaseAdmin
-      .from("pk")
-      .select("id, unit_id, status_pk")
-      .eq("id", pkId)
-      .maybeSingle();
-
-    if (pkError) throw pkError;
-    if (!pk) return fail("Data PK tidak ditemukan.", 404);
-    if (pk.status_pk !== "AKTIF") {
-      return fail("Hanya pinjaman berstatus AKTIF yang dapat diproses.", 409);
-    }
-
-    if (!canAccessSerahTerimaUnit(auth, pk.unit_id)) {
-      return fail("Anda tidak memiliki akses ke unit pinjaman tersebut.", 403);
-    }
-
-    const extension =
-      file.type === "image/jpeg"
-        ? "jpg"
-        : file.type === "image/png"
-          ? "png"
-          : "webp";
-    uploadedPath = `${pk.unit_id}/${pk.id}/${crypto.randomUUID()}.${extension}`;
-
-    const fileBuffer = Buffer.from(await file.arrayBuffer());
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from(STORAGE_BUCKET)
-      .upload(uploadedPath, fileBuffer, {
-        contentType: file.type,
-        upsert: false,
-      });
-
-    if (uploadError) {
-      console.error("Upload BDS gagal:", uploadError.message);
-      uploadedPath = null;
-      return fail("Foto BDS gagal diunggah ke penyimpanan.", 500);
-    }
-
-    const { data: result, error: rpcError } = await supabaseAdmin.rpc(
-      "confirm_pk_pelunasan",
-      {
-        p_admin_user_id: auth.userId,
-        p_pk_id: pk.id,
-        p_jenis_paid_off: jenisPaidOff,
-        p_nominal_pelunasan: nominalPelunasan,
-        p_tanggal_paid_off: tanggalPaidOff,
-        p_tanggal_bukti_diterima: jakartaToday(),
-        p_bds_path: uploadedPath,
-        p_nama_file_asli: safeFileName(file.name),
-        p_tipe_file: file.type,
-        p_ukuran_file_bytes: fileBuffer.length,
-      },
-    );
+    const { data: result, error: rpcError } = await supabaseAdmin.rpc("confirm_pelunasan_rekening", {
+      p_admin_user_id: auth.userId,
+      p_unit_id: unit.id,
+      p_rekening: rekening,
+      p_jenis_paid_off: jenisPaidOff,
+      p_nominal_pelunasan: nominalPelunasan,
+      p_tanggal_paid_off: tanggalPaidOff,
+      p_tanggal_bukti_diterima: jakartaToday(),
+      p_bds_path: null,
+      p_nama_file_asli: null,
+      p_tipe_file: null,
+      p_ukuran_file_bytes: null,
+      p_proses_agunan: prosesAgunan,
+      p_siatomic_ids: prosesAgunan === "ORDER" ? siatomicIds : [],
+    });
 
     if (rpcError) {
       console.error("Konfirmasi Paid Off gagal:", rpcError.message);
-      await supabaseAdmin.storage.from(STORAGE_BUCKET).remove([uploadedPath]);
-      uploadedPath = null;
-      return fail(
-        rpcError.message || "Konfirmasi Paid Off gagal disimpan.",
-        409,
-      );
+      return fail(rpcError.message || "Konfirmasi Paid Off gagal disimpan.", 409);
     }
 
-    uploadedPath = null;
     return NextResponse.json(
-      {
-        success: true,
-        message: "Bukti Paid Off tersimpan dan status PK telah menjadi LUNAS.",
-        data: result,
-      },
+      { success: true, message: "Paid Off tersimpan.", data: result },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } },
     );
   } catch (error) {
     console.error("POST pelunasan gagal:", error);
-
-    if (uploadedPath) {
-      const { error: removeError } = await supabaseAdmin.storage
-        .from(STORAGE_BUCKET)
-        .remove([uploadedPath]);
-      if (removeError)
-        console.error("Pembersihan file BDS gagal:", removeError.message);
-    }
-
     return fail("Terjadi kesalahan saat memproses Paid Off.", 500);
   }
 }

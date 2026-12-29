@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileSpreadsheet,
   FileText,
   Link2,
   Loader2,
@@ -1323,6 +1324,13 @@ export default function SuratKeluarPage() {
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:flex">
+          <a
+            href="/admin/import-data?paket=surat-keluar"
+            className="col-span-2 inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-700 transition-colors hover:bg-zinc-50 sm:col-span-1"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Template Excel
+          </a>
           <button
             type="button"
             onClick={downloadPdf}
@@ -1580,7 +1588,7 @@ export default function SuratKeluarPage() {
                   <col className="w-[84px]" />
                   <col />
                   <col className="w-[200px]" />
-                  <col className="w-[104px]" />
+                  <col className="w-[132px]" />
                 </colgroup>
                 <thead className="bg-zinc-50/70 text-xs font-medium text-zinc-500">
                   <tr>

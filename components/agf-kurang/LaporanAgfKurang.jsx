@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PilihKelompok from "@/components/PilihKelompok";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCheck, CheckCircle2, Download, FileSpreadsheet, FileText, Loader2, Save, Search, Upload } from "lucide-react";
+import { AlertTriangle, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, Loader2, MessageCircle, Save, Search, Upload, X } from "lucide-react";
 import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
+import { BukaBlokirProvider, TombolBukaBlokir } from "@/components/admin/BukaBlokir";
 import { KIRIM_LMAP, simpanKiriman } from "@/lib/agunan-teks";
 import { CATEGORY_GROUPS, CATEGORY_LABEL } from "@/lib/upgrade-kategori";
 import { kategoriBaris, simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
@@ -31,35 +32,69 @@ function Data({ label, isi, merah, lebar }) {
   );
 }
 
-/** Satu debitur: data dari file dan isian AX (status) serta AY (keterangan). */
-function Kartu({ b, isi, onUbah, lihatSaja, dipilih, onPilih }) {
+const labelStatus = (isi) =>
+  isi.status
+    ? `${isi.status}${isi.status === "UPGRADE KOL 1" && isi.kategori ? ` · ${CATEGORY_LABEL[isi.kategori] || isi.kategori}` : ""}`
+    : "Belum diisi";
+
+/** Satu debitur di daftar: ringkas, ketuk untuk membuka detail. */
+function BarisDebitur({ b, isi, dipilih, onPilih, onBuka }) {
   const t = b.t;
   return (
     <li
-      className={`min-w-0 rounded-xl border bg-white ${
+      className={`flex min-w-0 items-stretch rounded-xl border bg-white ${
         dipilih ? "border-emerald-500 ring-2 ring-emerald-200" : isi.ubah ? "border-amber-300 ring-1 ring-amber-200" : "border-zinc-200"
       }`}
     >
-      <div className="flex items-start justify-between gap-3 border-b border-zinc-100 px-4 py-3">
-        {onPilih ? (
-          <label className="-my-1 -ml-1 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center" title="Pilih untuk advis / LMAP">
-            <input
-              type="checkbox"
-              checked={Boolean(dipilih)}
-              onChange={onPilih}
-              aria-label={`Pilih ${t.nama} untuk advis atau LMAP`}
-              className="h-5 w-5 accent-emerald-700"
-            />
-          </label>
-        ) : null}
-        <div className="min-w-0 flex-1">
-          <p className="break-words text-sm font-bold text-zinc-900">{t.nama || "-"}</p>
-          <p className="mt-0.5 font-mono text-xs text-zinc-600">{t.rekening}</p>
-        </div>
-        <span className="shrink-0 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-700">
-          {t.jenis} · Kol {t.kol || "-"}
+      {onPilih ? (
+        <label className="flex w-11 shrink-0 cursor-pointer items-center justify-center pl-1" title="Pilih untuk advis / LMAP">
+          <input
+            type="checkbox"
+            checked={Boolean(dipilih)}
+            onChange={onPilih}
+            aria-label={`Pilih ${t.nama} untuk advis atau LMAP`}
+            className="h-5 w-5 accent-emerald-700"
+          />
+        </label>
+      ) : null}
+      <button
+        type="button"
+        onClick={onBuka}
+        className={`flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-3 text-left hover:bg-zinc-50 ${onPilih ? "pl-1" : "pl-3.5"} rounded-r-xl`}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-bold text-zinc-900">{t.nama || "-"}</span>
+          <span className="mt-0.5 block truncate text-xs text-zinc-500">
+            <span className="font-mono">{t.rekening}</span> · {t.jenis} · Kol {t.kol || "-"}
+          </span>
+          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-flex max-w-full truncate rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                WARNA_STATUS[isi.status] || "bg-red-50 text-red-700"
+              }`}
+            >
+              {labelStatus(isi)}
+            </span>
+            {isi.ubah ? <span className="text-[11px] font-semibold text-amber-700">belum disimpan</span> : null}
+          </span>
         </span>
-      </div>
+        <span className="shrink-0 text-right">
+          <span className="block text-[11px] text-zinc-500">Tunggakan</span>
+          <span className={`block text-sm font-bold tabular-nums ${t.adaTunggakan ? "text-red-700" : "text-zinc-900"}`}>
+            {t.tunggakan || "-"}
+          </span>
+        </span>
+        <ChevronRight size={16} className="shrink-0 text-zinc-400" aria-hidden />
+      </button>
+    </li>
+  );
+}
+
+/** Isi detail satu debitur: data dari file dan isian AX (status) serta AY (keterangan). */
+function RincianDebitur({ b, isi, onUbah, lihatSaja, blokir }) {
+  const t = b.t;
+  return (
+    <>
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 px-4 py-3 sm:grid-cols-3">
         <Data label="Tunggakan" isi={t.tunggakan} merah={t.adaTunggakan} />
         <Data label="Angsuran" isi={t.angsuran} />
@@ -75,6 +110,11 @@ function Kartu({ b, isi, onUbah, lihatSaja, dipilih, onPilih }) {
         <Data label="Nomor HP" isi={t.hp} />
         <Data label="MKS" isi={t.mks} lebar />
       </dl>
+      {blokir ? (
+        <div className="px-4 pb-3">
+          <TombolBukaBlokir data={blokir} className="!h-11 w-full !text-sm" />
+        </div>
+      ) : null}
       {lihatSaja ? (
         <div className="space-y-1.5 border-t border-zinc-100 bg-zinc-50/70 px-4 py-3">
           <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA_STATUS[isi.status] || "bg-red-50 text-red-700"}`}>
@@ -138,7 +178,231 @@ function Kartu({ b, isi, onUbah, lihatSaja, dipilih, onPilih }) {
         </label>
       </div>
       )}
-    </li>
+    </>
+  );
+}
+
+/** Detail debitur dalam modal; geser kiri/kanan atau tombol untuk pindah debitur. */
+function ModalDebitur({ daftar, indeks, setIndeks, isi, onUbah, lihatSaja, dataBlokir, jumlahUbah, onSimpan, menyimpan }) {
+  const b = daftar[indeks];
+  const sentuh = useRef(null);
+  const isiRef = useRef(null);
+  const tutup = () => setIndeks(null);
+  const pindah = (arah) => {
+    const ke = indeks + arah;
+    if (ke >= 0 && ke < daftar.length) setIndeks(ke);
+  };
+
+  useEffect(() => {
+    isiRef.current?.scrollTo?.({ top: 0 });
+  }, [indeks]);
+
+  useEffect(() => {
+    const tombol = (e) => {
+      if (e.key === "Escape") setIndeks(null);
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft") setIndeks((i) => (i > 0 ? i - 1 : i));
+      if (e.key === "ArrowRight") setIndeks((i) => (i < daftar.length - 1 ? i + 1 : i));
+    };
+    window.addEventListener("keydown", tombol);
+    const lama = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", tombol);
+      document.body.style.overflow = lama;
+    };
+  }, [daftar.length, setIndeks]);
+
+  if (!b) return null;
+  const t = b.t;
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={tutup}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Detail ${t.nama}`}
+        onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => {
+          const p = e.touches[0];
+          sentuh.current = { x: p.clientX, y: p.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const awal = sentuh.current;
+          sentuh.current = null;
+          if (!awal) return;
+          const tag = e.target?.tagName;
+          if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+          const p = e.changedTouches[0];
+          const dx = p.clientX - awal.x;
+          const dy = p.clientY - awal.y;
+          if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) pindah(dx < 0 ? 1 : -1);
+        }}
+        className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl"
+      >
+        <div className="flex items-start gap-2 border-b border-zinc-200 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-zinc-500">
+              Debitur {indeks + 1} dari {daftar.length}
+            </p>
+            <h2 className="break-words text-base font-bold text-zinc-900">{t.nama || "-"}</h2>
+            <p className="mt-0.5 text-xs text-zinc-600">
+              <span className="font-mono">{t.rekening}</span> · {t.jenis} · Kol {t.kol || "-"}
+            </p>
+          </div>
+          <button type="button" onClick={tutup} aria-label="Tutup" className="-mr-1 flex h-11 w-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100">
+            <X size={20} />
+          </button>
+        </div>
+        <div ref={isiRef} className="min-h-0 flex-1 overflow-y-auto">
+          <RincianDebitur
+            b={b}
+            isi={isi[b.id]}
+            onUbah={(patch) => onUbah(b.id, patch)}
+            lihatSaja={lihatSaja}
+            blokir={dataBlokir ? dataBlokir(b) : null}
+          />
+        </div>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-zinc-200 px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            onClick={() => pindah(-1)}
+            disabled={indeks === 0}
+            className="inline-flex h-11 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-zinc-300 bg-white px-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+          >
+            <ChevronLeft size={16} /> Sebelumnya
+          </button>
+          {!lihatSaja && jumlahUbah ? (
+            <button
+              type="button"
+              onClick={onSimpan}
+              disabled={menyimpan}
+              className="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+            >
+              {menyimpan ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Simpan ({jumlahUbah})
+            </button>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            onClick={() => pindah(1)}
+            disabled={indeks >= daftar.length - 1}
+            className="inline-flex h-11 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-zinc-300 bg-white px-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+          >
+            Berikutnya <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Gambar daftar debitur satu MKS, dikirim ke WhatsApp seperti tagihan Kol > 1. */
+function KirimWaMks({ baris, isi, daftarMks, unitNama, tanggal }) {
+  const [mks, setMks] = useState(daftarMks[0] || "");
+  const [proses, setProses] = useState(false);
+  const [galat, setGalat] = useState("");
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!daftarMks.includes(mks)) setMks(daftarMks[0] || "");
+  }, [daftarMks, mks]);
+  const daftar = baris.filter((b) => b.t.mks === mks);
+
+  async function kirim() {
+    if (!ref.current || !daftar.length) return;
+    setProses(true);
+    setGalat("");
+    try {
+      const { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } = await import("@/app/admin/raportmu/components/kirimGambar");
+      const ok = await kirimGambarWa({
+        elemen: ref.current,
+        namaFile: `AGF-Kurang-${namaFileSgp(mks)}.png`,
+        judul: `AGF Kurang - ${mks}`,
+        teks: `${unitNama} • ${mks}`,
+        pesan: [`*AGF KURANG BELUM POSTING*`, "", `*Unit:* ${unitNama}`, `*MKS:* ${mks}`, `*Jumlah:* ${daftar.length} debitur`].join("\n"),
+      });
+      if (!ok) setGalat(TANPA_GAMBAR);
+    } catch (err) {
+      if (err?.name !== "AbortError") setGalat(err?.message || "Gambar gagal dibuat atau dikirim ke WhatsApp.");
+    } finally {
+      setProses(false);
+    }
+  }
+
+  const KEPALA = ["No", "Nama", "Rek pinjaman", "CIF", "Rek AGF", "Produk/Kol", "Bade", "Tunggakan", "Saldo AGF", "Status", "Keterangan"];
+  return (
+    <section aria-label="Kirim ke WhatsApp per MKS" className="space-y-3 rounded-xl border border-zinc-200 bg-white p-3">
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <select value={mks} onChange={(e) => setMks(e.target.value)} aria-label="Pilih MKS" className={`${isian} sm:w-72`}>
+          {daftarMks.map((n) => (
+            <option key={n} value={n}>
+              {n} ({baris.filter((b) => b.t.mks === n).length})
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={kirim}
+          disabled={proses || !daftar.length}
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#174C40] px-4 text-sm font-semibold text-white hover:bg-[#123d33] disabled:opacity-50"
+        >
+          {proses ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />}
+          {proses ? "Membuat gambar..." : "Kirim WhatsApp"}
+        </button>
+      </div>
+      {galat ? (
+        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          {galat}
+        </p>
+      ) : null}
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Gambar yang dikirim, geser ke samping">
+        <div ref={ref} className="inline-block min-w-full bg-white p-3">
+          <div className="mb-3 flex items-end justify-between gap-4 border-b border-zinc-200 pb-2">
+            <div>
+              <p className="text-sm font-bold text-zinc-900">AGF Kurang Belum Posting</p>
+              <p className="text-xs text-zinc-600">
+                {unitNama} • {mks} • {tanggal}
+              </p>
+            </div>
+            <p className="text-xs text-zinc-600">{daftar.length} debitur</p>
+          </div>
+          <table className="w-full border-collapse text-xs tabular-nums text-zinc-900">
+            <thead>
+              <tr>
+                {KEPALA.map((k) => (
+                  <th key={k} className="whitespace-nowrap border border-zinc-300 bg-zinc-100 px-2 py-1.5 text-left font-semibold">
+                    {k}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {daftar.map((b, n) => {
+                const s = isi[b.id] || {};
+                return (
+                  <tr key={b.id}>
+                    <td className="border border-zinc-300 px-2 py-1.5 text-center">{n + 1}</td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5">{b.t.nama}</td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5">{b.t.rekening}</td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5">{b.t.cif}</td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5">{b.t.rekeningAgf}</td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5">
+                      {b.t.jenis} · {b.t.kol}
+                    </td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5 text-right">{b.t.bade}</td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5 text-right font-semibold">{b.t.tunggakan}</td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5 text-right">{b.t.saldo}</td>
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5">{labelStatus(s)}</td>
+                    <td className="min-w-[10rem] border border-zinc-300 px-2 py-1.5">{s.keterangan || ""}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -184,7 +448,17 @@ function Pratinjau({ daftar, isian: isi }) {
  * peran ADMIN: unggah, isi, unduh. PENGAWAS: isi dan unduh unitnya. MKS: hanya melihat debitur miliknya.
  * Pembatasan data ditegakkan RLS di database.
  */
+// tombol buka blokir hanya untuk Admin, sama seperti di AGF Cukup
 export default function LaporanAgfKurang({ peran = "ADMIN" }) {
+  if (peran !== "ADMIN") return <IsiLaporanAgfKurang peran={peran} />;
+  return (
+    <BukaBlokirProvider>
+      <IsiLaporanAgfKurang peran={peran} />
+    </BukaBlokirProvider>
+  );
+}
+
+function IsiLaporanAgfKurang({ peran }) {
   const router = useRouter();
   const bisaImpor = peran === "ADMIN";
   const bisaProses = peran === "ADMIN";
@@ -203,6 +477,12 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
   const [mks, setMks] = useState("");
   const [saring, setSaring] = useState("");
   const [kelompok, setKelompok] = useState("SEMUA");
+  // detail yang terbuka: daftar dibekukan saat dibuka, supaya urutan tidak bergeser ketika status diubah
+  const [buka, setBuka] = useState(null); // { daftar, i }
+  const setIndeksBuka = useCallback(
+    (v) => setBuka((cur) => (v === null || !cur ? null : { ...cur, i: typeof v === "function" ? v(cur.i) : v })),
+    [],
+  );
 
   const muat = useCallback(async () => {
     setGalat("");
@@ -308,6 +588,20 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
   }, [baris, isi, mks, saring, cari, kelompok, dipilih]);
   const hitung = (s) => (baris || []).filter((b) => (isi[b.id]?.status || "") === s).length;
   const terpilih = (baris || []).filter((b) => dipilih.has(b.id));
+  const iTunggakanBlokir = JUDUL.indexOf("total_tunggakan");
+  const dataBlokir = (b) => {
+    const v = Array.isArray(b.data) ? b.data[iTunggakanBlokir] : 0;
+    const n = (typeof v === "number" ? v : Number(String(v ?? "").replace(",", "."))) || 0;
+    return {
+      nama: b.t.nama,
+      norekPinjaman: b.t.rekening,
+      norekTabungan: b.t.rekeningAgf,
+      tunggakan: n > 0 ? Math.ceil(n / 1000) * 1000 : 0,
+      mks: b.t.mks,
+      unit: activeUnit?.value,
+      sumber: "AGF kurang belum posting",
+    };
+  };
   const angkaBaris = (b, judul) => {
     const v = Array.isArray(b.data) ? b.data[JUDUL.indexOf(judul)] : 0;
     const n = typeof v === "number" ? v : Number(String(v ?? "").replace(",", "."));
@@ -551,24 +845,33 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
             ))}
           </div>
 
-          <div role="group" aria-label="Tampilan" className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-200/70 p-1 sm:inline-grid">
+          <div role="group" aria-label="Tampilan" className={`grid ${bisaUbah ? "grid-cols-3" : "grid-cols-2"} gap-1 rounded-xl bg-zinc-200/70 p-1 sm:inline-grid`}>
             {[
               ["isi", "Isi data"],
               ["pratinjau", "Pratinjau hasil"],
+              ...(bisaUbah ? [["wa", "Kirim WA per MKS"]] : []),
             ].map(([id, teks]) => (
               <button
                 key={id}
                 type="button"
                 aria-pressed={tab === id}
                 onClick={() => setTab(id)}
-                className={`h-11 rounded-lg px-5 text-sm font-semibold ${tab === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
+                className={`min-h-11 rounded-lg px-2 text-sm font-semibold leading-tight sm:px-5 ${tab === id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600"}`}
               >
                 {teks}
               </button>
             ))}
           </div>
 
-          {tab === "pratinjau" ? (
+          {tab === "wa" && bisaUbah ? (
+            <KirimWaMks
+              baris={baris}
+              isi={isi}
+              daftarMks={daftarMks}
+              unitNama={activeUnit.name}
+              tanggal={tanggalPanjang(hariIni())}
+            />
+          ) : tab === "pratinjau" ? (
             <section aria-label="Pratinjau hasil" className="rounded-xl border border-zinc-200 bg-white p-3">
               <p className="mb-2 px-1 text-sm text-zinc-600">
                 Sebagian kolom saja yang ditampilkan. File Excel berisi semua kolom A sampai AY seperti file cluster, dengan isian di kolom AX dan AY.
@@ -633,15 +936,14 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
                     <p className="text-xs text-zinc-500">Centang debitur untuk dibuatkan advis atau dimasukkan ke Underlying LMAP.</p>
                   </div>
                 ) : null}
-                <ul className="grid gap-3 lg:grid-cols-2">
-                  {tampil.map((b) => (
-                    <Kartu
+                <ul className="grid gap-2 lg:grid-cols-2">
+                  {tampil.map((b, n) => (
+                    <BarisDebitur
                       key={b.id}
                       b={b}
                       isi={isi[b.id]}
-                      lihatSaja={!bisaUbah}
-                      onUbah={(patch) => ubah(b.id, patch)}
                       dipilih={dipilih.has(b.id)}
+                      onBuka={() => setBuka({ daftar: tampil, i: n })}
                       onPilih={
                         bisaProses
                           ? () =>
@@ -655,6 +957,20 @@ export default function LaporanAgfKurang({ peran = "ADMIN" }) {
                     />
                   ))}
                 </ul>
+                {buka ? (
+                  <ModalDebitur
+                    daftar={buka.daftar}
+                    indeks={buka.i}
+                    setIndeks={setIndeksBuka}
+                    isi={isi}
+                    onUbah={ubah}
+                    lihatSaja={!bisaUbah}
+                    dataBlokir={bisaProses ? dataBlokir : null}
+                    jumlahUbah={jumlahUbah}
+                    onSimpan={() => simpan()}
+                    menyimpan={proses === "simpan"}
+                  />
+                ) : null}
                 </>
               ) : (
                 <p className="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center text-sm text-zinc-600">Tidak ada debitur yang cocok.</p>

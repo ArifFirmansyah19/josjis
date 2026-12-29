@@ -258,6 +258,9 @@ export default function AdvisPelunasanPage() {
     setNama(toTitleCase(data.nama));
     setNorekPinjaman(data.norekPinjaman);
     setNorekTabungan(data.norekTabungan);
+    // dari proses Paid Off di Pelunasan Pinjaman
+    if (data.nominalPelunasan) setNominal(formatNominal(data.nominalPelunasan));
+    if (data.tanggalPelunasan) setTanggal(data.tanggalPelunasan);
   }, []);
 
   const terbilang = useMemo(() => terbilangNominal(nominal), [nominal]);

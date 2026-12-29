@@ -22,6 +22,7 @@ import { useUnit } from "@/components/UnitContext";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import KartuTertunda from "./AgunanTertunda";
+import { STATUS_AGUNAN } from "../preview-migrasi/migrasiDocs";
 import { labelUnit } from "@/lib/unit";
 import { KIRIM_LEGAL, ambilKiriman } from "@/lib/agunan-teks";
 
@@ -1060,7 +1061,7 @@ export default function DaftarMigrasiLegalPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
 
-    const urut = (r) => (r.status_migrasi === "SIAP_MIGRASI" ? 0 : 1);
+    const urut = (r) => ((r.status_agunan || r.status_migrasi) === "SIAP_MIGRASI" ? 0 : 1);
 
     return [...records].sort((a, b) => urut(a) - urut(b)).filter((r) => {
       const mksName =
@@ -1088,7 +1089,7 @@ export default function DaftarMigrasiLegalPage() {
 
       return (
         matches &&
-        (statusFilter === "SEMUA" || r.status_migrasi === statusFilter)
+        (statusFilter === "SEMUA" || (r.status_agunan || r.status_migrasi) === statusFilter)
       );
     });
   }, [records, search, statusFilter, mksList]);
@@ -1242,40 +1243,43 @@ export default function DaftarMigrasiLegalPage() {
     await loadData();
   }
 
-  const jumlahSiap = records.filter((r) => r.status_migrasi === "SIAP_MIGRASI").length;
+  const jumlahSiap = records.filter((r) => (r.status_agunan || r.status_migrasi) === "SIAP_MIGRASI").length;
+  const labelStatus = (k) => STATUS_AGUNAN[k]?.label || STATUS_OPTIONS.find(([v]) => v === k)?.[1] || k;
+  const hitungStatus = records.reduce((m, r) => {
+    const k = r.status_agunan || r.status_migrasi || "LAINNYA";
+    m[k] = (m[k] || 0) + 1;
+    return m;
+  }, {});
+  const urutStatus = ["SIAP_MIGRASI", "PROSES_PENGIKATAN", "DALAM_PROSES_ORDER", "PERLU_ORDER", "BELUM_DI_CABANG"];
+  const daftarStatus = Object.keys(hitungStatus).sort((a, b) => (urutStatus.indexOf(a) + 1 || 99) - (urutStatus.indexOf(b) + 1 || 99));
 
   return (
-    <main className="w-full min-w-0 space-y-5 pb-8 sm:space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-zinc-400">
-            <Building2 size={16} />
-
-            <span className="text-[11px] font-semibold uppercase tracking-wider">
-              Migrasi
-            </span>
-          </div>
-
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">
-            Daftar Migrasi Legal
-          </h1>
-
+    <main className="mx-auto w-full min-w-0 max-w-6xl space-y-3 pb-8">
+      <header className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">Daftar Migrasi Legal</h1>
+          <p className="truncate text-sm text-zinc-500">
+            {activeUnit?.name || unit} · {records.length} agunan
+            {jumlahSiap ? <span className="font-semibold text-emerald-700"> · {jumlahSiap} siap dimigrasi</span> : null}
+          </p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <span className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs font-medium text-zinc-600">
-            Unit: {activeUnit?.name || unit}
-          </span>
-
-          <button
-            type="button"
-            onClick={openAdd}
-            className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 sm:flex-none"
-          >
-            <Plus size={17} />
-            Tambah Data
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={loadData}
+          disabled={loading}
+          aria-label="Muat ulang"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 shadow-sm hover:bg-zinc-50 disabled:opacity-50"
+        >
+          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+        </button>
+        <button
+          type="button"
+          onClick={openAdd}
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"
+        >
+          <Plus size={17} />
+          <span>Tambah</span>
+        </button>
       </header>
 
       {error && !formOpen && (
@@ -1293,55 +1297,39 @@ export default function DaftarMigrasiLegalPage() {
         </div>
       ) : null}
 
-      <section className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-        <div className="flex flex-col gap-3 border-b border-zinc-100 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="relative w-full sm:max-w-md">
-            <Search
-              size={17}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-            />
-
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama, rekening, sertifikat, MKS..."
-              className={`${inputClass} pl-10`}
-            />
-          </div>
-
-          <div className="flex gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className={`${inputClass} min-w-0 flex-1 sm:w-56`}
-            >
-              <option value="SEMUA">Semua status</option>
-
-              {STATUS_OPTIONS.map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={loadData}
-              disabled={loading}
-              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-200 px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-50 disabled:opacity-50"
-            >
-              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-
-              <span className="hidden sm:inline">Muat ulang</span>
-            </button>
-          </div>
+      <div className="sticky top-0 z-20 -mx-1 space-y-2 bg-[#eef3f0]/90 px-1 py-2 backdrop-blur">
+        <div className="relative">
+          <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nama, rekening, sertifikat, MKS"
+            aria-label="Cari agunan"
+            className="h-12 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-4 text-base shadow-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 sm:text-sm"
+          />
         </div>
+        <div className="flex gap-2 overflow-x-auto pb-0.5" role="tablist" aria-label="Saring status">
+          {["SEMUA", ...daftarStatus].map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={statusFilter === k}
+              onClick={() => setStatusFilter(k)}
+              className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${
+                statusFilter === k ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+              }`}
+            >
+              {k === "SIAP_MIGRASI" ? <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden /> : null}
+              {k === "SEMUA" ? "Semua" : labelStatus(k)}
+              <span className={`tabular-nums ${statusFilter === k ? "text-white/70" : "text-zinc-400"}`}>{k === "SEMUA" ? records.length : hitungStatus[k]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
-        <p className="border-b border-zinc-100 px-4 py-3 text-sm text-zinc-600 sm:px-5">
-          <strong className="text-zinc-900">{records.length}</strong> agunan,{" "}
-          <strong className="text-emerald-800">{jumlahSiap}</strong> siap dimigrasi
-        </p>
-
+      <section className="min-w-0">
         {loading ? (
           <div className="px-4 py-16 text-center">
             <Loader2 size={24} className="mx-auto animate-spin text-zinc-400" />
@@ -1368,7 +1356,7 @@ export default function DaftarMigrasiLegalPage() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 sm:gap-4 sm:p-5 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {filtered.map((r) => {
               const isOrder = r.alasan_belum_migrasi === "PENGORDERAN";
 
@@ -1551,8 +1539,8 @@ export default function DaftarMigrasiLegalPage() {
         )}
 
         {!loading && (
-          <div className="border-t border-zinc-100 px-4 py-3 sm:px-5">
-            <p className="text-xs text-zinc-400">
+          <div className="px-1 py-3">
+            <p className="text-xs text-zinc-500">
               Menampilkan {filtered.length} dari {records.length} data agunan ·
               Satu debitur dapat memiliki beberapa data agunan.
             </p>

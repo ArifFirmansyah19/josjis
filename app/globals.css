@@ -8,8 +8,25 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-josjis), ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Menlo, monospace;
+}
+
+/* Abu-abu bernuansa hijau JOSJIS: latar, garis, dan teks tidak lagi abu-abu pucat polos */
+@theme {
+  --color-zinc-50: #f5f8f6;
+  --color-zinc-100: #ecf1ee;
+  --color-zinc-200: #dce5e0;
+  --color-zinc-300: #c3d0c9;
+  --color-zinc-400: #8fa098;
+  --color-zinc-500: #66776f;
+  --color-zinc-600: #4b5a53;
+  --color-zinc-700: #36433d;
+  --color-zinc-800: #222d28;
+  --color-zinc-900: #15201b;
+  --color-slate-50: #f5f8f6;
+  --color-slate-100: #ecf1ee;
+  --color-slate-200: #dce5e0;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -22,7 +39,45 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-josjis), ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ===== Tampilan admin: latar, kartu, tabel, isian (semua halaman) ===== */
+.app-ui {
+  background-color: #eef3f0;
+}
+/* angka di tabel dan ringkasan sejajar */
+:is(.app-ui, .mks-ui) :is(td, th, .tabular-nums, dd) {
+  font-variant-numeric: tabular-nums;
+}
+/* kartu putih berbingkai: bayangan lembut supaya terangkat dari latar */
+:is(.app-ui, .mks-ui) .isi-halaman :is(div, section, article, form, details).bg-white:is(.border, .ring-1):not(.fixed, .absolute) {
+  box-shadow: 0 1px 2px rgba(18, 59, 50, 0.04), 0 4px 14px -6px rgba(18, 59, 50, 0.1);
+}
+/* judul kolom tabel: lebih tegas dan mudah dipindai */
+:is(.app-ui, .mks-ui) .isi-halaman thead th {
+  color: #36433d;
+  font-weight: 700;
+}
+:is(.app-ui, .mks-ui) .isi-halaman tbody tr:hover > td {
+  background-color: rgba(16, 185, 129, 0.04);
+}
+/* isian: garis fokus hijau JOSJIS yang sama di semua halaman */
+:is(.app-ui, .mks-ui) .isi-halaman :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus {
+  border-color: #0f766e;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+}
+/* judul halaman */
+:is(.app-ui, .mks-ui) .isi-halaman h1 {
+  letter-spacing: -0.02em;
+  font-weight: 800;
+}
+/* gulir menu samping yang tipis di atas hijau tua */
+.sidebar-gulir {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 
 @keyframes pageFlip {
@@ -193,7 +248,7 @@ body {
 @media (max-width: 639px) {
   /* latar lembut, kartu putih dengan bayangan tipis, sudut lebih membulat */
   .app-ui {
-    background-color: #f2f4f3;
+    background-color: #eef3f0;
   }
   :is(.app-ui, .mks-ui) .isi-halaman .rounded-xl {
     border-radius: 1rem;

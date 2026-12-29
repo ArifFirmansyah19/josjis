@@ -1,1006 +1,484 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-
-import { useUnit } from "@/components/UnitContext";
-import { supabase } from "@/lib/supabase";
-
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Filter,
+  AlertTriangle,
+  Archive,
+  ChevronDown,
   Globe,
+  Laptop,
+  Loader2,
   RefreshCw,
   Search,
   Smartphone,
-  UserRound,
+  Tablet,
   X,
 } from "lucide-react";
+
+import { useUnit } from "@/components/UnitContext";
+import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
 
-const PAGE_SIZE = 15;
+const HALAMAN = 60;
+const HARI = 24 * 60 * 60 * 1000;
 
-const STATUS_OPTIONS = [
-  { value: "", label: "Semua Status" },
-  { value: "BERHASIL", label: "Berhasil" },
-  { value: "GAGAL", label: "Gagal" },
+const PERAN = [
+  { id: "", label: "Semua" },
+  { id: "ADMIN", label: "Admin" },
+  { id: "MKS", label: "MKS" },
+  { id: "PENGAWAS", label: "Pengawas" },
+  { id: "SISTEM", label: "Sistem" },
+  { id: "KEAMANAN", label: "Keamanan" },
 ];
+
+const MODUL = ["Keamanan", "Akun", "Pengguna", "Backup & Export", "Pindah Cabang", "Data PK", "Agunan", "Agunan Lunas", "Order Agunan", "Blokiran", "RaportMU", "Migrasi & Notaris", "Surat", "Master Data", "Operasional", "Lainnya"];
+
+const WARNA_AKSI = {
+  TAMBAH: "bg-emerald-50 text-emerald-800",
+  IMPOR: "bg-emerald-50 text-emerald-800",
+  UBAH: "bg-sky-50 text-sky-800",
+  HAPUS: "bg-red-50 text-red-700",
+  LOGIN: "bg-zinc-100 text-zinc-700",
+  LOGOUT: "bg-zinc-100 text-zinc-700",
+};
+const WARNA_PERAN = {
+  ADMIN: "bg-zinc-900 text-white",
+  SUPERADMIN: "bg-zinc-900 text-white",
+  MKS: "bg-teal-100 text-teal-800",
+  PENGAWAS: "bg-indigo-100 text-indigo-800",
+  SISTEM: "bg-zinc-100 text-zinc-500",
+};
+const IKON_PERANGKAT = { MOBILE: Smartphone, TABLET: Tablet, LAPTOP: Laptop, DESKTOP: Laptop };
+
+const jam = (v) => new Date(v).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+const tanggalPanjang = (v) =>
+  new Date(v).toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function judulHari(v) {
+  const d = new Date(v);
+  const awal = new Date();
+  awal.setHours(0, 0, 0, 0);
+  const selisih = Math.floor((awal.getTime() - new Date(d).setHours(0, 0, 0, 0)) / HARI);
+  if (selisih <= 0) return "Hari ini";
+  if (selisih === 1) return "Kemarin";
+  return d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
+}
+
+function inisial(nama) {
+  return String(nama || "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
+}
+
+const labelKolom = (k) => k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+function nilaiTampil(v) {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "boolean") return v ? "Ya" : "Tidak";
+  if (typeof v === "object") {
+    const s = JSON.stringify(v);
+    return s.length > 160 ? `${s.slice(0, 160)}…` : s;
+  }
+  const s = String(v);
+  return s.length > 200 ? `${s.slice(0, 200)}…` : s;
+}
 
 export default function AuditLogPage() {
   const { activeUnit } = useUnit();
 
   const [logs, setLogs] = useState([]);
-  const [unitData, setUnitData] = useState(null);
+  const [unitId, setUnitId] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [habis, setHabis] = useState(false);
   const [error, setError] = useState("");
 
-  const [search, setSearch] = useState("");
-  const [modulFilter, setModulFilter] = useState("");
-  const [aksiFilter, setAksiFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [cari, setCari] = useState("");
+  const [cariAktif, setCariAktif] = useState("");
+  const [peran, setPeran] = useState("");
+  const [modul, setModul] = useState("");
+  const [hanyaGagal, setHanyaGagal] = useState(false);
+  const [semuaUnit, setSemuaUnit] = useState(true); // Admin melihat semua unit, bisa dipersempit ke unit aktif
+  const [arsip, setArsip] = useState(false);
+  const [filterBuka, setFilterBuka] = useState(false);
+  const [dilihat, setDilihat] = useState(null);
+  const permintaan = useRef(0);
 
-  const [page, setPage] = useState(1);
-  const [viewingLog, setViewingLog] = useState(null);
+  // kata kunci diterapkan setelah berhenti mengetik
+  useEffect(() => {
+    const t = window.setTimeout(() => setCariAktif(cari.trim()), 350);
+    return () => window.clearTimeout(t);
+  }, [cari]);
 
-  const loadData = useCallback(
-    async (showRefresh = false) => {
-      if (!activeUnit?.value) {
-        setLogs([]);
-        setUnitData(null);
-        setError("");
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
+  useEffect(() => {
+    let batal = false;
+    if (!activeUnit?.value) return undefined;
+    supabase
+      .from("unit")
+      .select("id")
+      .or(`kode_unit.eq.${activeUnit.value},kode_legacy.eq.${activeUnit.value}`)
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!batal) setUnitId(data?.id || activeUnit.id || null);
+      });
+    return () => {
+      batal = true;
+    };
+  }, [activeUnit?.value, activeUnit?.id]);
 
-      if (showRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-
+  const muat = useCallback(
+    async (lanjut = false, dariAwal = 0) => {
+      if (!semuaUnit && !unitId) return;
+      const nomor = ++permintaan.current;
+      lanjut ? setLoadingMore(true) : setLoading(true);
       setError("");
 
-      try {
-        const activeValue = String(activeUnit.value).trim();
+      const kini = Date.now();
+      const batasBaru = new Date(kini - 30 * HARI).toISOString();
+      const batasLama = new Date(kini - 92 * HARI).toISOString();
 
-        // 1. Cari unit berdasarkan kode_unit, lalu fallback kode_legacy.
-        const unitColumns =
-          "id, nama_unit, kode_unit, kode_legacy, kode_kawasan, cabang_id";
+      let q = supabase
+        .from("audit_log")
+        .select(
+          "id, aksi, modul, deskripsi, status, created_at, nama_pengguna, peran, tabel, jumlah, ip_address, user_agent, data_sebelum, data_sesudah, unit_id, perangkat:perangkat_id(nama_perangkat, platform, browser, jenis_perangkat)",
+        )
+        .order("created_at", { ascending: false })
+        .range(dariAwal, dariAwal + HALAMAN - 1);
 
-        const { data: unitByCode, error: unitCodeError } = await supabase
-          .from("unit")
-          .select(unitColumns)
-          .eq("kode_unit", activeValue)
-          .maybeSingle();
-
-        if (unitCodeError) throw unitCodeError;
-
-        let currentUnit = unitByCode;
-
-        if (!currentUnit) {
-          const { data: unitByLegacy, error: unitLegacyError } = await supabase
-            .from("unit")
-            .select(unitColumns)
-            .eq("kode_legacy", activeValue)
-            .maybeSingle();
-
-          if (unitLegacyError) throw unitLegacyError;
-
-          currentUnit = unitByLegacy;
-        }
-
-        if (!currentUnit) {
-          setUnitData(null);
-          setLogs([]);
-          setError(`Unit aktif "${activeValue}" tidak ditemukan di database.`);
-          return;
-        }
-
-        setUnitData(currentUnit);
-
-        // 2. Ambil audit log milik unit aktif.
-        const { data: auditData, error: auditError } = await supabase
-          .from("audit_log")
-          .select(
-            `
-          id,
-          pengguna_id,
-          perangkat_id,
-          unit_id,
-          aksi,
-          modul,
-          objek_tipe,
-          objek_id,
-          deskripsi,
-          data_sebelum,
-          data_sesudah,
-          ip_address,
-          user_agent,
-          status,
-          created_at
-        `,
-          )
-          .eq("unit_id", currentUnit.id)
-          .order("created_at", { ascending: false })
-          .limit(500);
-
-        if (auditError) throw auditError;
-
-        const rawLogs = auditData || [];
-
-        // 3. Ambil pengguna yang tercatat dalam audit log.
-        const penggunaIds = [
-          ...new Set(rawLogs.map((log) => log.pengguna_id).filter(Boolean)),
-        ];
-
-        let penggunaData = [];
-
-        if (penggunaIds.length > 0) {
-          const { data, error: penggunaError } = await supabase
-            .from("pengguna")
-            .select("id, username, role, aktif, pegawai_id")
-            .in("id", penggunaIds);
-
-          if (penggunaError) {
-            console.warn("Data pengguna tidak dapat diambil:", penggunaError);
-          } else {
-            penggunaData = data || [];
-          }
-        }
-
-        // 4. Ambil data pegawai.
-        const pegawaiIds = [
-          ...new Set(
-            penggunaData.map((user) => user.pegawai_id).filter(Boolean),
-          ),
-        ];
-
-        let pegawaiData = [];
-
-        if (pegawaiIds.length > 0) {
-          const { data, error: pegawaiError } = await supabase
-            .from("pegawai")
-            .select("id, nama, nip, jabatan, jenis_pegawai")
-            .in("id", pegawaiIds);
-
-          if (pegawaiError) {
-            console.warn("Data pegawai tidak dapat diambil:", pegawaiError);
-          } else {
-            pegawaiData = data || [];
-          }
-        }
-
-        // 5. Ambil data perangkat.
-        const perangkatIds = [
-          ...new Set(rawLogs.map((log) => log.perangkat_id).filter(Boolean)),
-        ];
-
-        let perangkatData = [];
-
-        if (perangkatIds.length > 0) {
-          const { data, error: perangkatError } = await supabase
-            .from("perangkat")
-            .select(
-              `
-            id,
-            pengguna_id,
-            nama_perangkat,
-            jenis_perangkat,
-            platform,
-            browser,
-            aktif,
-            last_ip
-          `,
-            )
-            .in("id", perangkatIds);
-
-          if (perangkatError) {
-            console.warn("Data perangkat tidak dapat diambil:", perangkatError);
-          } else {
-            perangkatData = data || [];
-          }
-        }
-
-        // 6. Gabungkan data log, pengguna, pegawai, dan perangkat.
-        const penggunaMap = new Map(
-          penggunaData.map((item) => [item.id, item]),
-        );
-
-        const pegawaiMap = new Map(pegawaiData.map((item) => [item.id, item]));
-
-        const perangkatMap = new Map(
-          perangkatData.map((item) => [item.id, item]),
-        );
-
-        const mergedLogs = rawLogs.map((log) => {
-          const pengguna = penggunaMap.get(log.pengguna_id) || null;
-
-          const pegawai = pengguna?.pegawai_id
-            ? pegawaiMap.get(pengguna.pegawai_id) || null
-            : null;
-
-          return {
-            ...log,
-            pengguna: pengguna ? { ...pengguna, pegawai } : null,
-            perangkat: perangkatMap.get(log.perangkat_id) || null,
-          };
-        });
-
-        setLogs(mergedLogs);
-        setPage(1);
-      } catch (err) {
-        console.error("Gagal mengambil audit log:", err);
-        setError(err?.message || "Gagal mengambil data Audit Log.");
-        setLogs([]);
-        setUnitData(null);
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
+      q = arsip ? q.lt("created_at", batasBaru).gte("created_at", batasLama) : q.gte("created_at", batasBaru);
+      if (!semuaUnit) q = q.eq("unit_id", unitId);
+      if (peran === "ADMIN") q = q.in("peran", ["ADMIN", "SUPERADMIN"]);
+      else if (peran === "KEAMANAN") q = q.or("modul.eq.Keamanan,status.eq.DITOLAK");
+      else if (peran) q = q.eq("peran", peran);
+      if (modul) q = q.eq("modul", modul);
+      if (hanyaGagal) q = q.eq("status", "GAGAL");
+      if (cariAktif) {
+        const k = cariAktif.replace(/[%,()]/g, " ");
+        q = q.or(`deskripsi.ilike.%${k}%,nama_pengguna.ilike.%${k}%,aksi.ilike.%${k}%`);
       }
+
+      const { data, error: err } = await q;
+      if (nomor !== permintaan.current) return;
+      if (err) {
+        setError(err.message || "Audit log gagal dimuat.");
+        if (!lanjut) setLogs([]);
+      } else {
+        setLogs((lama) => (lanjut ? [...lama, ...(data || [])] : data || []));
+        setHabis((data || []).length < HALAMAN);
+      }
+      setLoading(false);
+      setLoadingMore(false);
     },
-    [activeUnit?.value],
+    [unitId, semuaUnit, arsip, peran, modul, hanyaGagal, cariAktif],
   );
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    muat(false, 0);
+  }, [muat]);
 
-  // Pilihan modul.
-  const moduleOptions = useMemo(() => {
-    return [...new Set(logs.map((log) => log.modul).filter(Boolean))].sort(
-      (a, b) => String(a).localeCompare(String(b)),
-    );
-  }, [logs]);
-
-  // Pilihan aksi.
-  const actionOptions = useMemo(() => {
-    return [...new Set(logs.map((log) => log.aksi).filter(Boolean))].sort(
-      (a, b) => String(a).localeCompare(String(b)),
-    );
-  }, [logs]);
-
-  // Pencarian dan filter.
-  const filteredLogs = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-
-    return logs.filter((log) => {
-      const searchableValues = [
-        log.aksi,
-        log.modul,
-        log.deskripsi,
-        log.objek_tipe,
-        log.objek_id,
-        log.status,
-        log.ip_address,
-        log.pengguna?.username,
-        log.pengguna?.role,
-        log.pengguna?.pegawai?.nama,
-        log.pengguna?.pegawai?.nip,
-        log.pengguna?.pegawai?.jabatan,
-        log.perangkat?.nama_perangkat,
-        log.perangkat?.platform,
-        log.perangkat?.browser,
-      ];
-
-      const matchesSearch =
-        !keyword ||
-        searchableValues
-          .filter((value) => value !== null && value !== undefined)
-          .some((value) => String(value).toLowerCase().includes(keyword));
-
-      const matchesModul = !modulFilter || log.modul === modulFilter;
-      const matchesAksi = !aksiFilter || log.aksi === aksiFilter;
-      const matchesStatus = !statusFilter || log.status === statusFilter;
-
-      const timestamp = log.created_at
-        ? new Date(log.created_at).getTime()
-        : NaN;
-
-      const fromTimestamp = dateFrom
-        ? new Date(`${dateFrom}T00:00:00`).getTime()
-        : null;
-
-      const toTimestamp = dateTo
-        ? new Date(`${dateTo}T23:59:59.999`).getTime()
-        : null;
-
-      const matchesFrom =
-        fromTimestamp === null ||
-        (Number.isFinite(timestamp) && timestamp >= fromTimestamp);
-
-      const matchesTo =
-        toTimestamp === null ||
-        (Number.isFinite(timestamp) && timestamp <= toTimestamp);
-
-      return (
-        matchesSearch &&
-        matchesModul &&
-        matchesAksi &&
-        matchesStatus &&
-        matchesFrom &&
-        matchesTo
-      );
+  const kelompok = useMemo(() => {
+    const peta = new Map();
+    logs.forEach((l) => {
+      const k = judulHari(l.created_at);
+      if (!peta.has(k)) peta.set(k, []);
+      peta.get(k).push(l);
     });
-  }, [logs, search, modulFilter, aksiFilter, statusFilter, dateFrom, dateTo]);
+    return [...peta.entries()];
+  }, [logs]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / PAGE_SIZE));
-
-  const currentPage = Math.min(page, totalPages);
-
-  const paginatedLogs = useMemo(() => {
-    const start = (currentPage - 1) * PAGE_SIZE;
-    return filteredLogs.slice(start, start + PAGE_SIZE);
-  }, [filteredLogs, currentPage]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [search, modulFilter, aksiFilter, statusFilter, dateFrom, dateTo]);
-
-  const successfulCount = logs.filter(
-    (log) => log.status === "BERHASIL",
-  ).length;
-
-  const failedCount = logs.filter((log) => log.status === "GAGAL").length;
-
-  const uniqueUsers = new Set(
-    logs.map((log) => log.pengguna_id).filter(Boolean),
-  ).size;
-
-  function resetFilters() {
-    setSearch("");
-    setModulFilter("");
-    setAksiFilter("");
-    setStatusFilter("");
-    setDateFrom("");
-    setDateTo("");
-    setPage(1);
-  }
-
-  const hasFilter = Boolean(
-    search || modulFilter || aksiFilter || statusFilter || dateFrom || dateTo,
+  const ringkas = useMemo(
+    () => ({
+      orang: new Set(logs.map((l) => l.nama_pengguna).filter(Boolean)).size,
+      gagal: logs.filter((l) => l.status === "GAGAL").length,
+    }),
+    [logs],
   );
+
+  const jumlahFilter = [modul, hanyaGagal, !semuaUnit].filter(Boolean).length;
+  const pilihKelas =
+    "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 sm:text-sm";
 
   return (
-    <>
-      <div className="space-y-5">
-        {/* HEADER */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-              Audit Log
-            </h1>
-          </div>
-
-          <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs">
-            <span className="text-zinc-400">Unit aktif</span>
-            <div className="mt-0.5 font-semibold text-zinc-800">
-              {unitData?.nama_unit ||
-                activeUnit?.label ||
-                activeUnit?.value ||
-                "-"}
-            </div>
-          </div>
+    <main className="mx-auto w-full min-w-0 max-w-4xl space-y-3 pb-24 md:pb-6">
+      <header className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold text-zinc-900 sm:text-2xl">Audit Log</h1>
+          <p className="text-sm text-zinc-500">
+            {semuaUnit ? "Semua unit" : activeUnit?.label || "Unit aktif"} · {arsip ? "arsip 1–3 bulan lalu" : "30 hari terakhir"}
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => muat(false, 0)}
+          disabled={loading}
+          aria-label="Muat ulang"
+          className="flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 shadow-sm hover:bg-zinc-50 disabled:opacity-50"
+        >
+          <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
+        </button>
+      </header>
 
-        {/* SEARCH */}
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <div className="relative flex-1">
-            <Search
-              size={17}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-            />
+      <div className="flex rounded-xl border border-zinc-200 bg-white p-1 shadow-sm" role="tablist" aria-label="Periode">
+        {[
+          [false, "30 hari terakhir"],
+          [true, "Arsip 1–3 bulan"],
+        ].map(([nilai, label]) => (
+          <button
+            key={label}
+            type="button"
+            role="tab"
+            aria-selected={arsip === nilai}
+            onClick={() => setArsip(nilai)}
+            className={`inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold ${
+              arsip === nilai ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-50"
+            }`}
+          >
+            {nilai ? <Archive size={15} /> : null}
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="sticky top-0 z-20 -mx-1 space-y-2 bg-[#eef3f0]/90 px-1 py-2 backdrop-blur">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
-              type="text"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Cari pengguna, aktivitas, modul, IP..."
-              className="h-10 w-full rounded-xl border border-zinc-200 bg-white pl-9 pr-3 text-sm outline-none transition focus:border-zinc-400"
+              type="search"
+              value={cari}
+              onChange={(e) => setCari(e.target.value)}
+              placeholder="Cari nama, debitur, atau aktivitas"
+              aria-label="Cari aktivitas"
+              className="w-full rounded-xl border border-zinc-200 bg-white py-3 pl-10 pr-4 text-base shadow-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 sm:text-sm"
             />
           </div>
-
           <button
             type="button"
-            onClick={() => loadData(true)}
-            disabled={refreshing || loading}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
+            onClick={() => setFilterBuka((v) => !v)}
+            aria-expanded={filterBuka}
+            className={`relative inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold shadow-sm ${
+              filterBuka || jumlahFilter ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700"
+            }`}
           >
-            <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
-            Refresh
+            Filter
+            {jumlahFilter ? <span className="rounded-full bg-white px-1.5 text-xs text-zinc-900">{jumlahFilter}</span> : <ChevronDown size={15} />}
           </button>
         </div>
 
-        {/* FILTER */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-3">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-zinc-800">
-              <Filter size={16} />
-              Filter
-            </div>
-
-            {hasFilter && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="text-xs font-medium text-zinc-500 hover:text-zinc-900"
-              >
-                Reset
-              </button>
-            )}
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <select
-              value={modulFilter}
-              onChange={(event) => setModulFilter(event.target.value)}
-              className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none focus:border-zinc-400"
+        <div className="flex gap-2 overflow-x-auto pb-0.5" role="tablist" aria-label="Saring peran">
+          {PERAN.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="tab"
+              aria-selected={peran === p.id}
+              onClick={() => setPeran(p.id)}
+              className={`min-h-10 shrink-0 rounded-full border px-4 text-sm font-semibold ${
+                peran === p.id ? "border-teal-700 bg-teal-700 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+              }`}
             >
-              <option value="">Semua Modul</option>
-              {moduleOptions.map((modul) => (
-                <option key={modul} value={modul}>
-                  {modul}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={aksiFilter}
-              onChange={(event) => setAksiFilter(event.target.value)}
-              className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none focus:border-zinc-400"
-            >
-              <option value="">Semua Aktivitas</option>
-              {actionOptions.map((aksi) => (
-                <option key={aksi} value={aksi}>
-                  {aksi}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none focus:border-zinc-400"
-            >
-              {STATUS_OPTIONS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(event) => setDateFrom(event.target.value)}
-              className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none focus:border-zinc-400"
-              title="Dari tanggal"
-            />
-
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(event) => setDateTo(event.target.value)}
-              className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none focus:border-zinc-400"
-              title="Sampai tanggal"
-            />
-          </div>
+              {p.label}
+            </button>
+          ))}
         </div>
 
-        {/* ERROR */}
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
-        {/* SUMMARY */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <SummaryCard
-            icon={<Activity size={17} />}
-            label="Aktivitas"
-            value={logs.length}
-          />
-          <SummaryCard
-            icon={<UserRound size={17} />}
-            label="Pengguna"
-            value={uniqueUsers}
-          />
-          <SummaryCard
-            icon={<Clock3 size={17} />}
-            label="Berhasil"
-            value={successfulCount}
-          />
-          <SummaryCard
-            icon={<Activity size={17} />}
-            label="Gagal"
-            value={failedCount}
-          />
-        </div>
-
-        {/* CONTENT */}
-        {loading ? (
-          <LoadingLogs />
-        ) : paginatedLogs.length === 0 ? (
-          <EmptyState hasFilter={hasFilter} />
-        ) : (
-          <>
-            <div className="space-y-3">
-              {paginatedLogs.map((log) => (
-                <AuditLogCard
-                  key={log.id}
-                  log={log}
-                  onView={() => setViewingLog(log)}
-                />
+        {filterBuka ? (
+          <div className="grid gap-2 rounded-xl border border-zinc-200 bg-white p-3 shadow-sm sm:grid-cols-3">
+            <select value={modul} onChange={(e) => setModul(e.target.value)} aria-label="Modul" className={pilihKelas}>
+              <option value="">Semua modul</option>
+              {MODUL.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
               ))}
-            </div>
-
-            {/* PAGINATION */}
-            <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="text-xs text-zinc-500">
-                Menampilkan{" "}
-                <span className="font-medium text-zinc-700">
-                  {filteredLogs.length === 0
-                    ? 0
-                    : (currentPage - 1) * PAGE_SIZE + 1}
-                </span>{" "}
-                -{" "}
-                <span className="font-medium text-zinc-700">
-                  {Math.min(currentPage * PAGE_SIZE, filteredLogs.length)}
-                </span>{" "}
-                dari{" "}
-                <span className="font-medium text-zinc-700">
-                  {filteredLogs.length}
-                </span>{" "}
-                aktivitas
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => setPage((value) => Math.max(1, value - 1))}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ChevronLeft size={17} />
-                </button>
-
-                <span className="min-w-20 text-center text-xs font-medium text-zinc-600">
-                  Halaman {currentPage} / {totalPages}
-                </span>
-
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages}
-                  onClick={() =>
-                    setPage((value) => Math.min(totalPages, value + 1))
-                  }
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ChevronRight size={17} />
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* DETAIL MODAL */}
-        {viewingLog && (
-          <AuditLogDetail
-            log={viewingLog}
-            onClose={() => setViewingLog(null)}
-          />
-        )}
+            </select>
+            <label className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200 px-3 text-sm">
+              <input type="checkbox" checked={hanyaGagal} onChange={(e) => setHanyaGagal(e.target.checked)} className="h-5 w-5 accent-red-600" />
+              Hanya yang gagal
+            </label>
+            <label className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200 px-3 text-sm">
+              <input type="checkbox" checked={!semuaUnit} onChange={(e) => setSemuaUnit(!e.target.checked)} className="h-5 w-5 accent-teal-700" />
+              Hanya unit aktif ({activeUnit?.label || "-"})
+            </label>
+          </div>
+        ) : null}
       </div>
-    </>
+
+      {!loading && logs.length ? (
+        <p className="px-1 text-xs text-zinc-500">
+          {logs.length.toLocaleString("id-ID")}
+          {habis ? "" : "+"} aktivitas · {ringkas.orang} orang
+          {ringkas.gagal ? <span className="font-semibold text-red-700"> · {ringkas.gagal} gagal</span> : null}
+        </p>
+      ) : null}
+
+      {error ? (
+        <p className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertTriangle size={17} className="mt-0.5 shrink-0" /> {error}
+        </p>
+      ) : null}
+
+      {loading ? (
+        <p className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500">
+          <Loader2 size={17} className="animate-spin" /> Memuat aktivitas...
+        </p>
+      ) : !logs.length ? (
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-12 text-center">
+          <p className="font-semibold text-zinc-800">Belum ada aktivitas</p>
+          <p className="mt-1 text-sm text-zinc-500">
+            {cariAktif || peran || jumlahFilter ? "Coba ubah pencarian atau filter." : "Aktivitas tercatat otomatis saat ada yang login atau mengubah data."}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {kelompok.map(([hari, isi]) => (
+            <section key={hari}>
+              <h2 className="mb-1.5 px-1 text-xs font-bold text-zinc-500">{hari}</h2>
+              <ul className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+                {isi.map((l) => {
+                  const p = String(l.peran || (l.nama_pengguna ? "" : "SISTEM")).toUpperCase();
+                  const kataAksi = String(l.aksi || "").split(" ")[0];
+                  return (
+                    <li key={l.id}>
+                      <button type="button" onClick={() => setDilihat(l)} className="flex w-full items-start gap-3 px-3 py-3 text-left hover:bg-zinc-50 active:bg-zinc-100">
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${WARNA_PERAN[p] || "bg-zinc-100 text-zinc-600"}`} aria-hidden>
+                          {p === "SISTEM" ? <Globe size={15} /> : inisial(l.nama_pengguna)}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline gap-2">
+                            <span className="truncate text-sm font-semibold text-zinc-900">{l.nama_pengguna || "Tidak diketahui"}</span>
+                            <span className="shrink-0 text-[11px] font-semibold text-zinc-400">{p === "SUPERADMIN" ? "ADMIN" : p}</span>
+                            <span className="ml-auto shrink-0 text-xs tabular-nums text-zinc-400">{jam(l.created_at)}</span>
+                          </span>
+                          <span className="mt-0.5 line-clamp-2 block text-sm text-zinc-700">{l.deskripsi || l.aksi}</span>
+                          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${
+                                l.status === "GAGAL" || l.status === "DITOLAK" ? "bg-red-600 text-white" : WARNA_AKSI[kataAksi] || "bg-amber-50 text-amber-800"
+                              }`}
+                            >
+                              {l.status === "GAGAL" && !/GAGAL/.test(l.aksi) ? `${l.aksi} GAGAL` : l.aksi}
+                            </span>
+                            {l.modul ? <span className="text-[11px] text-zinc-500">{l.modul}</span> : null}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+
+          {!habis ? (
+            <button
+              type="button"
+              onClick={() => muat(true, logs.length)}
+              disabled={loadingMore}
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white text-sm font-semibold text-zinc-700 shadow-sm hover:bg-zinc-50 disabled:opacity-60"
+            >
+              {loadingMore ? <Loader2 size={16} className="animate-spin" /> : null}
+              Muat lebih banyak
+            </button>
+          ) : null}
+        </div>
+      )}
+
+      <p className="px-1 pt-2 text-xs leading-5 text-zinc-500">
+        Riwayat 30 hari terakhir tampil di atas. Riwayat yang lebih lama masih tersimpan sampai 3 bulan di Arsip, lalu terhapus otomatis.
+      </p>
+
+      {dilihat ? <DetailLog log={dilihat} onClose={() => setDilihat(null)} /> : null}
+    </main>
   );
 }
 
-/* =========================================================
-   AUDIT LOG CARD
-========================================================= */
-
-function AuditLogCard({ log, onView }) {
-  const name =
-    log.pengguna?.pegawai?.nama ||
-    log.pengguna?.username ||
-    "Pengguna tidak diketahui";
-
-  const role = log.pengguna?.role || "-";
-
-  return (
-    <button
-      type="button"
-      onClick={onView}
-      className="group w-full rounded-2xl border border-zinc-200 bg-white p-4 text-left transition hover:border-zinc-300 hover:shadow-sm"
-    >
-      <div className="flex gap-3">
-        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
-          <Activity size={17} />
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-zinc-900">{name}</span>
-                <RoleBadge role={role} />
-                <StatusBadge status={log.status} />
-              </div>
-
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
-                <span>{formatDateTime(log.created_at)}</span>
-                <span>•</span>
-                <span>{log.modul || "-"}</span>
-              </div>
-            </div>
-
-            <span className="shrink-0 text-xs font-medium text-zinc-400 transition group-hover:text-zinc-700">
-              Detail
-            </span>
-          </div>
-
-          <div className="mt-3">
-            <div className="text-sm font-semibold text-zinc-800">
-              {log.aksi || "Aktivitas"}
-            </div>
-
-            {log.deskripsi && (
-              <p className="mt-1 line-clamp-2 text-sm leading-5 text-zinc-500">
-                {log.deskripsi}
-              </p>
-            )}
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {log.objek_tipe && <MetaBadge>{log.objek_tipe}</MetaBadge>}
-
-            {log.perangkat?.nama_perangkat && (
-              <MetaBadge icon={<Smartphone size={12} />}>
-                {log.perangkat.nama_perangkat}
-              </MetaBadge>
-            )}
-
-            {log.ip_address && (
-              <MetaBadge icon={<Globe size={12} />}>
-                {String(log.ip_address)}
-              </MetaBadge>
-            )}
-          </div>
-        </div>
-      </div>
-    </button>
-  );
-}
-
-/* =========================================================
-   DETAIL MODAL
-========================================================= */
-
-function AuditLogDetail({ log, onClose }) {
-  const name =
-    log.pengguna?.pegawai?.nama ||
-    log.pengguna?.username ||
-    "Pengguna tidak diketahui";
+function DetailLog({ log, onClose }) {
+  const objek = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+  const sebelum = objek(log.data_sebelum);
+  const sesudah = objek(log.data_sesudah);
+  const kunci = [...new Set([...Object.keys(sebelum), ...Object.keys(sesudah)])].filter((k) => !["id", "created_at", "updated_at"].includes(k) || log.aksi !== "UBAH");
+  const dev = log.perangkat;
+  const IkonDev = IKON_PERANGKAT[dev?.jenis_perangkat] || Laptop;
+  const p = String(log.peran || (log.nama_pengguna ? "" : "SISTEM")).toUpperCase();
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px]"
-      onClick={onClose}
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-zinc-950/50 backdrop-blur-sm sm:items-center sm:p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <LapisKembali tutup={onClose} />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="audit-detail-title"
-        className="max-h-[92vh] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-start justify-between border-b border-zinc-200 px-4 py-4 sm:px-5">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
-              <Activity size={17} />
-            </div>
-
-            <div>
-              <h2
-                id="audit-detail-title"
-                className="font-semibold text-zinc-900"
-              >
-                Detail Aktivitas
-              </h2>
-              <p className="text-xs text-zinc-400">
-                {formatDateTime(log.created_at)}
-              </p>
-            </div>
+      <div className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
+        <div className="flex items-start gap-3 border-b border-zinc-100 py-3 pl-5 pr-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-bold text-zinc-900">{log.deskripsi || log.aksi}</p>
+            <p className="text-xs text-zinc-500">{tanggalPanjang(log.created_at)}</p>
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup detail"
-            className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-          >
-            <X size={18} />
+          <button type="button" onClick={onClose} aria-label="Tutup" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100">
+            <X size={20} />
           </button>
         </div>
 
-        <div className="max-h-[calc(92vh-73px)] overflow-y-auto p-4 sm:p-5">
-          <div className="space-y-5">
-            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-semibold text-zinc-900">
-                  {log.aksi || "Aktivitas"}
-                </h3>
-                <StatusBadge status={log.status} />
-              </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+          <dl className="grid grid-cols-2 gap-2 text-sm">
+            <Info label="Oleh" nilai={`${log.nama_pengguna || "Tidak diketahui"}${p ? ` (${p === "SUPERADMIN" ? "ADMIN" : p})` : ""}`} penuh />
+            <Info label="Aktivitas" nilai={log.status === "GAGAL" ? `${log.aksi} (gagal)` : log.aksi} />
+            <Info label="Modul" nilai={log.modul || "-"} />
+            {log.jumlah > 1 ? <Info label="Jumlah baris" nilai={Number(log.jumlah).toLocaleString("id-ID")} /> : null}
+            {log.ip_address ? <Info label="IP" nilai={String(log.ip_address)} /> : null}
+          </dl>
 
-              <p className="mt-2 text-sm leading-6 text-zinc-600">
-                {log.deskripsi || "Tidak ada deskripsi aktivitas."}
-              </p>
+          {dev ? (
+            <div className="flex items-center gap-3 rounded-xl bg-zinc-50 p-3">
+              <IkonDev size={18} className="shrink-0 text-zinc-500" />
+              <span className="min-w-0 text-sm">
+                <span className="block truncate font-semibold text-zinc-900">{dev.nama_perangkat || "Perangkat"}</span>
+                <span className="block truncate text-xs text-zinc-500">{[dev.platform, dev.browser].filter(Boolean).join(" · ")}</span>
+              </span>
             </div>
+          ) : log.user_agent ? (
+            <p className="break-words rounded-xl bg-zinc-50 p-3 text-xs text-zinc-500">{log.user_agent}</p>
+          ) : null}
 
+          {kunci.length ? (
             <section>
-              <SectionTitle>Pengguna</SectionTitle>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <DetailItem label="Nama" value={name} />
-                <DetailItem
-                  label="Username"
-                  value={log.pengguna?.username || "-"}
-                />
-                <DetailItem label="Role" value={log.pengguna?.role || "-"} />
-                <DetailItem
-                  label="NIP"
-                  value={log.pengguna?.pegawai?.nip || "-"}
-                />
-                <DetailItem
-                  label="Jabatan"
-                  value={log.pengguna?.pegawai?.jabatan || "-"}
-                />
-              </div>
+              <h3 className="mb-2 text-sm font-bold text-zinc-900">{log.aksi === "UBAH" ? "Yang diubah" : "Data"}</h3>
+              <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200">
+                {kunci.map((k) => (
+                  <li key={k} className="px-3 py-2">
+                    <p className="text-xs font-semibold text-zinc-500">{labelKolom(k)}</p>
+                    {log.aksi === "UBAH" ? (
+                      <p className="mt-0.5 break-words text-sm">
+                        <span className="text-zinc-400 line-through">{nilaiTampil(sebelum[k])}</span>
+                        <span className="mx-1.5 text-zinc-400">→</span>
+                        <span className="font-medium text-zinc-900">{nilaiTampil(sesudah[k])}</span>
+                      </p>
+                    ) : (
+                      <p className="mt-0.5 break-words text-sm text-zinc-800">{nilaiTampil(k in sesudah ? sesudah[k] : sebelum[k])}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </section>
-
-            <section>
-              <SectionTitle>Aktivitas</SectionTitle>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <DetailItem label="Modul" value={log.modul || "-"} />
-                <DetailItem label="Aksi" value={log.aksi || "-"} />
-                <DetailItem label="Objek" value={log.objek_tipe || "-"} />
-                <DetailItem label="ID Objek" value={log.objek_id || "-"} />
-              </div>
-            </section>
-
-            <section>
-              <SectionTitle>Perangkat & Koneksi</SectionTitle>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <DetailItem
-                  label="Perangkat"
-                  value={log.perangkat?.nama_perangkat || "-"}
-                />
-                <DetailItem
-                  label="Jenis"
-                  value={log.perangkat?.jenis_perangkat || "-"}
-                />
-                <DetailItem
-                  label="Platform"
-                  value={log.perangkat?.platform || "-"}
-                />
-                <DetailItem
-                  label="Browser"
-                  value={log.perangkat?.browser || "-"}
-                />
-                <DetailItem
-                  label="IP Address"
-                  value={log.ip_address ? String(log.ip_address) : "-"}
-                />
-                <DetailItem
-                  label="Waktu"
-                  value={formatDateTime(log.created_at)}
-                />
-              </div>
-            </section>
-
-            {(log.data_sebelum || log.data_sesudah) && (
-              <section>
-                <SectionTitle>Perubahan Data</SectionTitle>
-                <div className="space-y-3">
-                  {log.data_sebelum && (
-                    <JsonBox label="Data Sebelum" data={log.data_sebelum} />
-                  )}
-                  {log.data_sesudah && (
-                    <JsonBox label="Data Sesudah" data={log.data_sesudah} />
-                  )}
-                </div>
-              </section>
-            )}
-
-            {log.user_agent && (
-              <section>
-                <SectionTitle>User Agent</SectionTitle>
-                <div className="break-all rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs leading-5 text-zinc-500">
-                  {log.user_agent}
-                </div>
-              </section>
-            )}
-          </div>
+          ) : log.jumlah > 1 ? (
+            <p className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-600">Perubahan banyak baris sekaligus (misalnya unggah atau impor), rincian per baris tidak disimpan.</p>
+          ) : null}
         </div>
       </div>
     </div>
   );
 }
 
-/* =========================================================
-   SUMMARY CARD
-========================================================= */
-
-function SummaryCard({ icon, label, value }) {
+function Info({ label, nilai, penuh = false }) {
   return (
-    <div className="rounded-2xl border border-zinc-200 bg-white p-4">
-      <div className="flex items-center gap-2 text-zinc-400">
-        {icon}
-        <span className="text-xs">{label}</span>
-      </div>
-      <div className="mt-2 text-xl font-bold text-zinc-900">{value}</div>
+    <div className={`min-w-0 rounded-xl bg-zinc-50 px-3 py-2 ${penuh ? "col-span-2" : ""}`}>
+      <dt className="text-xs text-zinc-500">{label}</dt>
+      <dd className="mt-0.5 break-words font-semibold text-zinc-900">{nilai}</dd>
     </div>
   );
-}
-
-/* =========================================================
-   DETAIL ITEM
-========================================================= */
-
-function DetailItem({ label, value }) {
-  return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-3">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">
-        {label}
-      </div>
-      <div className="mt-1 break-words text-sm font-medium text-zinc-800">
-        {value}
-      </div>
-    </div>
-  );
-}
-
-/* =========================================================
-   SECTION TITLE
-========================================================= */
-
-function SectionTitle({ children }) {
-  return (
-    <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-      {children}
-    </div>
-  );
-}
-
-/* =========================================================
-   META BADGE
-========================================================= */
-
-function MetaBadge({ children, icon }) {
-  return (
-    <span className="inline-flex max-w-full items-center gap-1 rounded-lg bg-zinc-100 px-2 py-1 text-[11px] text-zinc-500">
-      {icon}
-      <span className="truncate">{children}</span>
-    </span>
-  );
-}
-
-/* =========================================================
-   ROLE BADGE
-========================================================= */
-
-function RoleBadge({ role }) {
-  return (
-    <span className="rounded-lg bg-zinc-100 px-2 py-1 text-[10px] font-semibold text-zinc-600">
-      {role || "-"}
-    </span>
-  );
-}
-
-/* =========================================================
-   STATUS BADGE
-========================================================= */
-
-function StatusBadge({ status }) {
-  const success = status === "BERHASIL";
-  const failed = status === "GAGAL";
-
-  return (
-    <span
-      className={`rounded-lg px-2 py-1 text-[10px] font-semibold ${
-        success
-          ? "bg-emerald-50 text-emerald-700"
-          : failed
-            ? "bg-red-50 text-red-700"
-            : "bg-zinc-100 text-zinc-600"
-      }`}
-    >
-      {success ? "Berhasil" : failed ? "Gagal" : status || "Tidak diketahui"}
-    </span>
-  );
-}
-
-/* =========================================================
-   JSON BOX
-========================================================= */
-
-function JsonBox({ label, data }) {
-  return (
-    <div>
-      <div className="mb-1 text-xs font-medium text-zinc-500">{label}</div>
-      <pre className="max-h-64 overflow-auto rounded-xl border border-zinc-200 bg-zinc-950 p-3 text-xs leading-5 text-zinc-200">
-        {JSON.stringify(data, null, 2)}
-      </pre>
-    </div>
-  );
-}
-
-/* =========================================================
-   LOADING
-========================================================= */
-
-function LoadingLogs() {
-  return (
-    <div className="space-y-3">
-      {Array.from({ length: 5 }).map((_, index) => (
-        <div
-          key={index}
-          className="h-32 animate-pulse rounded-2xl border border-zinc-200 bg-zinc-100"
-        />
-      ))}
-    </div>
-  );
-}
-
-/* =========================================================
-   EMPTY STATE
-========================================================= */
-
-function EmptyState({ hasFilter }) {
-  return (
-    <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-5 py-12 text-center">
-      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-100 text-zinc-400">
-        <Activity size={20} />
-      </div>
-      <h3 className="mt-3 text-sm font-semibold text-zinc-800">
-        {hasFilter ? "Data tidak ditemukan" : "Belum ada aktivitas"}
-      </h3>
-      <p className="mt-1 text-xs text-zinc-500">
-        {hasFilter
-          ? "Coba ubah kata pencarian atau filter."
-          : "Audit Log untuk unit ini belum memiliki data."}
-      </p>
-    </div>
-  );
-}
-
-/* =========================================================
-   DATE FORMAT
-========================================================= */
-
-function formatDateTime(value) {
-  if (!value) return "-";
-
-  try {
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) return String(value);
-
-    return new Intl.DateTimeFormat("id-ID", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    }).format(date);
-  } catch {
-    return String(value);
-  }
 }

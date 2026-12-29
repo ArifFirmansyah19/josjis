@@ -115,8 +115,8 @@ export function BukaBlokirProvider({ children }) {
             setJumlahTersimpan(total);
             setPesan(
               urutan.dari > 1
-                ? `${total} blokiran masuk ke List Pembukaan Blokir.`
-                : `Blokiran ${row.nama_debitur} masuk ke List Pembukaan Blokir.`,
+                ? `${total} blokiran masuk ke Blokiran Pinjaman.`
+                : `Blokiran ${row.nama_debitur} masuk ke Blokiran Pinjaman.`,
             );
             lanjut();
           }}

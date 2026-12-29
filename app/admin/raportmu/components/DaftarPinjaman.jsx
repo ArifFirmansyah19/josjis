@@ -11,7 +11,7 @@ import ProsesTerpilih from "@/components/admin/ProsesTerpilih";
 import { JENIS_ADVIS, JENIS_ADVIS_MKS } from "@/lib/advis-titipan";
 import { BukaBlokirProvider, TombolBukaBlokir, useBukaBlokir } from "@/components/admin/BukaBlokir";
 
-// data untuk formulir buka blokir (List Pembukaan Blokir)
+// data untuk formulir buka blokir (Blokiran Pinjaman)
 const untukBlokir = (b) => ({
   nama: b.nama,
   norekPinjaman: b.rekening,
@@ -451,11 +451,11 @@ function IsiDaftarPinjaman({ raport, tempo = false, pribadi = false, onAdvis }) 
                   const pilih = semua.filter((b) => dipilih.has(b.key));
                   const belum = pilih.filter((b) => !blokir.terbuka[String(b.rekening ?? "").trim()]);
                   if (!belum.length) {
-                    window.alert("Semua debitur yang dipilih sudah ada di List Pembukaan Blokir.");
+                    window.alert("Semua debitur yang dipilih sudah ada di Blokiran Pinjaman.");
                     return;
                   }
                   if (belum.length < pilih.length) {
-                    window.alert(`${pilih.length - belum.length} debitur sudah ada di List Pembukaan Blokir dan dilewati.`);
+                    window.alert(`${pilih.length - belum.length} debitur sudah ada di Blokiran Pinjaman dan dilewati.`);
                   }
                   blokir.bukaBanyak(belum.map(untukBlokir));
                 },

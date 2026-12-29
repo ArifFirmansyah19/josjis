@@ -416,43 +416,37 @@ export default function KelolaPdfPage() {
   }
 
   return (
-    <div className="min-h-full space-y-5 pb-10">
-      <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-900 text-white">
-              <FileText className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold text-zinc-900">Kelola PDF</h1>
-            </div>
-          </div>
-          {(files.length > 0 || pages.length > 0) && (
-            <button
-              type="button"
-              onClick={resetWorkspace}
-              disabled={loading}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 disabled:opacity-50"
-            >
-              <X className="h-4 w-4" />
-              Bersihkan
-            </button>
-          )}
+    <div className="mx-auto min-h-full w-full max-w-5xl space-y-4 pb-20 md:pb-10">
+      <header className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold text-zinc-900 sm:text-2xl">Kelola PDF</h1>
+          <p className="text-sm text-zinc-500">Semua diproses di perangkat Anda, file tidak diunggah ke server</p>
         </div>
-      </div>
+        {(files.length > 0 || pages.length > 0) && (
+          <button
+            type="button"
+            onClick={resetWorkspace}
+            disabled={loading}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-semibold text-zinc-600 shadow-sm hover:bg-zinc-50 disabled:opacity-50"
+          >
+            <X className="h-4 w-4" />
+            Bersihkan
+          </button>
+        )}
+      </header>
       <ModeSelector mode={mode} onChange={changeMode} />
       {message && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-700">
+        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           {message}
         </div>
       )}
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </div>
       )}
       {loading && progress && (
-        <div className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-600">
+        <div className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-600">
           <Loader2 className="h-4 w-4 animate-spin" />
           {progress}
         </div>
@@ -534,12 +528,13 @@ export default function KelolaPdfPage() {
           }
         />
       )}
-      <div className="flex justify-end">
+      {/* tombol proses: menempel di bawah layar HP, di kanan pada laptop */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 p-3 backdrop-blur md:static md:flex md:justify-end md:border-0 md:bg-transparent md:p-0">
         <button
           type="button"
           onClick={processCurrentMode}
           disabled={loading || !files.length}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-zinc-900 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-zinc-300 md:w-auto"
         >
           {loading ? (
             <>

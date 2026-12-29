@@ -240,7 +240,7 @@ function DaftarBlokir({ unit }) {
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium text-emerald-100/80">{unit.name}</p>
-            <h1 className="text-xl font-bold tracking-tight">List Pembukaan Blokir</h1>
+            <h1 className="text-xl font-bold tracking-tight">Blokiran Pinjaman</h1>
           </div>
           <button
             type="button"
@@ -632,7 +632,7 @@ function KirimFoto({ baris, unitNama, onClose }) {
           <div ref={tabel} className="inline-block min-w-full bg-white p-3">
             <div className="mb-2 flex items-end justify-between gap-4 border-b border-zinc-200 pb-2">
               <div>
-                <div className="text-sm font-semibold text-zinc-900">List Pembukaan Blokir</div>
+                <div className="text-sm font-semibold text-zinc-900">Blokiran Pinjaman</div>
                 <div className="text-xs text-zinc-600">
                   {unitNama} • SGP {sgp}
                 </div>

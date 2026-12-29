@@ -1,25 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  KeyRound,
-  Plus,
-  Search,
-  RefreshCw,
-  LockKeyhole,
-  UnlockKeyhole,
-  Eye,
-  EyeOff,
+  AlertTriangle,
+  Check,
+  ChevronDown,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  LockKeyhole,
+  MoreVertical,
   Pencil,
-  Trash2,
-  X,
+  Plus,
+  RefreshCw,
+  Search,
   ShieldCheck,
-  AlertTriangle,
-  Globe,
+  Trash2,
+  UnlockKeyhole,
   UserRound,
-  Check,
+  X,
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
@@ -144,6 +146,35 @@ function formatDate(value) {
   });
 }
 
+function hostOf(url) {
+  try {
+    return new URL(url).host.replace(/^www\./, "");
+  } catch {
+    return url || "";
+  }
+}
+
+const WARNA_AVATAR = ["bg-teal-100 text-teal-800", "bg-indigo-100 text-indigo-800", "bg-amber-100 text-amber-800", "bg-sky-100 text-sky-800", "bg-rose-100 text-rose-800", "bg-lime-100 text-lime-800", "bg-violet-100 text-violet-800"];
+function warnaAvatar(nama) {
+  let n = 0;
+  for (const c of nama || "") n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return WARNA_AVATAR[n % WARNA_AVATAR.length];
+}
+
+function waktuRelatif(value) {
+  if (!value) return "-";
+  const menit = Math.round((Date.now() - new Date(value).getTime()) / 60000);
+  if (menit < 1) return "baru saja";
+  if (menit < 60) return `${menit} menit lalu`;
+  const jam = Math.round(menit / 60);
+  if (jam < 24) return `${jam} jam lalu`;
+  const hari = Math.round(jam / 24);
+  if (hari < 7) return `${hari} hari lalu`;
+  return formatDate(value);
+}
+
+const KUNCI_OTOMATIS_MS = 10 * 60 * 1000; // brankas terkunci sendiri setelah 10 menit tidak dipakai
+
 export default function AccountPage() {
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -151,38 +182,37 @@ export default function AccountPage() {
   const [query, setQuery] = useState("");
   const [masterPassword, setMasterPassword] = useState("");
   const [masterInput, setMasterInput] = useState("");
-  const [vaultOpen, setVaultOpen] = useState(false);
-  const [showMasterInput, setShowMasterInput] = useState(false);
+  const [showMaster, setShowMaster] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+  const vaultOpen = Boolean(masterPassword);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [showFormPassword, setShowFormPassword] = useState(false);
 
   const [revealed, setRevealed] = useState({});
   const [visiblePasswords, setVisiblePasswords] = useState({});
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
+  const [menuId, setMenuId] = useState(null);
+  const [toast, setToast] = useState(null); // { teks, galat }
+  const [infoOpen, setInfoOpen] = useState(false);
+  const toastTimer = useRef(null);
+  const terakhirAktif = useRef(Date.now());
 
-  const notify = useCallback((message) => {
-    setNotice(message);
-    setError("");
+  const tampilkan = useCallback((teks, galat = false) => {
+    window.clearTimeout(toastTimer.current);
+    setToast({ teks, galat });
+    toastTimer.current = window.setTimeout(() => setToast(null), galat ? 5000 : 2500);
   }, []);
-
-  const reportError = useCallback((message) => {
-    setError(message);
-    setNotice("");
-  }, []);
+  const notify = useCallback((m) => tampilkan(m), [tampilkan]);
+  const reportError = useCallback((m) => tampilkan(m, true), [tampilkan]);
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
-    setError("");
-
     const { data, error: queryError } = await supabase
       .from(TABLE)
-      .select(
-        "id, nama_aplikasi, url_aplikasi, username, secret_ciphertext, secret_salt, secret_iv, created_at, updated_at",
-      )
-      .order("updated_at", { ascending: false });
+      .select("id, nama_aplikasi, url_aplikasi, username, secret_ciphertext, secret_salt, secret_iv, created_at, updated_at")
+      .order("nama_aplikasi", { ascending: true });
 
     if (queryError) {
       reportError(`Gagal mengambil data brankas: ${queryError.message}`);
@@ -190,7 +220,6 @@ export default function AccountPage() {
     } else {
       setAccounts(data || []);
     }
-
     setLoading(false);
   }, [reportError]);
 
@@ -198,39 +227,149 @@ export default function AccountPage() {
     loadAccounts();
   }, [loadAccounts]);
 
+  const lockVault = useCallback(
+    (pesan = "Brankas dikunci.") => {
+      setMasterPassword("");
+      setMasterInput("");
+      setRevealed({});
+      setVisiblePasswords({});
+      setFormOpen(false);
+      setEditing(null);
+      setForm({ ...EMPTY_FORM });
+      setMenuId(null);
+      if (pesan) notify(pesan);
+    },
+    [notify],
+  );
+
+  // kunci otomatis bila tidak ada sentuhan/ketikan selama 10 menit atau tab disembunyikan lama
+  useEffect(() => {
+    if (!vaultOpen) return undefined;
+    terakhirAktif.current = Date.now();
+    const aktif = () => {
+      terakhirAktif.current = Date.now();
+    };
+    const cek = () => {
+      if (Date.now() - terakhirAktif.current > KUNCI_OTOMATIS_MS) lockVault("Brankas terkunci otomatis karena 10 menit tidak dipakai.");
+    };
+    const peristiwa = ["pointerdown", "keydown", "scroll"];
+    peristiwa.forEach((e) => window.addEventListener(e, aktif, { passive: true }));
+    document.addEventListener("visibilitychange", cek);
+    const timer = window.setInterval(cek, 30_000);
+    return () => {
+      peristiwa.forEach((e) => window.removeEventListener(e, aktif));
+      document.removeEventListener("visibilitychange", cek);
+      window.clearInterval(timer);
+    };
+  }, [vaultOpen, lockVault]);
+
+  useEffect(() => {
+    if (!menuId) return undefined;
+    const tutup = () => setMenuId(null);
+    window.addEventListener("pointerdown", tutup);
+    return () => window.removeEventListener("pointerdown", tutup);
+  }, [menuId]);
+
   const filteredAccounts = useMemo(() => {
     const keyword = query.trim().toLowerCase();
-
     if (!keyword) return accounts;
-
     return accounts.filter((item) =>
-      [item.nama_aplikasi, item.url_aplikasi, item.username].some((value) =>
-        (value || "").toLowerCase().includes(keyword),
-      ),
+      [item.nama_aplikasi, item.url_aplikasi, item.username].some((value) => (value || "").toLowerCase().includes(keyword)),
     );
   }, [accounts, query]);
 
-  function openAddForm() {
-    if (!vaultOpen) {
-      reportError("Buka brankas terlebih dahulu.");
+  async function unlockVault(event) {
+    event.preventDefault();
+    const calon = masterInput;
+    if (!calon.trim()) {
+      reportError("Masukkan master password terlebih dahulu.");
       return;
     }
 
+    setUnlocking(true);
+    try {
+      // cocokkan dengan data yang ada; satu saja berhasil dibuka berarti master password benar
+      const contoh = accounts.filter((a) => a.secret_ciphertext).slice(0, 5);
+      if (contoh.length) {
+        const hasil = await Promise.allSettled(contoh.map((a) => decryptPassword(a, calon)));
+        if (!hasil.some((h) => h.status === "fulfilled")) {
+          reportError("Master password salah. Coba lagi.");
+          return;
+        }
+      }
+      setMasterPassword(calon);
+      setMasterInput("");
+      setShowMaster(false);
+      setRevealed({});
+      setVisiblePasswords({});
+      notify("Brankas terbuka.");
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
+  async function ambilPassword(item) {
+    if (revealed[item.id] !== undefined) return revealed[item.id];
+    const password = await decryptPassword(item, masterPassword);
+    setRevealed((p) => ({ ...p, [item.id]: password }));
+    return password;
+  }
+
+  async function revealPassword(item) {
+    if (!vaultOpen) return;
+    if (visiblePasswords[item.id]) {
+      setVisiblePasswords((p) => ({ ...p, [item.id]: false }));
+      return;
+    }
+    try {
+      await ambilPassword(item);
+      setVisiblePasswords((p) => ({ ...p, [item.id]: true }));
+    } catch {
+      reportError("Password tidak bisa dibuka. Mungkin disimpan dengan master password lain.");
+    }
+  }
+
+  async function copyText(value, label) {
+    try {
+      await navigator.clipboard.writeText(value || "");
+      notify(`${label} disalin.`);
+    } catch {
+      reportError("Gagal menyalin. Pastikan halaman dibuka melalui HTTPS.");
+    }
+  }
+
+  async function copyPassword(item) {
+    if (!vaultOpen) {
+      reportError("Buka brankas dulu untuk menyalin password.");
+      return;
+    }
+    try {
+      const password = await ambilPassword(item);
+      await copyText(password, "Password");
+    } catch {
+      reportError("Password tidak bisa dibuka. Mungkin disimpan dengan master password lain.");
+    }
+  }
+
+  function openAddForm() {
+    if (!vaultOpen) {
+      reportError("Buka brankas dulu untuk menambah aplikasi.");
+      return;
+    }
     setEditing(null);
     setForm({ ...EMPTY_FORM });
+    setShowFormPassword(false);
     setFormOpen(true);
-    setError("");
   }
 
   async function openEditForm(item) {
+    setMenuId(null);
     if (!vaultOpen) {
-      reportError("Buka brankas terlebih dahulu.");
+      reportError("Buka brankas dulu untuk mengubah aplikasi.");
       return;
     }
-
     try {
-      const password = await decryptPassword(item, masterPassword);
-
+      const password = await ambilPassword(item);
       setEditing(item);
       setForm({
         nama_aplikasi: item.nama_aplikasi || "",
@@ -238,36 +377,28 @@ export default function AccountPage() {
         username: item.username || "",
         password,
       });
+      setShowFormPassword(false);
       setFormOpen(true);
-      setError("");
     } catch {
-      reportError(
-        "Password tidak dapat dibuka. Master password mungkin salah atau data enkripsi tidak valid.",
-      );
+      reportError("Password tidak bisa dibuka. Mungkin disimpan dengan master password lain.");
     }
   }
 
   async function saveAccount(event) {
     event.preventDefault();
-
-    if (!vaultOpen || !masterPassword) {
+    if (!vaultOpen) {
       reportError("Buka brankas terlebih dahulu.");
       return;
     }
-
     if (!form.nama_aplikasi.trim() || !form.username.trim() || !form.password) {
       reportError("Nama aplikasi, username, dan password wajib diisi.");
       return;
     }
 
     setSaving(true);
-    setError("");
-
     try {
       const url = normalizeUrl(form.url_aplikasi);
-
       const encrypted = await encryptPassword(form.password, masterPassword);
-
       const payload = {
         nama_aplikasi: form.nama_aplikasi.trim(),
         url_aplikasi: url,
@@ -276,31 +407,23 @@ export default function AccountPage() {
         updated_at: new Date().toISOString(),
       };
 
-      let result;
+      const result = editing
+        ? await supabase.from(TABLE).update(payload).eq("id", editing.id)
+        : await supabase.from(TABLE).insert(payload);
+      if (result.error) throw result.error;
 
       if (editing) {
-        result = await supabase
-          .from(TABLE)
-          .update(payload)
-          .eq("id", editing.id);
-      } else {
-        // user_id sengaja tidak diisi karena autentikasi belum diterapkan.
-        result = await supabase.from(TABLE).insert(payload);
+        setRevealed((p) => {
+          const next = { ...p };
+          delete next[editing.id];
+          return next;
+        });
       }
-
-      if (result.error) {
-        throw result.error;
-      }
-
       setFormOpen(false);
       setEditing(null);
       setForm({ ...EMPTY_FORM });
       await loadAccounts();
-      notify(
-        editing
-          ? "Data aplikasi berhasil diperbarui."
-          : "Aplikasi berhasil ditambahkan.",
-      );
+      notify(editing ? "Perubahan disimpan." : "Aplikasi ditambahkan.");
     } catch (err) {
       reportError(err.message || "Gagal menyimpan data aplikasi.");
     } finally {
@@ -309,819 +432,409 @@ export default function AccountPage() {
   }
 
   async function removeAccount(item) {
+    setMenuId(null);
     if (!vaultOpen) {
-      reportError("Buka brankas terlebih dahulu.");
+      reportError("Buka brankas dulu untuk menghapus aplikasi.");
       return;
     }
-
-    const confirmed = window.confirm(
-      `Hapus data aplikasi "${item.nama_aplikasi}"? Tindakan ini tidak dapat dibatalkan.`,
-    );
-
+    const confirmed = window.confirm(`Hapus "${item.nama_aplikasi}" dari brankas? Data yang dihapus tidak bisa dikembalikan.`);
     if (!confirmed) return;
 
-    const { error: deleteError } = await supabase
-      .from(TABLE)
-      .delete()
-      .eq("id", item.id);
-
+    const { error: deleteError } = await supabase.from(TABLE).delete().eq("id", item.id);
     if (deleteError) {
-      reportError(`Gagal menghapus data: ${deleteError.message}`);
+      reportError(`Gagal menghapus: ${deleteError.message}`);
       return;
     }
-
-    setRevealed((previous) => {
-      const next = { ...previous };
+    setRevealed((p) => {
+      const next = { ...p };
       delete next[item.id];
       return next;
     });
-
     await loadAccounts();
-    notify("Data aplikasi berhasil dihapus.");
+    notify("Aplikasi dihapus dari brankas.");
   }
 
-  async function revealPassword(item) {
-    if (!vaultOpen) {
-      reportError("Buka brankas terlebih dahulu.");
-      return;
-    }
-
-    if (revealed[item.id] !== undefined) {
-      setVisiblePasswords((previous) => ({
-        ...previous,
-        [item.id]: !previous[item.id],
-      }));
-      return;
-    }
-
-    try {
-      const password = await decryptPassword(item, masterPassword);
-
-      setRevealed((previous) => ({
-        ...previous,
-        [item.id]: password,
-      }));
-
-      setVisiblePasswords((previous) => ({
-        ...previous,
-        [item.id]: true,
-      }));
-
-      setError("");
-    } catch {
-      reportError(
-        "Gagal mendekripsi password. Periksa master password atau integritas data.",
-      );
-    }
-  }
-
-  async function copyText(value, label) {
-    try {
-      await navigator.clipboard.writeText(value || "");
-      notify(`${label} berhasil disalin.`);
-    } catch {
-      reportError(
-        "Gagal menyalin. Pastikan halaman dibuka melalui HTTPS atau localhost.",
-      );
-    }
-  }
-
-  function unlockVault(event) {
-    event.preventDefault();
-
-    if (!masterInput.trim()) {
-      reportError("Masukkan master password terlebih dahulu.");
-      return;
-    }
-
-    setMasterPassword(masterInput);
-    setMasterInput("");
-    setVaultOpen(true);
-    setShowMasterInput(false);
-    setRevealed({});
-    setVisiblePasswords({});
-    setError("");
-    notify("Brankas dibuka. Password akan diverifikasi saat kamu membukanya.");
-  }
-
-  function lockVault() {
-    setVaultOpen(false);
-    setMasterPassword("");
-    setMasterInput("");
-    setRevealed({});
-    setVisiblePasswords({});
-    setFormOpen(false);
-    setEditing(null);
-    setForm({ ...EMPTY_FORM });
-    notify(
-      "Brankas dikunci. Password yang dibuka telah dihapus dari tampilan.",
-    );
-  }
+  const ubahForm = (kolom) => (event) => setForm((p) => ({ ...p, [kolom]: event.target.value }));
+  const inputKelas =
+    "w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-base outline-none transition focus:border-teal-600 focus:ring-2 focus:ring-teal-100 sm:text-sm";
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-6 text-slate-800 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-7xl space-y-6">
-        {/* Header */}
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-sm font-medium text-blue-700">
-              <KeyRound size={17} />
-              OPERASIONAL / ACCOUNT
-            </div>
+    <div className="mx-auto max-w-5xl space-y-4 pb-24 text-zinc-800 md:pb-6">
+      {/* Judul */}
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">Account Vault</h1>
+          <p className="text-sm text-zinc-500">
+            {loading ? "Memuat..." : `${accounts.length.toLocaleString("id-ID")} akun aplikasi tersimpan`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={loadAccounts}
+          disabled={loading}
+          aria-label="Muat ulang daftar"
+          className="flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 shadow-sm transition hover:bg-zinc-50 disabled:opacity-50"
+        >
+          <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
+        </button>
+      </div>
 
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-              Account Vault
-            </h1>
-
+      {/* Brankas */}
+      {vaultOpen ? (
+        <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 pl-4">
+          <ShieldCheck size={22} className="shrink-0 text-emerald-700" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold text-emerald-900">Brankas terbuka</p>
+            <p className="text-xs text-emerald-800">Terkunci sendiri setelah 10 menit tidak dipakai.</p>
           </div>
-
           <button
             type="button"
-            onClick={loadAccounts}
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:bg-slate-100 disabled:opacity-50"
+            onClick={() => lockVault()}
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white transition hover:bg-zinc-700"
           >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-            Refresh
+            <LockKeyhole size={16} />
+            Kunci
           </button>
         </div>
-
-        {/* Notice */}
-        <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-          <AlertTriangle size={21} className="mt-0.5 shrink-0 text-amber-700" />
-          <div className="text-sm leading-6 text-amber-900">
-            <p className="font-semibold">
-              Mode pengembangan — akses belum dibatasi
-            </p>
-            <p className="mt-1">
-              Jangan simpan kredensial kantor yang asli sebelum autentikasi dan
-              kebijakan keamanan database diterapkan. Username masih tersimpan
-              sebagai teks biasa; password dienkripsi di browser. Enkripsi
-              browser tidak menggantikan pembatasan akses database.
-            </p>
-          </div>
-        </div>
-
-        {/* Feedback */}
-        {notice && (
-          <div
-            role="status"
-            className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
-          >
-            <Check size={18} className="mt-0.5 shrink-0" />
-            <span>{notice}</span>
-            <button
-              type="button"
-              onClick={() => setNotice("")}
-              className="ml-auto"
-              aria-label="Tutup pesan"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        )}
-
-        {error && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
-          >
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => setError("")}
-              className="ml-auto"
-              aria-label="Tutup pesan"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        )}
-
-        {/* Vault status */}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-slate-500">
-                Total aplikasi
-              </p>
-              <div className="rounded-xl bg-blue-50 p-2.5 text-blue-700">
-                <Globe size={20} />
-              </div>
+      ) : (
+        <form onSubmit={unlockVault} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white">
+              <LockKeyhole size={19} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-zinc-900">Brankas terkunci</p>
+              <p className="text-xs text-zinc-500">Masukkan master password untuk melihat, menyalin, dan menambah password.</p>
             </div>
-            <p className="mt-3 text-3xl font-bold text-slate-900">
-              {accounts.length}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Data di tabel account_vault
-            </p>
           </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-slate-500">
-                Hasil pencarian
-              </p>
-              <div className="rounded-xl bg-violet-50 p-2.5 text-violet-700">
-                <Search size={20} />
-              </div>
-            </div>
-            <p className="mt-3 text-3xl font-bold text-slate-900">
-              {filteredAccounts.length}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Aplikasi yang cocok dengan pencarian
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-slate-500">
-                Status brankas
-              </p>
-              <div
-                className={`rounded-xl p-2.5 ${
-                  vaultOpen
-                    ? "bg-emerald-50 text-emerald-700"
-                    : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                {vaultOpen ? (
-                  <UnlockKeyhole size={20} />
-                ) : (
-                  <LockKeyhole size={20} />
-                )}
-              </div>
-            </div>
-            <p className="mt-3 text-2xl font-bold text-slate-900">
-              {vaultOpen ? "Terbuka" : "Terkunci"}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {vaultOpen
-                ? "Password dapat didekripsi"
-                : "Master password diperlukan"}
-            </p>
-          </div>
-        </div>
-
-        {/* Vault control */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="flex gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                {vaultOpen ? (
-                  <ShieldCheck size={23} />
-                ) : (
-                  <LockKeyhole size={23} />
-                )}
-              </div>
-              <div>
-                <h2 className="font-semibold text-slate-900">
-                  {vaultOpen ? "Brankas sedang terbuka" : "Buka brankas"}
-                </h2>
-                <p className="mt-1 text-sm leading-5 text-slate-500">
-                  {vaultOpen
-                    ? "Kamu dapat membuka, menambah, dan mengubah data aplikasi."
-                    : "Masukkan master password untuk mengenkripsi atau membuka password aplikasi."}
-                </p>
-              </div>
-            </div>
-
-            {vaultOpen ? (
-              <button
-                type="button"
-                onClick={lockVault}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700"
-              >
-                <LockKeyhole size={17} />
-                Kunci brankas
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMasterInput((previous) => !previous);
-                  setError("");
-                }}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
-              >
-                <UnlockKeyhole size={17} />
-                Buka brankas
-              </button>
-            )}
-          </div>
-
-          {!vaultOpen && showMasterInput && (
-            <form
-              onSubmit={unlockVault}
-              className="mt-5 flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row"
-            >
+          <div className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
               <input
-                type="password"
-                autoComplete="new-password"
+                type={showMaster ? "text" : "password"}
+                autoComplete="current-password"
                 value={masterInput}
                 onChange={(event) => setMasterInput(event.target.value)}
-                placeholder="Masukkan master password"
-                className="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                required
+                placeholder="Master password"
+                aria-label="Master password"
+                className={`${inputKelas} pr-12`}
               />
               <button
-                type="submit"
-                className="rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800"
+                type="button"
+                onClick={() => setShowMaster((v) => !v)}
+                aria-label={showMaster ? "Sembunyikan master password" : "Tampilkan master password"}
+                className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100"
               >
-                Lanjutkan
+                {showMaster ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
-            </form>
-          )}
-
-          {!vaultOpen && accounts.length === 0 && (
-            <p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">
-              Jika ini pertama kali digunakan, buat master password yang kuat
-              dan simpan dengan aman. Master password tidak disimpan oleh
-              halaman ini. Jika lupa, password terenkripsi tidak dapat
-              dipulihkan melalui fitur ini.
-            </p>
-          )}
-        </div>
-
-        {/* Table toolbar */}
-        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-col justify-between gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:p-5">
-            <div>
-              <h2 className="font-semibold text-slate-900">
-                Daftar akun aplikasi
-              </h2>
             </div>
-
             <button
-              type="button"
-              onClick={openAddForm}
-              disabled={!vaultOpen}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+              type="submit"
+              disabled={unlocking}
+              className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
             >
-              <Plus size={17} />
-              Tambah aplikasi
+              {unlocking ? <Loader2 size={17} className="animate-spin" /> : <UnlockKeyhole size={17} />}
+              Buka
             </button>
           </div>
+          {accounts.length === 0 && !loading ? (
+            <p className="mt-3 text-xs leading-5 text-zinc-500">
+              Pertama kali? Buat master password yang kuat dan simpan baik-baik. Master password tidak disimpan di mana pun, jadi tidak bisa
+              dipulihkan bila lupa.
+            </p>
+          ) : null}
+        </form>
+      )}
 
-          <div className="p-4 sm:p-5">
-            <div className="relative mb-5">
-              <Search
-                size={18}
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Cari nama aplikasi, URL, atau username..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
-              />
-            </div>
+      {/* Peringatan, ringkas */}
+      <div className="rounded-xl border border-amber-200 bg-amber-50 text-amber-900">
+        <button
+          type="button"
+          onClick={() => setInfoOpen((v) => !v)}
+          aria-expanded={infoOpen}
+          className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-xs font-semibold"
+        >
+          <AlertTriangle size={16} className="shrink-0 text-amber-700" />
+          <span className="flex-1">Akses halaman ini belum dibatasi. Jangan simpan kredensial kantor yang asli dulu.</span>
+          <ChevronDown size={16} className={`shrink-0 transition ${infoOpen ? "rotate-180" : ""}`} />
+        </button>
+        {infoOpen ? (
+          <p className="px-3 pb-3 pl-9 text-xs leading-5">
+            Username tersimpan sebagai teks biasa. Password dienkripsi di browser dengan master password, tetapi enkripsi ini tidak menggantikan
+            pembatasan akses database.
+          </p>
+        ) : null}
+      </div>
 
-            {loading ? (
-              <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500">
-                <RefreshCw size={18} className="animate-spin" />
-                Memuat data aplikasi...
-              </div>
-            ) : filteredAccounts.length === 0 ? (
-              <div className="flex flex-col items-center px-4 py-14 text-center">
-                <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
-                  <KeyRound size={26} />
-                </div>
-                <h3 className="font-semibold text-slate-800">
-                  {query ? "Data tidak ditemukan" : "Belum ada aplikasi"}
-                </h3>
-                <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
-                  {query
-                    ? "Coba gunakan kata kunci lain."
-                    : "Buka brankas terlebih dahulu, kemudian tambahkan akun aplikasi yang ingin kamu kelola."}
-                </p>
-              </div>
-            ) : (
-              <>
-                {/* Desktop table */}
-                <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full min-w-[850px] border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-y border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                        <th className="px-4 py-3 font-semibold">Aplikasi</th>
-                        <th className="px-4 py-3 font-semibold">Username</th>
-                        <th className="px-4 py-3 font-semibold">Password</th>
-                        <th className="px-4 py-3 font-semibold">
-                          Terakhir diubah
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold">
-                          Aksi
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredAccounts.map((item) => (
-                        <tr
-                          key={item.id}
-                          className="border-b border-slate-100 transition hover:bg-slate-50/80"
-                        >
-                          <td className="px-4 py-4">
-                            <div className="font-semibold text-slate-800">
-                              {item.nama_aplikasi}
-                            </div>
-                            {item.url_aplikasi && (
-                              <a
-                                href={item.url_aplikasi}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="mt-1 inline-flex max-w-[250px] items-center gap-1 truncate text-xs text-blue-700 hover:underline"
-                              >
-                                <span className="truncate">
-                                  {item.url_aplikasi}
-                                </span>
-                                <ExternalLink size={12} className="shrink-0" />
-                              </a>
-                            )}
-                          </td>
-                          <td className="px-4 py-4">
-                            <div className="flex items-center gap-2">
-                              <span className="max-w-[180px] truncate text-slate-700">
-                                {item.username || "-"}
-                              </span>
-                              {item.username && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    copyText(item.username, "Username")
-                                  }
-                                  title="Salin username"
-                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-blue-700"
-                                >
-                                  <Copy size={14} />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-4 py-4">
-                            {vaultOpen ? (
-                              <div className="flex items-center gap-2">
-                                <span className="max-w-[130px] truncate font-mono text-slate-600">
-                                  {revealed[item.id] !== undefined &&
-                                  visiblePasswords[item.id]
-                                    ? revealed[item.id]
-                                    : "••••••••••"}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => revealPassword(item)}
-                                  title={
-                                    visiblePasswords[item.id]
-                                      ? "Sembunyikan password"
-                                      : "Lihat password"
-                                  }
-                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-blue-700"
-                                >
-                                  {visiblePasswords[item.id] ? (
-                                    <EyeOff size={15} />
-                                  ) : (
-                                    <Eye size={15} />
-                                  )}
-                                </button>
-                                {revealed[item.id] !== undefined && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      copyText(revealed[item.id], "Password")
-                                    }
-                                    title="Salin password"
-                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-blue-700"
-                                  >
-                                    <Copy size={14} />
-                                  </button>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-xs text-slate-400">
-                                Brankas terkunci
-                              </span>
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-4 text-xs text-slate-500">
-                            {formatDate(item.updated_at)}
-                          </td>
-                          <td className="px-4 py-4">
-                            <div className="flex justify-end gap-1">
-                              {item.url_aplikasi && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    window.open(
-                                      item.url_aplikasi,
-                                      "_blank",
-                                      "noopener,noreferrer",
-                                    )
-                                  }
-                                  title="Buka aplikasi"
-                                  className="rounded-lg p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-700"
-                                >
-                                  <ExternalLink size={16} />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={!vaultOpen}
-                                onClick={() => openEditForm(item)}
-                                title="Edit"
-                                className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-30"
-                              >
-                                <Pencil size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!vaultOpen}
-                                onClick={() => removeAccount(item)}
-                                title="Hapus"
-                                className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-30"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+      {/* Cari + tambah */}
+      <div className="sticky top-0 z-20 -mx-1 flex gap-2 bg-[#eef3f0]/90 px-1 py-2 backdrop-blur">
+        <div className="relative min-w-0 flex-1">
+          <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Cari aplikasi atau username"
+            aria-label="Cari aplikasi"
+            className="w-full rounded-xl border border-zinc-200 bg-white py-3 pl-10 pr-4 text-base shadow-sm outline-none transition focus:border-teal-600 focus:ring-2 focus:ring-teal-100 sm:text-sm"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={openAddForm}
+          aria-label="Tambah aplikasi"
+          className={`inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-semibold shadow-sm transition ${
+            vaultOpen ? "bg-teal-700 text-white hover:bg-teal-800" : "border border-zinc-200 bg-white text-zinc-400"
+          }`}
+        >
+          <Plus size={18} />
+          <span className="hidden sm:inline">Tambah aplikasi</span>
+        </button>
+      </div>
 
-                {/* Mobile cards */}
-                <div className="space-y-3 md:hidden">
-                  {filteredAccounts.map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-xl border border-slate-200 p-4"
+      {/* Daftar */}
+      {loading && !accounts.length ? (
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500">
+          <Loader2 size={18} className="animate-spin" />
+          Memuat akun aplikasi...
+        </div>
+      ) : filteredAccounts.length === 0 ? (
+        <div className="flex flex-col items-center rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-12 text-center">
+          <KeyRound size={26} className="mb-3 text-zinc-400" />
+          <p className="font-semibold text-zinc-800">{query ? `Tidak ada yang cocok dengan "${query}"` : "Belum ada aplikasi"}</p>
+          <p className="mt-1 max-w-sm text-sm text-zinc-500">
+            {query ? "Coba kata kunci lain." : "Buka brankas, lalu tekan Tambah untuk menyimpan akun aplikasi pertama."}
+          </p>
+        </div>
+      ) : (
+        <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {filteredAccounts.map((item) => {
+            const terlihat = visiblePasswords[item.id] && revealed[item.id] !== undefined;
+            const awal = (item.nama_aplikasi || "?").trim().charAt(0).toUpperCase();
+            return (
+              <li key={item.id} className="min-w-0 rounded-2xl border border-zinc-200 bg-white shadow-sm">
+                {/* kepala kartu */}
+                <div className="flex items-center gap-3 p-3 pb-2">
+                  <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg font-bold ${warnaAvatar(item.nama_aplikasi)}`} aria-hidden>
+                    {awal}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold text-zinc-900">{item.nama_aplikasi}</p>
+                    <p className="truncate text-xs text-zinc-500">
+                      {item.url_aplikasi ? hostOf(item.url_aplikasi) : "Tanpa alamat web"} · diubah {waktuRelatif(item.updated_at)}
+                    </p>
+                  </div>
+                  {item.url_aplikasi ? (
+                    <a
+                      href={item.url_aplikasi}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Buka ${item.nama_aplikasi}`}
+                      className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-zinc-200 px-3 text-xs font-semibold text-teal-800 hover:bg-teal-50"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <h3 className="break-words font-semibold text-slate-900">
-                            {item.nama_aplikasi}
-                          </h3>
-                          {item.url_aplikasi && (
-                            <a
-                              href={item.url_aplikasi}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mt-1 inline-flex max-w-full items-center gap-1 text-xs text-blue-700"
-                            >
-                              <span className="truncate">
-                                {item.url_aplikasi}
-                              </span>
-                              <ExternalLink size={12} className="shrink-0" />
-                            </a>
-                          )}
-                        </div>
+                      Buka <ExternalLink size={13} />
+                    </a>
+                  ) : null}
+                  <div className="relative shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => setMenuId((id) => (id === item.id ? null : item.id))}
+                      aria-label={`Pilihan untuk ${item.nama_aplikasi}`}
+                      aria-expanded={menuId === item.id}
+                      className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100"
+                    >
+                      <MoreVertical size={18} />
+                    </button>
+                    {menuId === item.id ? (
+                      <div className="absolute right-0 top-11 z-30 w-40 overflow-hidden rounded-xl border border-zinc-200 bg-white py-1 shadow-xl">
                         <button
                           type="button"
-                          onClick={() =>
-                            copyText(item.username || "", "Username")
-                          }
-                          title="Salin username"
-                          className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                        >
-                          <Copy size={16} />
-                        </button>
-                      </div>
-
-                      <div className="mt-4 space-y-3 text-sm">
-                        <div>
-                          <p className="mb-1 text-xs text-slate-500">
-                            Username
-                          </p>
-                          <p className="break-all font-medium">
-                            {item.username || "-"}
-                          </p>
-                        </div>
-
-                        <div>
-                          <p className="mb-1 text-xs text-slate-500">
-                            Password
-                          </p>
-                          {vaultOpen ? (
-                            <div className="flex items-center gap-2">
-                              <span className="min-w-0 break-all font-mono">
-                                {revealed[item.id] !== undefined &&
-                                visiblePasswords[item.id]
-                                  ? revealed[item.id]
-                                  : "••••••••••"}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => revealPassword(item)}
-                                className="shrink-0 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-                                aria-label="Lihat atau sembunyikan password"
-                              >
-                                {visiblePasswords[item.id] ? (
-                                  <EyeOff size={16} />
-                                ) : (
-                                  <Eye size={16} />
-                                )}
-                              </button>
-                              {revealed[item.id] !== undefined && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    copyText(revealed[item.id], "Password")
-                                  }
-                                  className="shrink-0 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-                                  aria-label="Salin password"
-                                >
-                                  <Copy size={16} />
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <p className="text-xs text-slate-400">
-                              Brankas terkunci
-                            </p>
-                          )}
-                        </div>
-
-                        <p className="text-xs text-slate-400">
-                          Diubah: {formatDate(item.updated_at)}
-                        </p>
-                      </div>
-
-                      <div className="mt-4 flex gap-2 border-t border-slate-100 pt-3">
-                        <button
-                          type="button"
-                          disabled={!vaultOpen}
                           onClick={() => openEditForm(item)}
-                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium disabled:opacity-40"
+                          className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-zinc-800 hover:bg-zinc-50"
                         >
-                          <Pencil size={15} /> Edit
+                          <Pencil size={15} /> Ubah
                         </button>
                         <button
                           type="button"
-                          disabled={!vaultOpen}
                           onClick={() => removeAccount(item)}
-                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 disabled:opacity-40"
+                          className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-red-700 hover:bg-red-50"
                         >
                           <Trash2 size={15} /> Hapus
                         </button>
                       </div>
-                    </div>
-                  ))}
+                    ) : null}
+                  </div>
                 </div>
-              </>
-            )}
-          </div>
-        </div>
 
-      </div>
+                {/* username dan password: ketuk untuk menyalin */}
+                <div className="grid grid-cols-1 gap-2 p-3 pt-1 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => item.username && copyText(item.username, "Username")}
+                    className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl bg-zinc-50 px-3 text-left transition hover:bg-zinc-100 active:bg-zinc-200"
+                  >
+                    <UserRound size={16} className="shrink-0 text-zinc-400" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[11px] text-zinc-500">Username</span>
+                      <span className="block truncate text-sm font-semibold text-zinc-900">{item.username || "-"}</span>
+                    </span>
+                    <Copy size={15} className="shrink-0 text-zinc-400" />
+                  </button>
 
-      {/* Add / Edit modal */}
-      {formOpen && (
+                  <div className="flex min-h-12 min-w-0 items-center gap-1 rounded-xl bg-zinc-50 pl-3">
+                    <KeyRound size={16} className="shrink-0 text-zinc-400" />
+                    <button type="button" onClick={() => copyPassword(item)} className="min-w-0 flex-1 self-stretch py-1.5 pl-1 text-left">
+                      <span className="block text-[11px] text-zinc-500">Password</span>
+                      <span className={`block truncate text-sm font-semibold ${terlihat ? "font-mono text-zinc-900" : vaultOpen ? "tracking-widest text-zinc-700" : "text-zinc-400"}`}>
+                        {terlihat ? revealed[item.id] : vaultOpen ? "••••••••" : "Terkunci"}
+                      </span>
+                    </button>
+                    {vaultOpen ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => revealPassword(item)}
+                          aria-label={terlihat ? "Sembunyikan password" : "Lihat password"}
+                          className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-200"
+                        >
+                          {terlihat ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyPassword(item)}
+                          aria-label="Salin password"
+                          className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-200"
+                        >
+                          <Copy size={15} />
+                        </button>
+                      </>
+                    ) : (
+                      <LockKeyhole size={15} className="mr-3 shrink-0 text-zinc-300" />
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {/* Pesan singkat */}
+      {toast ? (
         <div
-          className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          role={toast.galat ? "alert" : "status"}
+          className={`fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-[110] mx-auto flex max-w-md items-start gap-2 rounded-xl px-4 py-3 text-sm font-medium shadow-xl md:bottom-6 ${
+            toast.galat ? "bg-red-700 text-white" : "bg-zinc-900 text-white"
+          }`}
+        >
+          {toast.galat ? <AlertTriangle size={17} className="mt-0.5 shrink-0" /> : <Check size={17} className="mt-0.5 shrink-0 text-emerald-300" />}
+          <span className="flex-1">{toast.teks}</span>
+          <button type="button" onClick={() => setToast(null)} aria-label="Tutup pesan" className="-mr-1 shrink-0 opacity-70 hover:opacity-100">
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
+
+      {/* Tambah / ubah */}
+      {formOpen ? (
+        <div
+          className="fixed inset-0 z-[100] flex items-end justify-center bg-zinc-950/50 backdrop-blur-sm sm:items-center sm:p-4"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setFormOpen(false);
-            }
+            if (event.target === event.currentTarget) setFormOpen(false);
           }}
         >
           <LapisKembali tutup={() => setFormOpen(false)} />
-          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  {editing ? "Edit aplikasi" : "Tambah aplikasi"}
-                </h2>
-              </div>
+          <form
+            onSubmit={saveAccount}
+            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 py-3 pl-5 pr-3">
+              <h2 className="text-lg font-bold text-zinc-900">{editing ? "Ubah aplikasi" : "Tambah aplikasi"}</h2>
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"
-                aria-label="Tutup formulir"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100"
+                aria-label="Tutup"
               >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={saveAccount} className="space-y-4 p-5 sm:p-6">
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Nama aplikasi <span className="text-red-500">*</span>
-                </label>
-                <input
-                  autoFocus
-                  value={form.nama_aplikasi}
-                  onChange={(event) =>
-                    setForm((previous) => ({
-                      ...previous,
-                      nama_aplikasi: event.target.value,
-                    }))
-                  }
-                  placeholder="Contoh: Portal Kerja"
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                  required
-                />
-              </div>
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold text-zinc-700">
+                  Nama aplikasi <span className="text-red-600">*</span>
+                </span>
+                <input autoFocus value={form.nama_aplikasi} onChange={ubahForm("nama_aplikasi")} placeholder="Contoh: DMS JKK2 Maker" className={inputKelas} required />
+              </label>
 
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  URL aplikasi
-                </label>
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold text-zinc-700">Alamat web</span>
                 <input
                   type="text"
+                  inputMode="url"
+                  autoCapitalize="off"
                   value={form.url_aplikasi}
-                  onChange={(event) =>
-                    setForm((previous) => ({
-                      ...previous,
-                      url_aplikasi: event.target.value,
-                    }))
-                  }
-                  placeholder="https://contoh.com"
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  onChange={ubahForm("url_aplikasi")}
+                  placeholder="contoh.co.id"
+                  className={inputKelas}
                 />
-              </div>
+              </label>
 
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Username <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <UserRound
-                    size={17}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold text-zinc-700">
+                  Username <span className="text-red-600">*</span>
+                </span>
+                <input autoComplete="off" autoCapitalize="off" value={form.username} onChange={ubahForm("username")} placeholder="Username akun aplikasi" className={inputKelas} required />
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-semibold text-zinc-700">
+                  Password <span className="text-red-600">*</span>
+                </span>
+                <span className="relative block">
                   <input
-                    autoComplete="off"
-                    value={form.username}
-                    onChange={(event) =>
-                      setForm((previous) => ({
-                        ...previous,
-                        username: event.target.value,
-                      }))
-                    }
-                    placeholder="Username akun aplikasi"
-                    className="w-full rounded-xl border border-slate-300 py-3 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    type={showFormPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    autoCapitalize="off"
+                    value={form.password}
+                    onChange={ubahForm("password")}
+                    placeholder="Password akun aplikasi"
+                    className={`${inputKelas} pr-12`}
                     required
                   />
-                </div>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowFormPassword((v) => !v)}
+                    aria-label={showFormPassword ? "Sembunyikan password" : "Tampilkan password"}
+                    className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100"
+                  >
+                    {showFormPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </span>
+                <span className="mt-1.5 block text-xs text-zinc-500">Dienkripsi dengan master password yang sedang dipakai.</span>
+              </label>
+            </div>
 
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Password aplikasi <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={form.password}
-                  onChange={(event) =>
-                    setForm((previous) => ({
-                      ...previous,
-                      password: event.target.value,
-                    }))
-                  }
-                  placeholder="Password akun aplikasi"
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                  required
-                />
-                <p className="mt-1 text-xs leading-5 text-slate-500">
-                  {editing
-                    ? "Password yang lama telah dibuka untuk diedit. Kosongkan tidak diperbolehkan."
-                    : "Password dienkripsi memakai master password yang sedang aktif."}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-900">
-                Pastikan master password tidak terlupa. Master password tidak
-                disimpan di database dan tidak dapat dipulihkan oleh halaman
-                ini.
-              </div>
-
-              <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  onClick={() => setFormOpen(false)}
-                  className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-                >
-                  {saving && <RefreshCw size={16} className="animate-spin" />}
-                  {saving
-                    ? "Menyimpan..."
-                    : editing
-                      ? "Simpan perubahan"
-                      : "Simpan aplikasi"}
-                </button>
-              </div>
-            </form>
-          </div>
+            <div className="flex gap-2 border-t border-zinc-100 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="min-h-12 flex-1 rounded-xl border border-zinc-200 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex min-h-12 flex-[2] items-center justify-center gap-2 rounded-xl bg-teal-700 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={17} />}
+                {saving ? "Menyimpan..." : editing ? "Simpan perubahan" : "Simpan aplikasi"}
+              </button>
+            </div>
+          </form>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

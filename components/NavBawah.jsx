@@ -60,6 +60,13 @@ export default function NavBawah({ peran = "ADMIN", onMenu, menuTerbuka = false 
       className="nav-bawah fixed inset-x-0 bottom-0 z-[35] border-t border-zinc-200/80 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_rgba(0,0,0,0.05)] backdrop-blur-md lg:hidden print:hidden"
     >
       <div className="mx-auto flex h-16 max-w-xl items-stretch px-1">
+        {/* Menu di kiri, searah dengan laci menu yang muncul dari kiri */}
+        <button type="button" onClick={onMenu} aria-expanded={menuTerbuka} aria-label="Buka semua menu" className={kelasTab(menuTerbuka || !adaYangAktif)}>
+          <span className={pil(menuTerbuka || !adaYangAktif)}>
+            <LayoutGrid size={20} strokeWidth={menuTerbuka || !adaYangAktif ? 2.4 : 2} />
+          </span>
+          <span>Menu</span>
+        </button>
         {tab.map((t) => {
           const on = aktif(pathname, t.href);
           const Ikon = t.icon;
@@ -72,12 +79,6 @@ export default function NavBawah({ peran = "ADMIN", onMenu, menuTerbuka = false 
             </Link>
           );
         })}
-        <button type="button" onClick={onMenu} aria-expanded={menuTerbuka} aria-label="Buka semua menu" className={kelasTab(menuTerbuka || !adaYangAktif)}>
-          <span className={pil(menuTerbuka || !adaYangAktif)}>
-            <LayoutGrid size={20} strokeWidth={menuTerbuka || !adaYangAktif ? 2.4 : 2} />
-          </span>
-          <span>Menu</span>
-        </button>
       </div>
     </nav>
   );

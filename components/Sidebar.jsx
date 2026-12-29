@@ -4,7 +4,6 @@ import LogoJosjis from "@/components/LogoJosjis";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { keluarAkun } from "@/lib/akun";
 import { useKembali } from "@/lib/kembali";
 import {
   Archive,
@@ -31,7 +30,6 @@ import {
   KeyRound,
   Landmark,
   LockKeyhole,
-  LogOut,
   Package,
   PackageCheck,
   Phone,
@@ -45,18 +43,18 @@ import {
   Users,
   Wallet,
   X,
+  ListChecks,
 } from "lucide-react";
 
 // ======================================================
 // MENU UTAMA
 // ======================================================
 
-const mainMenus = [
+export const mainMenus = [
   { label: "Dashboard", href: "/admin/dashboard", icon: Home },
   { label: "My Work", href: "/admin/my-work", icon: BriefcaseBusiness },
   { label: "Advis", href: "/admin/advis", icon: FileText },
-  { label: "List Pembukaan Blokir", href: "/admin/blokiran", icon: LockKeyhole },
-  { label: "Assesoir PK", href: "/admin/assesoir-pk", icon: Files },
+  { label: "Blokiran Pinjaman", href: "/admin/blokiran", icon: LockKeyhole },
   {
     label: "Pelunasan Pinjaman",
     href: "/admin/pelunasan-pinjaman",
@@ -69,13 +67,16 @@ const mainMenus = [
 // GRUP MENU
 // ======================================================
 
-const menuSections = [
+export const menuSections = [
   {
     id: "database-pk",
+    warna: "#2DD4BF",
     label: "Database PK",
     icon: Database,
     items: [
-      { label: "Data PK", href: "/admin/pk", icon: FileSpreadsheet },
+      { label: "Data PK", href: "/admin/pk", icon: FileSpreadsheet, persis: true },
+      { label: "Ceklis Data PK", href: "/admin/pk/ceklis", icon: ListChecks },
+      { label: "Assesoir PK", href: "/admin/assesoir-pk", icon: Files },
       {
         label: "Kelengkapan Dokumen PK",
         href: "/admin/pemeriksaan",
@@ -90,6 +91,7 @@ const menuSections = [
   },
   {
     id: "migrasi",
+    warna: "#818CF8",
     label: "Migrasi",
     icon: ArrowLeftRight,
     items: [
@@ -99,6 +101,7 @@ const menuSections = [
   },
   {
     id: "agunan",
+    warna: "#FBBF24",
     label: "Agunan",
     icon: Landmark,
     items: [
@@ -133,6 +136,7 @@ const menuSections = [
   },
   {
     id: "order-asuransi-manual",
+    warna: "#38BDF8",
     label: "Order Asuransi Manual",
     icon: ShieldCheck,
     items: [
@@ -143,6 +147,7 @@ const menuSections = [
   },
   {
     id: "surat",
+    warna: "#FB7185",
     label: "Surat",
     icon: FileSignature,
     items: [
@@ -170,6 +175,7 @@ const menuSections = [
   },
   {
     id: "bast",
+    warna: "#E879F9",
     label: "BAST",
     icon: PackageCheck,
     items: [
@@ -182,6 +188,7 @@ const menuSections = [
   },
   {
     id: "raportmu",
+    warna: "#A3E635",
     label: "RaportMU",
     icon: FileSpreadsheet,
     items: [
@@ -197,6 +204,7 @@ const menuSections = [
   },
   {
     id: "laporan",
+    warna: "#A78BFA",
     label: "Laporan",
     icon: BarChart3,
     items: [
@@ -239,6 +247,7 @@ const menuSections = [
   },
   {
     id: "operasional",
+    warna: "#FB923C",
     label: "Operasional",
     icon: BriefcaseBusiness,
     items: [
@@ -256,6 +265,7 @@ const menuSections = [
   },
   {
     id: "master-data",
+    warna: "#22D3EE",
     label: "Master Data",
     icon: Database,
     items: [
@@ -268,6 +278,7 @@ const menuSections = [
   },
   {
     id: "kalkulator",
+    warna: "#FACC15",
     label: "Kalkulator",
     icon: Calculator,
     items: [
@@ -290,11 +301,11 @@ const menuSections = [
   },
   {
     id: "pengaturan-sistem",
+    warna: "#CBD5E1",
     label: "Pengaturan Sistem",
     icon: Settings,
     items: [
       { label: "Pengguna", href: "/admin/pengguna", icon: Users },
-      { label: "Audit Log", href: "/admin/audit-log", icon: FileClock },
       { label: "Backup & Export", href: "/admin/backup", icon: Archive },
       { label: "Template & Import", href: "/admin/import-data", icon: Files },
       {
@@ -302,10 +313,15 @@ const menuSections = [
         href: "/admin/pindah-cabang",
         icon: ArrowLeftRight,
       },
-      { label: "Pengaturan", href: "/admin/pengaturan", icon: Settings },
     ],
   },
 ];
+
+// Menu di paling bawah, terpisah dari modul.
+export const bottomMenus = [{ label: "Audit Log", href: "/admin/audit-log", icon: FileClock }];
+
+// Halaman yang dibuka dari menu profil (tidak tampil di menu samping), tetap punya judul di bar atas.
+const halamanProfil = [{ label: "Pengaturan Sistem", href: "/admin/pengaturan", icon: Settings }];
 
 // ======================================================
 // PEMERIKSAAN HALAMAN AKTIF
@@ -316,6 +332,47 @@ function isPathActive(pathname, { href, persis }) {
   if (!pathname || !href) return false;
   if (persis) return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Halaman aktif untuk judul di bar atas: { section, item } (section null untuk menu utama). */
+export function cariHalaman(pathname) {
+  const utama = [...mainMenus, ...bottomMenus, ...halamanProfil].find((item) => isPathActive(pathname, item));
+  if (utama) return { section: null, item: utama };
+  for (const section of menuSections) {
+    const cocok = section.items.filter((item) => isPathActive(pathname, item)).sort((a, b) => b.href.length - a.href.length)[0];
+    if (cocok) return { section, item: cocok };
+  }
+  return null;
+}
+
+// Warna menu samping. Bawaan: komposisi biru dongker, teal laut, dan arang.
+export const TEMA_MENU = [
+  { id: "komposisi", nama: "Komposisi", latar: "linear-gradient(180deg, #14234B 0%, #0E3B4A 55%, #1F2630 100%)", teks: "#14234B" },
+  { id: "dongker", nama: "Biru dongker", latar: "#14234B", teks: "#14234B" },
+  { id: "teal", nama: "Teal laut", latar: "#0E3B4A", teks: "#0E3B4A" },
+  { id: "arang", nama: "Arang", latar: "#1F2630", teks: "#1F2630" },
+];
+const KUNCI_TEMA = "josjis_tema_menu";
+
+function useTemaMenu() {
+  const [id, setId] = useState("komposisi");
+  useEffect(() => {
+    try {
+      const simpan = window.localStorage.getItem(KUNCI_TEMA);
+      if (TEMA_MENU.some((t) => t.id === simpan)) setId(simpan);
+    } catch {
+      // tanpa penyimpanan browser: pakai bawaan
+    }
+  }, []);
+  const pilih = (baru) => {
+    setId(baru);
+    try {
+      window.localStorage.setItem(KUNCI_TEMA, baru);
+    } catch {
+      // abaikan
+    }
+  };
+  return [TEMA_MENU.find((t) => t.id === id) || TEMA_MENU[0], pilih];
 }
 
 function sectionHasActiveItem(pathname, section) {
@@ -329,6 +386,7 @@ function sectionHasActiveItem(pathname, section) {
 export default function Sidebar({ open = false, onClose }) {
   const pathname = usePathname();
   useKembali(onClose, open);
+  const [tema, pilihTema] = useTemaMenu();
 
   const [expandedSections, setExpandedSections] = useState(() => {
     const initial = {};
@@ -387,11 +445,6 @@ export default function Sidebar({ open = false, onClose }) {
     onClose?.();
   };
 
-  const handleLogout = () => {
-    onClose?.();
-    keluarAkun();
-  };
-
   return (
     <>
       {/* Overlay mobile */}
@@ -406,97 +459,75 @@ export default function Sidebar({ open = false, onClose }) {
         }`}
       />
 
-      {/* Sidebar */}
+      {/* Sidebar: hijau tua JOSJIS, tiap kelompok menu punya warna sendiri */}
       <aside
         aria-label="Navigasi utama"
-        className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-[280px] max-w-[85vw] flex-col border-r border-slate-200 bg-white transition-[translate,visibility] duration-300 ease-out lg:sticky lg:top-0 lg:z-30 lg:h-screen lg:w-[260px] lg:max-w-none lg:translate-x-0 ${
+        className={`sidebar-josjis fixed inset-y-0 left-0 z-50 flex h-dvh w-[284px] max-w-[86vw] flex-col text-white transition-[translate,visibility] duration-300 ease-out lg:sticky lg:top-0 lg:z-30 lg:h-screen lg:w-[264px] lg:max-w-none lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full max-lg:invisible"
         }`}
+        style={{ background: tema.latar, "--sb-teks": tema.teks }}
       >
         {/* Header */}
-        <div className="flex h-[76px] shrink-0 items-center justify-between border-b border-slate-100 px-5">
-          <Link
-            href="/admin/dashboard"
-            onClick={handleNavigate}
-            className="flex min-w-0 items-center gap-3"
-          >
+        <div className="flex h-[76px] shrink-0 items-center justify-between px-5">
+          <Link href="/admin/dashboard" onClick={handleNavigate} className="flex min-w-0 items-center gap-3">
             <LogoJosjis />
-
             <div className="min-w-0">
-              <div className="text-[17px] font-bold tracking-[0.08em] text-slate-800">
-                JOSJIS
-              </div>
-              <div className="mt-0.5 text-[10px] font-medium tracking-[0.16em] text-slate-400">
-                AGUNAN MANAGEMENT
-              </div>
+              <div className="text-[18px] font-extrabold tracking-tight text-white">JOSJIS</div>
+              <div className="mt-0.5 text-[11px] font-medium text-white/65">Agunan Management</div>
             </div>
           </Link>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup sidebar"
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 lg:hidden"
+            aria-label="Tutup menu"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-white/70 transition hover:bg-white/10 hover:text-white lg:hidden"
           >
             <X size={19} />
           </button>
         </div>
 
         {/* Navigasi */}
-        <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
-          <div className="space-y-1">
+        <nav className="sidebar-gulir min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-1">
+          <div className="space-y-0.5">
             {mainMenus.map((item) => (
-              <SidebarLink
-                key={item.href}
-                item={item}
-                active={isPathActive(pathname, item)}
-                onNavigate={handleNavigate}
-              />
+              <SidebarLink key={item.href} item={item} active={isPathActive(pathname, item)} onNavigate={handleNavigate} warna="#6EE7B7" />
             ))}
           </div>
 
-          <div className="mt-5 space-y-1">
+          <p className="mb-1.5 mt-5 px-3 text-[11px] font-semibold text-white/50">Modul</p>
+          <div className="space-y-0.5">
             {menuSections.map((section) => {
               const SectionIcon = section.icon;
               const expanded = Boolean(expandedSections[section.id]);
               const hasActiveItem = sectionHasActiveItem(pathname, section);
 
               return (
-                <div key={section.id}>
+                <div key={section.id} className={expanded ? "rounded-2xl bg-white/[0.04] pb-1" : ""}>
                   <button
                     type="button"
                     onClick={() => toggleSection(section.id)}
                     aria-expanded={expanded}
-                    className={`group flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 ${
-                      hasActiveItem
-                        ? "bg-[#174C40]/[0.07] text-[#174C40]"
-                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    className={`group flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors duration-150 ${
+                      hasActiveItem ? "text-white" : "text-white/80 hover:bg-white/[0.06] hover:text-white"
                     }`}
                   >
-                    <SectionIcon
-                      size={18}
-                      strokeWidth={1.9}
-                      className={`shrink-0 ${
-                        hasActiveItem
-                          ? "text-[#174C40]"
-                          : "text-slate-400 group-hover:text-slate-600"
-                      }`}
-                    />
-
-                    <span className="min-w-0 flex-1 text-[12px] font-bold uppercase tracking-[0.075em]">
-                      {section.label}
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                      style={{ backgroundColor: `${section.warna}26`, color: section.warna }}
+                    >
+                      <SectionIcon size={17} strokeWidth={2} />
                     </span>
-
+                    <span className="min-w-0 flex-1 text-[13.5px] font-semibold">{section.label}</span>
+                    {hasActiveItem && !expanded ? <span className="h-2 w-2 rounded-full" style={{ backgroundColor: section.warna }} aria-hidden /> : null}
                     <ChevronRight
                       size={16}
-                      className={`shrink-0 text-slate-400 transition-transform duration-200 ${
-                        expanded ? "rotate-90" : ""
-                      }`}
+                      className={`shrink-0 text-white/40 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
                     />
                   </button>
 
                   {expanded && (
-                    <div className="gerak-submenu ml-[21px] mt-1 space-y-1 border-l border-slate-200 py-1 pl-3">
+                    <div className="gerak-submenu ml-[26px] mt-0.5 space-y-0.5 border-l py-0.5 pl-2.5" style={{ borderColor: `${section.warna}55` }}>
                       {section.items.map((item) => (
                         <SidebarLink
                           key={item.href}
@@ -504,6 +535,7 @@ export default function Sidebar({ open = false, onClose }) {
                           active={isPathActive(pathname, item)}
                           nested
                           onNavigate={handleNavigate}
+                          warna={section.warna}
                         />
                       ))}
                     </div>
@@ -512,31 +544,37 @@ export default function Sidebar({ open = false, onClose }) {
               );
             })}
           </div>
+
+          <div className="mt-4 space-y-0.5 border-t border-white/10 pt-3">
+            {bottomMenus.map((item) => (
+              <SidebarLink key={item.href} item={item} active={isPathActive(pathname, item)} onNavigate={handleNavigate} warna="#CBD5E1" />
+            ))}
+          </div>
         </nav>
 
         {/* Footer */}
-        <div className="shrink-0 border-t border-slate-100 p-3">
-          <div className="mb-2 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-3">
-            <LogoJosjis className="h-8 w-8" rounded="rounded-lg" />
-
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-slate-700">
-                JOSJIS
-              </p>
-              <p className="mt-0.5 truncate text-[10px] text-slate-400">
-                Sistem Informasi Agunan
-              </p>
-            </div>
+        <div className="shrink-0 border-t border-white/10 p-3">
+          <div className="flex items-center justify-between gap-2 px-3" role="group" aria-label="Warna menu">
+            <span className="whitespace-nowrap text-[11px] font-medium text-white/60">Warna menu</span>
+            <span className="flex gap-1.5">
+              {TEMA_MENU.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => pilihTema(t.id)}
+                  aria-label={`Warna menu ${t.nama}`}
+                  aria-pressed={tema.id === t.id}
+                  title={t.nama}
+                  className="!min-h-0 !min-w-0 flex h-8 w-8 items-center justify-center rounded-full"
+                >
+                  <span
+                    className={`block h-5 w-5 rounded-full ring-2 ${tema.id === t.id ? "ring-white" : "ring-white/25"}`}
+                    style={{ background: t.latar }}
+                  />
+                </button>
+              ))}
+            </span>
           </div>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500 transition hover:bg-red-50 hover:text-red-600"
-          >
-            <LogOut size={18} strokeWidth={1.9} />
-            <span>Keluar</span>
-          </button>
         </div>
       </aside>
     </>
@@ -547,7 +585,7 @@ export default function Sidebar({ open = false, onClose }) {
 // ITEM MENU
 // ======================================================
 
-function SidebarLink({ item, active, nested = false, onNavigate }) {
+function SidebarLink({ item, active, nested = false, onNavigate, warna = "#6EE7B7" }) {
   const Icon = item.icon;
 
   return (
@@ -555,29 +593,17 @@ function SidebarLink({ item, active, nested = false, onNavigate }) {
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
-      className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 transition-colors duration-150 ${
-        nested ? "text-[12px]" : "text-[13px]"
-      } ${
-        active
-          ? "bg-[#174C40] font-semibold text-white shadow-sm shadow-[#174C40]/10"
-          : "font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-      }`}
+      className={`group relative flex min-h-10 items-center gap-3 rounded-xl px-2.5 py-1.5 transition-colors duration-150 ${
+        nested ? "text-[13px]" : "text-[13.5px]"
+      } ${active ? "bg-white font-bold text-[color:var(--sb-teks)] shadow-sm" : "font-medium text-white/75 hover:bg-white/[0.07] hover:text-white"}`}
     >
-      {active && (
-        <span className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-white/80" />
-      )}
-
       {Icon && (
-        <Icon
-          size={nested ? 16 : 18}
-          strokeWidth={active ? 2.1 : 1.8}
-          className={`shrink-0 ${
-            active ? "text-white" : "text-slate-400 group-hover:text-slate-600"
-          }`}
-        />
+        <span className={`flex shrink-0 items-center justify-center ${nested ? "h-6 w-6" : "h-8 w-8"}`}>
+          <Icon size={nested ? 15 : 17} strokeWidth={active ? 2.3 : 1.9} style={{ color: active ? "var(--sb-teks)" : warna }} />
+        </span>
       )}
-
       <span className="min-w-0 flex-1 leading-5">{item.label}</span>
+      {active ? <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: warna === "#6EE7B7" ? "#059669" : warna }} aria-hidden /> : null}
     </Link>
   );
 }

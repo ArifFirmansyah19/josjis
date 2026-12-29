@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { APP_SESSION_COOKIE, hasValidAppSession } from "@/lib/app-session";
+import { catatAktivitas } from "@/lib/audit";
 
 const ALLOWED_EMPLOYEE_TYPES = ["MKS", "PENGAWAS"];
 const PROTECTED_ROLES = ["SUPERADMIN", "ADMIN"];
@@ -299,6 +300,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
     }
 
+    await catatAktivitas({
+      aksi: body.aktif ? "AKTIFKAN AKUN" : "NONAKTIFKAN AKUN",
+      modul: "Pengguna",
+      deskripsi: `${body.aktif ? "Mengaktifkan" : "Menonaktifkan"} akun ${account.username || ""}`.trim(),
+      unitId: account.unit_id,
+    });
+
     return NextResponse.json({
       success: true,
       message: body.aktif
@@ -550,6 +558,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
   }
 
+  await catatAktivitas({
+    aksi: "UBAH AKUN",
+    modul: "Pengguna",
+    deskripsi: `Mengubah data akun ${account.username || ""}`.trim(),
+    unitId: account.unit_id,
+  });
+
   return NextResponse.json({
     success: true,
     message: "Data pegawai dan akun berhasil diperbarui.",
@@ -681,6 +696,13 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       500,
     );
   }
+
+  await catatAktivitas({
+    aksi: "HAPUS AKUN",
+    modul: "Pengguna",
+    deskripsi: `Menghapus akun login ${account.username || ""}`.trim(),
+    unitId: account.unit_id,
+  });
 
   return NextResponse.json({
     success: true,

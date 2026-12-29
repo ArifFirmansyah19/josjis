@@ -4,6 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { APP_SESSION_COOKIE, hasValidAppSession } from "@/lib/app-session";
+import { catatAktivitas } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -81,7 +82,7 @@ export async function PATCH(
 
     const { data: device, error: deviceError } = await supabaseAdmin
       .from("perangkat")
-      .select("id, pengguna_id, aktif, revoked_at")
+      .select("id, pengguna_id, aktif, revoked_at, nama_perangkat, pengguna:pengguna_id(auth_user_id, username, unit_id)")
       .eq("id", id)
       .maybeSingle();
 
@@ -118,6 +119,25 @@ export async function PATCH(
       console.error(updateError.message);
       return jsonError("Gagal mencabut perangkat.", 500);
     }
+
+    // Sesi login pengguna ikut diakhiri supaya perangkat itu langsung keluar.
+    const pemilik = (Array.isArray(device.pengguna) ? device.pengguna[0] : device.pengguna) as
+      | { auth_user_id: string | null; username: string | null; unit_id: string | null }
+      | null;
+    if (pemilik?.auth_user_id) {
+      await supabaseAdmin
+        .from("user_sessions")
+        .update({ revoked_at: now })
+        .eq("user_id", pemilik.auth_user_id)
+        .is("revoked_at", null);
+    }
+
+    await catatAktivitas({
+      aksi: "KELUARKAN PERANGKAT",
+      modul: "Pengguna",
+      deskripsi: `Mengeluarkan ${pemilik?.username || "pengguna"} dari ${device.nama_perangkat || "perangkat"}`,
+      unitId: pemilik?.unit_id ?? null,
+    });
 
     return NextResponse.json({
       success: true,
