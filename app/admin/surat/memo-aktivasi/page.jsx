@@ -8,6 +8,7 @@ import { useUnit } from "@/components/UnitContext";
 import { OPSI_AWAL, dataDariPk, limitJuta, susunMemo } from "./memoText";
 import { LapisKembali, useKembali } from "@/lib/kembali";
 import { cariUnit, daftarUnit, warnaUnit } from "@/lib/unit";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const STORAGE_KEY = "josjis_memo_aktivasi";
 
@@ -179,7 +180,7 @@ function MemoModal({ unitKode, awal, onClose, onSave }) {
 
   async function muatUlang() {
     if (!data?.pkId) return;
-    if (diubah && !window.confirm("Teks memo sudah diedit manual. Muat ulang akan menyusun ulang teks dari data terbaru. Lanjutkan?")) return;
+    if (diubah && !await konfirmasi("Teks memo sudah diedit manual. Muat ulang akan menyusun ulang teks dari data terbaru. Lanjutkan?")) return;
     setMemuat(true);
     setError("");
     try {
@@ -427,7 +428,7 @@ export default function MemoAktivasiPage() {
 
   async function muatUlangKartu(m) {
     if (!m.data?.pkId) return;
-    if (m.diubah && !window.confirm("Teks memo ini sudah diedit manual. Muat ulang akan menyusun ulang teks dari data terbaru. Lanjutkan?")) return;
+    if (m.diubah && !await konfirmasi("Teks memo ini sudah diedit manual. Muat ulang akan menyusun ulang teks dari data terbaru. Lanjutkan?")) return;
     setMemuatId(m.id);
     try {
       const data = await ambilDataPk({ id: m.data.pkId });
@@ -457,8 +458,8 @@ export default function MemoAktivasiPage() {
     setItems((cur) => (cur.some((x) => x.id === memo.id) ? cur.map((x) => (x.id === memo.id ? memo : x)) : [memo, ...cur]));
   }
 
-  function hapus(memo) {
-    if (!window.confirm(`Hapus memo ${memo.data?.nama || ""}?`)) return;
+  async function hapus(memo) {
+    if (!await konfirmasi(`Hapus memo ${memo.data?.nama || ""}?`)) return;
     setItems((cur) => cur.filter((x) => x.id !== memo.id));
   }
 

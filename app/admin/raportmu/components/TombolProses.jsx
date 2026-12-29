@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, Loader2, Play } from "lucide-react";
 import { useRaport } from "./RaportProvider";
 import { namaProses, selisihPortUnit, simpanHasil } from "./simpanHasil";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 export const jamProses = (iso) =>
   new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
@@ -27,7 +28,7 @@ export default function TombolProses({ jenis, onSelesai }) {
       if (kini.proses[jenis]) return;
 
       const beda = jenis === "kol" ? selisihPortUnit(raport) : [];
-      if (beda.length && !window.confirm(`Total bade tidak sama dengan sheet PortUnit.\n\n${beda.join("\n")}\n\nTetap simpan?`)) return;
+      if (beda.length && !await konfirmasi(`Total bade tidak sama dengan sheet PortUnit.\n\n${beda.join("\n")}\n\nTetap simpan?`)) return;
 
       const { jumlah, mks } = await simpanHasil(jenis, raport);
       await tandai(jenis);

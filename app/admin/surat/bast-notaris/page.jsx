@@ -19,6 +19,7 @@ import {
 import { useUnit } from "@/components/UnitContext";
 import { LapisKembali } from "@/lib/kembali";
 import { namaPendekUnit, namaUnit } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 const today = () => {
   const d = new Date();
@@ -1610,7 +1611,7 @@ export default function BastNotarisPage() {
               {debitur.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => hapusDebitur(item.id)}
+                  onClick={async (klik) => { if (!(await konfirmasiHapus("debitur ini beserta agunannya"))) return; (() => hapusDebitur(item.id))(klik); }}
                   className="flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-red-600 hover:bg-red-50"
                 >
                   <Trash2 size={15} />
@@ -1718,7 +1719,7 @@ export default function BastNotarisPage() {
                         {item.agunan.length > 1 && (
                           <button
                             type="button"
-                            onClick={() => hapusAgunan(item.id, a.id)}
+                            onClick={async (klik) => { if (!(await konfirmasiHapus("agunan ini"))) return; (() => hapusAgunan(item.id, a.id))(klik); }}
                             className="flex items-center gap-1 text-xs font-medium text-red-600"
                           >
                             <Trash2 size={14} />

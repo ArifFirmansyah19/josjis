@@ -17,6 +17,7 @@ import {
   Settings,
   ShieldCheck,
 } from "lucide-react";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 /* =========================================================
    KONFIGURASI MENU
@@ -222,8 +223,8 @@ export default function PengaturanPage() {
      RESET SECTION
   ========================================================= */
 
-  function handleResetSection() {
-    const confirmed = window.confirm(
+  async function handleResetSection() {
+    const confirmed = await konfirmasi(
       "Kembalikan pengaturan bagian ini ke kondisi awal?",
     );
 

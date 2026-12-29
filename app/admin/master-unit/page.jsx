@@ -19,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const STATUS = {
   AKTIF: "AKTIF",
@@ -317,7 +318,7 @@ export default function MasterUnitPage() {
           ? `Arsipkan unit "${unit.nama_unit}"?`
           : `Aktifkan kembali unit "${unit.nama_unit}"?`;
 
-    if (!window.confirm(confirmation)) return;
+    if (!await konfirmasi(confirmation)) return;
 
     setSaving(true);
 

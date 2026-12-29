@@ -19,6 +19,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const EMPTY_FORM = {
   nama: "",
@@ -405,7 +406,7 @@ export default function MasterPegawaiPage() {
   }
 
   async function deleteEmployee(item) {
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Hapus data ${item.nama}? Tindakan ini tidak dapat dibatalkan.`,
     );
 

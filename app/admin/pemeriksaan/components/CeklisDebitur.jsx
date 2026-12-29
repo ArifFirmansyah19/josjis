@@ -8,6 +8,7 @@ import { SELESAI, ambilCeklis, simpanCeklis } from "./data";
 import LembarA4 from "./LembarA4";
 import Progres from "./Progres";
 import { unduhPdf } from "./pdfCeklis";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const CATATAN_STATUS = { DITOLAK: "Ditolak", EXPIRED: "Kedaluwarsa", DIVERIFIKASI: "Sudah diverifikasi" };
 
@@ -132,8 +133,8 @@ export default function CeklisDebitur({ pk, namaMks, unit, grup, onProgres, onCl
   }
 
   const centangSemua = () => ubah(semua.filter((d) => !ada(d.id)).map((d) => ({ id: d.id, status: "ADA" })));
-  function kosongkan() {
-    if (!window.confirm(`Kosongkan ${jumlah} centang milik ${pk.nama_debitur}? Keterangan tetap tersimpan.`)) return;
+  async function kosongkan() {
+    if (!await konfirmasi(`Kosongkan ${jumlah} centang milik ${pk.nama_debitur}? Keterangan tetap tersimpan.`)) return;
     ubah(semua.filter((d) => ada(d.id)).map((d) => ({ id: d.id, status: "BELUM" })));
   }
 

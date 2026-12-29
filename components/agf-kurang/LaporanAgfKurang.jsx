@@ -12,6 +12,7 @@ import { kategoriBaris, simpanUpgradeTerpadu } from "@/lib/upgrade-terpadu";
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { JUDUL, STATUS, bacaFile, buatExcel, posisi, tampilan, teksJumlahPerUnit } from "./agfKurang";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const isian =
   "h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base text-zinc-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm";
@@ -691,7 +692,7 @@ function IsiLaporanAgfKurang({ peran }) {
   }
 
   async function isiSemua() {
-    if (!window.confirm(`Ubah status semua ${baris.length} debitur ${activeUnit.name} menjadi UPGRADE KOL 1? Keterangan tidak berubah.`)) return;
+    if (!await konfirmasi(`Ubah status semua ${baris.length} debitur ${activeUnit.name} menjadi UPGRADE KOL 1? Keterangan tidak berubah.`)) return;
     const peta = { ...isi };
     baris.forEach((b) => (peta[b.id] = { ...peta[b.id], status: "UPGRADE KOL 1", ubah: peta[b.id].ubah || peta[b.id].status !== "UPGRADE KOL 1" }));
     setIsi(peta);
@@ -702,7 +703,7 @@ function IsiLaporanAgfKurang({ peran }) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (jumlahUbah && !window.confirm("Ada isian yang belum disimpan. Simpan dulu sebelum impor?")) return;
+    if (jumlahUbah && !await konfirmasi("Ada isian yang belum disimpan. Simpan dulu sebelum impor?")) return;
     if (jumlahUbah && !(await simpan({ diam: true }))) return;
     setProses("impor");
     setPesan(null);

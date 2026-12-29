@@ -32,6 +32,7 @@ import { supabase } from "@/lib/supabase";
 import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import { labelUnit } from "@/lib/unit";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const PAGE_SIZE = 10;
 const API_BASE = "/api/admin/penyerahan-agunan-lunas";
@@ -1040,7 +1041,7 @@ export default function PenyerahanAgunanLunasPage() {
       return;
     }
 
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Yakin ingin menghapus data serah terima agunan lunas atas nama ${
         item.nama_debitur || "-"
       }?\n\nTindakan ini tidak dapat dibatalkan.`,
@@ -1096,7 +1097,7 @@ export default function PenyerahanAgunanLunasPage() {
       return;
     }
 
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Anda akan menghapus ${selectedIds.length} data serah terima.\n\nPenghapusan tidak dapat dibatalkan. Lanjutkan?`,
     );
 

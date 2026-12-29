@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowLeft, Camera, Check, ImagePlus, Loader2, Lock, Search, Send, Trash2, Unlock, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import { konfirmasi } from "@/lib/konfirmasi";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /*
  * Siatomic & request order agunan untuk MKS.
@@ -231,10 +233,10 @@ function PemilihFoto({ foto, setFoto, label = "Foto SS rekening pinjaman di BDS 
               <img src={f.url} alt="Bukti BDS" className="h-full w-full object-cover" />
               <button
                 type="button"
-                onClick={() => {
+                onClick={async (klik) => { if (!(await konfirmasiHapus("foto ini"))) return; (() => {
                   URL.revokeObjectURL(f.url);
                   setFoto((l) => l.filter((x) => x.uid !== f.uid));
-                }}
+                })(klik); }}
                 aria-label="Hapus foto"
                 className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white"
               >
@@ -351,7 +353,7 @@ function SheetOrderSaya({ r, nama, onTutup, onSelesai, toast }) {
   }
 
   async function hapusBukti(b) {
-    if (!window.confirm("Hapus foto bukti ini?")) return;
+    if (!await konfirmasi("Hapus foto bukti ini?")) return;
     const { error } = await supabase.from("siatomic_order_bukti").delete().eq("id", b.id);
     if (error) return toast(error.message, "error");
     await supabase.storage.from(BUCKET).remove([b.storage_path]);
@@ -359,7 +361,7 @@ function SheetOrderSaya({ r, nama, onTutup, onSelesai, toast }) {
   }
 
   async function batal() {
-    if (!window.confirm(`Batalkan order ${r.debitur}? Kunci dilepas dan foto bukti dihapus.`)) return;
+    if (!await konfirmasi(`Batalkan order ${r.debitur}? Kunci dilepas dan foto bukti dihapus.`)) return;
     setBusy("batal");
     try {
       const { data: paths, error } = await supabase.rpc("mks_batal_order_siatomic", { p_id: r.id });

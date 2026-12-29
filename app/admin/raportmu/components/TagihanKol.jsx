@@ -171,6 +171,11 @@ export default function TagihanKol({ file }) {
     [dataRows, selectedSgp],
   );
 
+  // Nama yang tampil di gambar & WA: "KOL 2A mas @NAMA MKS" atau "KOL 2A All MKS"
+  const namaKol = `KOL ${kol || "> 1"}`;
+  const untukSiapa = selectedSgp === "ALL" ? "All MKS" : `mas @${selectedSgp}`;
+  const judulKol = `${namaKol} ${untukSiapa}`;
+
   /**
    * Gambar tabel dikirim lewat WhatsApp.
    */
@@ -189,21 +194,13 @@ export default function TagihanKol({ file }) {
     setError("");
 
     try {
-      const sgp = selectedSgp === "ALL" ? "Semua SGP" : selectedSgp;
-
-      const message = [
-        `*TAGIHAN KOL ${kol || "> 1"}*`,
-        "",
-        `*Unit:* ${unit}`,
-        `*SGP:* ${sgp}`,
-        `*Jumlah Data:* ${filteredRows.length} baris`,
-      ].join("\n");
+      const message = [`*${namaKol}* ${untukSiapa}`, "", `*Jumlah Data:* ${filteredRows.length} debitur`].join("\n");
 
       const terkirim = await kirimGambarWa({
         elemen: captureRef.current,
-        namaFile: `Tagihan-Kol-${namaFileSgp(selectedSgp)}.png`,
-        judul: `Tagihan Kol - ${sgp}`,
-        teks: `${unit} • ${sgp}`,
+        namaFile: `Kol-${kol || "lebih-1"}-${selectedSgp === "ALL" ? "All-MKS" : namaFileSgp(selectedSgp)}.png`,
+        judul: judulKol,
+        teks: judulKol,
         pesan: message,
       });
       if (!terkirim) setError(TANPA_GAMBAR);
@@ -231,7 +228,7 @@ export default function TagihanKol({ file }) {
             {[
               ["Unit", unit, setUnit, units.map((u) => [u.label, u.label])],
               ["Kol", kol, setKol, [["", "Semua kol"], ...KOL_LEBIH_1.map((k) => [k, `Kol ${k}`])]],
-              ["SGP/MKS", selectedSgp, setSelectedSgp, [["ALL", "Semua SGP/MKS"], ...sgpOptions.map((n) => [n, n])]],
+              ["SGP/MKS", selectedSgp, setSelectedSgp, [["ALL", "All MKS (satu tabel)"], ...sgpOptions.map((n) => [n, n])]],
             ].map(([label, nilai, ubah, opsi]) => (
               <select
                 key={label}
@@ -277,17 +274,11 @@ export default function TagihanKol({ file }) {
             >
               <div className="mb-3 flex items-center justify-between border-b border-zinc-200 pb-3">
                 <div>
-                  <div className="text-sm font-semibold text-zinc-900">
-                    {`Tagihan Kol ${kol || "> 1"}`}
-                  </div>
-
-                  <div className="mt-0.5 text-xs text-zinc-500">
-                    {unit} • {selectedSgp === "ALL" ? "Semua SGP" : selectedSgp}
-                  </div>
+                  <div className="text-sm font-semibold text-zinc-900">{judulKol}</div>
                 </div>
 
                 <div className="text-xs text-zinc-500">
-                  {filteredRows.length} baris
+                  {filteredRows.length} debitur
                 </div>
               </div>
 

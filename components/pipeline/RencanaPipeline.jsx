@@ -6,6 +6,7 @@ import { useUnit } from "@/components/UnitContext";
 import { fetchMksOptions, resolveUnit } from "@/app/admin/pk/components/pkData";
 import FormPipeline from "./FormPipeline";
 import { AREA, CLUSTER, ambilPipeline, bulanKini, bulanLama, hapusPipeline, hitungPipeline, juta, namaBulan, tanggalTeks, titik } from "./pipelineData";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const isian =
   "h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 text-base text-zinc-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 sm:text-sm";
@@ -199,7 +200,7 @@ export default function RencanaPipeline({ judul = "Rencana Pipeline", kodeUnit, 
   }
 
   async function hapus(b) {
-    if (!window.confirm(`Hapus ${b.nama_cadeb} dari rencana pipeline? Data yang dihapus tidak bisa dikembalikan.`)) return;
+    if (!await konfirmasi(`Hapus ${b.nama_cadeb} dari rencana pipeline? Data yang dihapus tidak bisa dikembalikan.`)) return;
     try {
       await hapusPipeline(b.id);
       setData((cur) => ({ ...cur, baris: cur.baris.filter((x) => x.id !== b.id) }));

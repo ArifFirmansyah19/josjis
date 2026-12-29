@@ -38,6 +38,7 @@ import { LapisKembali } from "@/lib/kembali";
 import ProsesCabang, { TUJUAN, tujuanOrder } from "./ProsesCabang";
 import DetailOrder from "./DetailOrder";
 import { cariUnit, daftarDinamis, labelUnit, unitDariTeks } from "@/lib/unit";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const BUCKET = "history-order-agunan";
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB (sama dengan batas bucket)
@@ -702,7 +703,7 @@ export default function HistoryOrderAgunanPage() {
       .filter(Boolean)
       .join(" dan ");
 
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       detail
         ? `Hapus permanen folder "${folder.nama}" beserta seluruh isinya (${detail})?\n\nData agunan di dalamnya TIDAK bisa di-rollback lagi.`
         : `Hapus folder "${folder.nama}"?`,
@@ -746,7 +747,7 @@ export default function HistoryOrderAgunanPage() {
       return;
     }
 
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Rollback "${item.debitur}"?\n\nData dikembalikan ke database SIATOMIC (status tersedia) sehingga bisa di-order kembali, dan dihapus dari History.`,
     );
     if (!confirmed) return;
@@ -776,7 +777,7 @@ export default function HistoryOrderAgunanPage() {
       return;
     }
 
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Hapus permanen "${item.debitur}" (rekening ${item.rekening_pinjaman})?\n\nData ini tidak bisa dikembalikan lagi. Gunakan hanya jika orderan sudah sampai di unit.`,
     );
     if (!confirmed) return;
@@ -956,7 +957,7 @@ export default function HistoryOrderAgunanPage() {
       showToast("Hapus file hanya dapat dilakukan Admin.", "error");
       return;
     }
-    if (!window.confirm(`Hapus file "${file.file_name}"?`)) return;
+    if (!await konfirmasi(`Hapus file "${file.file_name}"?`)) return;
 
     setBusy(true);
     try {

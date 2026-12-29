@@ -7,6 +7,7 @@ import { POSISI_LABEL, STATUS_AGUNAN, daftarApht } from "./migrasiDocs";
 import { JENIS_AGUNAN } from "../pk/components/pkData";
 import { pecahTeks, teksAgunan } from "@/lib/agunan-teks";
 import { daftarUnit } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 const kapitalAwal = (s) => String(s ?? "").replace(/(^|\s)(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
 
@@ -323,7 +324,7 @@ export default function ManualForm({ row, unit, onClose, onSave, onKembalikan })
                 </p>
                 <button
                   type="button"
-                  onClick={() => setF((c) => ({ ...c, agunan: c.agunan.filter((_, j) => j !== i) }))}
+                  onClick={async (klik) => { if (!(await konfirmasiHapus("agunan ini"))) return; (() => setF((c) => ({ ...c, agunan: c.agunan.filter((_, j) => j !== i) })))(klik); }}
                   aria-label={`Hapus agunan ${i + 1}`}
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
                 >

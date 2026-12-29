@@ -23,6 +23,8 @@ import {
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import { konfirmasi } from "@/lib/konfirmasi";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /* ============================================================
  * DRAFT PENYERAHAN AGUNAN LUNAS
@@ -653,7 +655,7 @@ function PhotoTile({ photo, nomor, disabled, onRemove, onLeft, onRight }) {
         </span>
         <button
           type="button"
-          onClick={() => onRemove(photo.id)}
+          onClick={async (klik) => { if (!(await konfirmasiHapus("foto ini"))) return; (() => onRemove(photo.id))(klik); }}
           disabled={disabled}
           aria-label="Hapus foto"
           className="absolute right-1.5 top-1.5 rounded-lg bg-white/90 p-1.5 text-red-600 shadow hover:bg-white disabled:opacity-50"
@@ -839,7 +841,7 @@ function ProcessModal({ item, unitId, menyusul = false, onClose, onDone, notifyE
       );
       if (
         kurang.length &&
-        !window.confirm(
+        !await konfirmasi(
           `Belum ada foto:\n${kurang.map((b) => `- ${b.label}`).join("\n")}\n\nTetap simpan? Data di Agunan Lunas akan dihapus.`,
         )
       )
@@ -921,7 +923,7 @@ function ProcessModal({ item, unitId, menyusul = false, onClose, onDone, notifyE
       if (!tanggal) return notifyErr("Tanggal penyerahan wajib diisi.");
     }
     if (
-      !window.confirm(
+      !await konfirmasi(
         `Proses ${titleCase(item.nama_debitur)} tanpa bukti dulu?\n\n- Data debitur dihapus dari Agunan Lunas.\n- Data masuk ke Serah Terima Agunan Lunas dengan tanda "Bukti belum diunggah".\n- Foto bukti bisa diunggah nanti lewat tombol "Unggah bukti" di Serah Terima Agunan Lunas.`,
       )
     )

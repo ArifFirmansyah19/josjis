@@ -68,6 +68,7 @@ import {
   namaFileLaporanBulanan,
 } from "@/components/agunan-lunas/laporanBulanan";
 import { cariUnit, daftarUnit, gabungLabelUnit, labelUnit, namaPendekUnit, namaUnitSurat, unitDariTeks } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
 let XLSX;
@@ -1243,7 +1244,7 @@ function PeopleEditor({ title, people, onChange, addLabel }) {
                 </span>
                 <button
                   type="button"
-                  onClick={() => remove(index)}
+                  onClick={async (klik) => { if (!(await konfirmasiHapus("pihak ini"))) return; (() => remove(index))(klik); }}
                   className="text-xs font-semibold text-red-600"
                 >
                   Hapus

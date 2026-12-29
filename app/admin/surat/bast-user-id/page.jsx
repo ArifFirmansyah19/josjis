@@ -21,6 +21,7 @@ import {
   titleName,
 } from "./bastUserDocs";
 import { cariUnit, labelUnit, warnaUnit } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /* BAST User ID dan Password: pihak dari data pegawai tiap unit (Master Data > Unit) atau manual. Isian tidak disimpan. */
 
@@ -463,7 +464,7 @@ export default function BastUserPage() {
                     </Isian>
                     <button
                       type="button"
-                      onClick={() => setF((c) => ({ ...c, users: c.users.filter((x) => x.key !== u.key) }))}
+                      onClick={async (klik) => { if (!(await konfirmasiHapus("user ini"))) return; (() => setF((c) => ({ ...c, users: c.users.filter((x) => x.key !== u.key) })))(klik); }}
                       aria-label={`Hapus user ${i + 1}`}
                       className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 sm:h-10 sm:w-10"
                     >

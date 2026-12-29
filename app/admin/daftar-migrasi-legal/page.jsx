@@ -25,6 +25,7 @@ import KartuTertunda from "./AgunanTertunda";
 import { STATUS_AGUNAN } from "../preview-migrasi/migrasiDocs";
 import { labelUnit } from "@/lib/unit";
 import { KIRIM_LEGAL, ambilKiriman } from "@/lib/agunan-teks";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const STATUS_OPTIONS = [
   ["BELUM_LENGKAP", "Belum lengkap"],
@@ -1207,7 +1208,7 @@ export default function DaftarMigrasiLegalPage() {
 
   async function deleteData(item) {
     if (
-      !window.confirm(
+      !await konfirmasi(
         `Hapus data migrasi legal untuk ${item.nama_debitur} — sertifikat ${
           item.nomor_sertifikat || "-"
         }?`,

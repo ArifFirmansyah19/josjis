@@ -26,6 +26,7 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const TABLE = "account_vault";
 
@@ -437,7 +438,7 @@ export default function AccountPage() {
       reportError("Buka brankas dulu untuk menghapus aplikasi.");
       return;
     }
-    const confirmed = window.confirm(`Hapus "${item.nama_aplikasi}" dari brankas? Data yang dihapus tidak bisa dikembalikan.`);
+    const confirmed = await konfirmasi(`Hapus "${item.nama_aplikasi}" dari brankas? Data yang dihapus tidak bisa dikembalikan.`);
     if (!confirmed) return;
 
     const { error: deleteError } = await supabase.from(TABLE).delete().eq("id", item.id);

@@ -25,6 +25,7 @@ import {
 import { useUnit } from "@/components/UnitContext";
 import { LapisKembali } from "@/lib/kembali";
 import { supabase } from "@/lib/supabase";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const EMPLOYEE_ROLES = ["MKS", "PENGAWAS"];
 const BATAS_ONLINE_MS = 3 * 60 * 1000; // detak terakhir kurang dari 3 menit = online
@@ -315,7 +316,7 @@ export default function PenggunaPage() {
     if (!user?.account_exists || user.role === "SUPERADMIN") return false;
     if (
       !tanpaTanya &&
-      !window.confirm(
+      !await konfirmasi(
         user.aktif
           ? `Nonaktifkan akun ${user.pegawai?.nama || user.username}? Ia langsung keluar dari semua perangkat dan tidak bisa login sampai diaktifkan lagi.`
           : `Aktifkan lagi akun ${user.pegawai?.nama || user.username}?`,
@@ -345,7 +346,7 @@ export default function PenggunaPage() {
   }
 
   async function keluarkanPerangkat(user, device) {
-    if (!window.confirm(`Keluarkan ${user.pegawai?.nama || user.username} dari ${device.nama_perangkat || "perangkat ini"}? Ia harus login ulang.`)) return;
+    if (!await konfirmasi(`Keluarkan ${user.pegawai?.nama || user.username} dari ${device.nama_perangkat || "perangkat ini"}? Ia harus login ulang.`)) return;
     setActionId(device.id);
     try {
       const response = await fetch(`/api/admin/perangkat/${device.id}`, { method: "PATCH" });

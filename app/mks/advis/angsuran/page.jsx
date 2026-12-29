@@ -22,6 +22,7 @@ import {
 import { createAdvisPelunasanPdf } from "@/lib/advis-pdf";
 import { bacaTitipanAdvis, namaFileAdvis } from "@/lib/advis-titipan";
 import { supabase } from "@/lib/supabase";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /* =========================================================
    KONSTANTA DATA 2A
@@ -1072,7 +1073,7 @@ export default function AdvisAngsuranPage() {
               {dataList.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => hapusData(item.id)}
+                  onClick={async (klik) => { if (!(await konfirmasiHapus("data advis ini"))) return; (() => hapusData(item.id))(klik); }}
                   disabled={loading}
                   className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
                 >

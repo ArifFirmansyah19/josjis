@@ -18,6 +18,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useUnit } from "@/components/UnitContext";
 import { daftarDinamis } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /* ==== LOGIKA EXCEL (diuji terpisah, tanpa React) ==== */
 
@@ -1170,7 +1171,7 @@ export default function UpdateJapsPage() {
               </button>
               <button
                 type="button"
-                onClick={buang}
+                onClick={async (klik) => { if (!(await konfirmasiHapus("file JAPS yang sudah diunggah"))) return; (buang)(klik); }}
                 className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-red-200 px-4 text-sm font-semibold text-red-700 transition hover:bg-red-50 sm:flex-none"
               >
                 <Trash2 className="h-4 w-4" />

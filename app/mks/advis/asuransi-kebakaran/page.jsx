@@ -19,6 +19,7 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { createAdvisAsuransiKebakaranPdf } from "@/lib/advis-pdf";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /* =========================================================
    FORMAT DATA
@@ -1005,7 +1006,7 @@ export default function AdvisAsuransiKebakaranPage() {
 
                   <button
                     type="button"
-                    onClick={() => removeItem(item.id)}
+                    onClick={async (klik) => { if (!(await konfirmasiHapus("data advis ini"))) return; (() => removeItem(item.id))(klik); }}
                     disabled={items.length <= 1}
                     title="Hapus data"
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-30"

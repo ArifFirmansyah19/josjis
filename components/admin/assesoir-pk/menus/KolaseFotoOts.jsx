@@ -11,6 +11,7 @@ import {
   Home,
 } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 export default function KolaseOTS() {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -569,7 +570,7 @@ export default function KolaseOTS() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => removePhoto(idx)}
+                              onClick={async (klik) => { if (!(await konfirmasiHapus("foto ini"))) return; (() => removePhoto(idx))(klik); }}
                               className="text-xs text-red-600 flex items-center gap-1"
                             >
                               <Trash2 className="w-3.5 h-3.5" /> Hapus

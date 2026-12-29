@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Camera, ImagePlus, Loader2, Save, Trash2, X } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
 import { MAX_FOTO, ambilFotoDariPdf, kompresFoto, susunPdfBukti } from "@/lib/foto-bukti";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 const LABEL_PINDAH = ["Halaman awal PK pinjaman lama", "Sertifikat", "Halaman awal PK pinjaman baru / BAST-nya"];
 
@@ -202,7 +203,7 @@ export default function EditFotoBukti({ detail, ambilUrl, onClose, onTersimpan }
                         <button type="button" onClick={() => geser(i, 1)} disabled={i === foto.length - 1 || sibuk} aria-label={`Geser foto ${i + 1} ke belakang`} className="flex h-11 items-center justify-center border-x border-zinc-200 text-zinc-600 disabled:opacity-30">
                           <ArrowDown size={16} />
                         </button>
-                        <button type="button" onClick={() => hapus(f.id)} disabled={sibuk} aria-label={`Hapus foto ${i + 1}`} className="flex h-11 items-center justify-center text-red-600 disabled:opacity-30">
+                        <button type="button" onClick={async (klik) => { if (!(await konfirmasiHapus("foto bukti ini"))) return; (() => hapus(f.id))(klik); }} disabled={sibuk} aria-label={`Hapus foto ${i + 1}`} className="flex h-11 items-center justify-center text-red-600 disabled:opacity-30">
                           <Trash2 size={16} />
                         </button>
                       </div>

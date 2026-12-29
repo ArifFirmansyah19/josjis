@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Video, Edit3, Printer, X, Check, Camera, Trash2 } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 export default function OTSDelegasiMBCM() {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -616,7 +617,7 @@ export default function OTSDelegasiMBCM() {
                       {formData[slot.key] && (
                         <button
                           type="button"
-                          onClick={() => clearImage(slot.key)}
+                          onClick={async (klik) => { if (!(await konfirmasiHapus("gambar ini"))) return; (() => clearImage(slot.key))(klik); }}
                           className="text-red-600 hover:text-red-700 text-xs flex items-center gap-1 shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" /> Hapus

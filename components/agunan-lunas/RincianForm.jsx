@@ -19,6 +19,7 @@ import {
   teksAlamat,
   uraiTeksAgunan,
 } from "./rincian";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 const INPUT =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-800 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100";
@@ -180,7 +181,7 @@ export function PihakLainEditor({ form, change }) {
                 <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Pihak lain {i + 1}</p>
                 <button
                   type="button"
-                  onClick={() => change("pihak_lain", list.filter((_, j) => j !== i))}
+                  onClick={async (klik) => { if (!(await konfirmasiHapus("pihak lain ini"))) return; (() => change("pihak_lain", list.filter((_, j) => j !== i)))(klik); }}
                   aria-label={`Hapus pihak lain ${i + 1}`}
                   className="flex h-10 w-10 items-center justify-center rounded-xl text-red-500 hover:bg-red-50"
                 >
@@ -282,7 +283,7 @@ export function AgunanEditor({ form, change }) {
                 <span className="min-w-0 flex-1 truncate text-xs text-slate-500">{teksAgunan(a)}</span>
                 <button
                   type="button"
-                  onClick={() => change("agunan_rinci", list.filter((_, j) => j !== i))}
+                  onClick={async (klik) => { if (!(await konfirmasiHapus("rincian agunan ini"))) return; (() => change("agunan_rinci", list.filter((_, j) => j !== i)))(klik); }}
                   aria-label={`Hapus agunan ${i + 1}`}
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-red-500 hover:bg-red-50"
                 >

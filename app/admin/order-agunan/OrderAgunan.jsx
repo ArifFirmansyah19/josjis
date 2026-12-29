@@ -47,6 +47,8 @@ import { useCariUrl } from "@/lib/cari-url";
 import { LapisKembali } from "@/lib/kembali";
 import IsiNomor, { IsianNomor, keKolomNomor, nomorLengkap } from "./IsiNomor";
 import { cariUnit, daftarDinamis, daftarUnit, labelUnit, unitDariTeks } from "@/lib/unit";
+import { konfirmasi } from "@/lib/konfirmasi";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
 let XLSX;
@@ -1479,12 +1481,12 @@ function AgunanLetterBuilder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docxBlob, signedPdf, paidOffSignature, fileDate, unit]);
 
-  const handleMergePaidOff = () => {
+  const handleMergePaidOff = async () => {
     if (!built.paidOff) return;
 
     if (
       missingPaidOff.length &&
-      !window.confirm(
+      !await konfirmasi(
         `${missingPaidOff.length} debitur belum punya bukti paid off:\n${missingPaidOff
           .map((r) => `- ${r.debitur}`)
           .join("\n")}\n\nTetap unduh yang sudah ada?`,
@@ -1657,7 +1659,7 @@ function AgunanLetterBuilder({
       return;
     }
 
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Pindahkan ${rows.length} data ke History Order Agunan?\n\n` +
         "• Data akan hilang dari daftar SIATOMIC dan daftar yang bisa di-order\n" +
         "• PDF bertanda tangan ikut disimpan di folder History (tanggal hari ini)\n" +
@@ -2055,7 +2057,7 @@ function AgunanLetterBuilder({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSignedPdf(null)}
+                    onClick={async (klik) => { if (!(await konfirmasiHapus("PDF bertanda tangan ini"))) return; (() => setSignedPdf(null))(klik); }}
                     className="p-2 rounded-md hover:bg-red-100 text-red-600"
                     title="Hapus"
                   >
@@ -2172,9 +2174,8 @@ function AgunanLetterBuilder({
                             </span>
                             <button
                               type="button"
-                              onClick={() =>
-                                removePaidOffImage(row.id, img.uid)
-                              }
+                              onClick={async (klik) => { if (!(await konfirmasiHapus("foto ini"))) return; (() =>
+                                removePaidOffImage(row.id, img.uid))(klik); }}
                               className="absolute top-0.5 right-0.5 p-1 rounded-full bg-black/60 text-white"
                               title="Hapus"
                             >
@@ -3156,7 +3157,7 @@ export default function OrderAgunan({ jenis = "MANUAL" }) {
       return;
     }
 
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Hapus data ${item.debitur} dengan rekening ${item.rekeningPinjaman}?`,
     );
 

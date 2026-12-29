@@ -15,6 +15,7 @@ import { getNotarisData } from "@/app/admin/notaris/services/notarisSupabase";
 import { LapisKembali } from "@/lib/kembali";
 import { daftarDinamis, labelUnit } from "@/lib/unit";
 import { useMksPerUnit } from "@/lib/mks-unit";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 // Unit dari Master Data > Unit
 const UNITS = daftarDinamis((u) => ({ value: u.value, label: u.shortName }));
@@ -216,8 +217,8 @@ export default function BookingHarian({ bookings = [], setBookings, defaultUnit 
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function remove(bookingId) {
-    if (!window.confirm("Apakah booking ini benar-benar ingin dihapus?")) {
+  async function remove(bookingId) {
+    if (!await konfirmasi("Apakah booking ini benar-benar ingin dihapus?")) {
       return;
     }
 

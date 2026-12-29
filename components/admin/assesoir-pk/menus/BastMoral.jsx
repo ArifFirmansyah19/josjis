@@ -33,6 +33,7 @@ import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
 
 import PkPickerModal, { PK_KOLOM_PICKER } from "./PkPickerModal";
 import { cariUnit } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /* ------------------------------------------------------------
  * BAST MORAL — mengikuti template Word
@@ -1851,7 +1852,7 @@ export default function BastMoral({ onBack, mksId = null }) {
                     {i > 0 && (
                       <button
                         type="button"
-                        onClick={() => hapusPihak(p.id)}
+                        onClick={async (klik) => { if (!(await konfirmasiHapus("pihak ini"))) return; (() => hapusPihak(p.id))(klik); }}
                         aria-label="Hapus penandatangan"
                         className="rounded-lg border border-red-200 bg-white p-1.5 text-red-600 hover:bg-red-50"
                       >
@@ -2010,7 +2011,7 @@ export default function BastMoral({ onBack, mksId = null }) {
                   {dokumen.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => hapusDokumen(d.id)}
+                      onClick={async (klik) => { if (!(await konfirmasiHapus("dokumen ini"))) return; (() => hapusDokumen(d.id))(klik); }}
                       aria-label="Hapus dokumen"
                       className="rounded-lg border border-red-200 bg-white p-1.5 text-red-600 hover:bg-red-50"
                     >

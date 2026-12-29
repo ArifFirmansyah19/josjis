@@ -38,6 +38,7 @@ import {
   teksAgunan,
 } from "@/components/agunan-lunas/rincian";
 import { supabase } from "@/lib/supabase";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 const TEMPLATE_PREFIX = "NRF.R02.JBI.JKK/";
 
@@ -1999,7 +2000,7 @@ export default function BastAgunanLunasPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={async (klik) => { if (!(await konfirmasiHapus("pihak ini"))) return; (() =>
                         setForm((c) => ({
                           ...c,
                           pihakKedua: c.pihakKedua
@@ -2009,8 +2010,7 @@ export default function BastAgunanLunasPage() {
                                 ? { ...p, samaDenganAyah: false }
                                 : p,
                             ),
-                        }))
-                      }
+                        })))(klik); }}
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
                     >
                       <Trash2 size={14} />
@@ -2234,12 +2234,11 @@ export default function BastAgunanLunasPage() {
                         </h3>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={async (klik) => { if (!(await konfirmasiHapus("agunan ini"))) return; (() =>
                             updateForm(
                               "daftarAgunan",
                               form.daftarAgunan.filter((a) => a.id !== item.id),
-                            )
-                          }
+                            ))(klik); }}
                           className="rounded-lg p-2 text-red-600 hover:bg-red-50"
                         >
                           <Trash2 size={16} />

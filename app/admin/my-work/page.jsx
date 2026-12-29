@@ -10,6 +10,7 @@ import { useKerjaan } from "@/lib/kerjaan";
 import { cariHalaman } from "@/components/Sidebar";
 import CeklisDebitur from "../pemeriksaan/components/CeklisDebitur";
 import Progres from "../pemeriksaan/components/Progres";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const RINGKAS = 5;
 const PER_HALAMAN = 25;
@@ -71,7 +72,7 @@ function Kerjaan({ activeUnit }) {
   const dibuka = kategori.find((k) => k.id === pilih);
 
   async function tutupBlokir(item) {
-    if (!window.confirm(`Blokiran ${item.nama} sudah ditutup dan kembali ke nilai awal?`)) return;
+    if (!await konfirmasi(`Blokiran ${item.nama} sudah ditutup dan kembali ke nilai awal?`)) return;
     setPesan("");
     try {
       await kirimBlokir("PATCH", { id: item.id, unit_kode: activeUnit.code, action: "tutup", ditutup: true });

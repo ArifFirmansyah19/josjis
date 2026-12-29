@@ -33,6 +33,7 @@ import { LapisKembali } from "@/lib/kembali";
 import { useRouter } from "next/navigation";
 import { KIRIM_LEGAL, KIRIM_PREVIEW, pecahTeks, pisahJaminan, simpanKiriman } from "@/lib/agunan-teks";
 import { cariUnit, daftarUnit, gabungLabelUnit, labelUnit, namaPendekUnit, namaUnitSurat, unitDariTeks } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
 let XLSX;
@@ -1134,7 +1135,7 @@ function PeopleEditor({ title, people, onChange, addLabel }) {
                 </span>
                 <button
                   type="button"
-                  onClick={() => remove(index)}
+                  onClick={async (klik) => { if (!(await konfirmasiHapus("pihak ini"))) return; (() => remove(index))(klik); }}
                   className="text-xs font-semibold text-red-600"
                 >
                   Hapus

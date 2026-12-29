@@ -27,6 +27,7 @@ import {
   mergePdfs,
   splitPdf,
 } from "./lib/pdf-engine";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const PDF_ACCEPT = ".pdf";
 const IMAGE_ACCEPT = ".jpg,.jpeg,.png,.webp,.bmp,.gif";
@@ -385,7 +386,7 @@ export default function KelolaPdfPage() {
         }
         if (
           existingFile &&
-          !window.confirm(
+          !await konfirmasi(
             `File "${cleanName}" sudah ada di folder tersebut.\n\nTimpa file tersebut?`,
           )
         )

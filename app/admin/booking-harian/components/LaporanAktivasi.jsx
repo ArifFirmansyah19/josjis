@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import PkPicker from "./PkPicker";
 import { daftarDinamis } from "@/lib/unit";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const DRAFT_KEY = "josjis_laporan_aktivasi_draft";
 // Unit dari Master Data > Unit
@@ -143,9 +144,9 @@ export default function LaporanAktivasi({ bookings, revision, defaultUnit = "" }
       .getElementById("laporan-aktivasi")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
-  function reset() {
+  async function reset() {
     if (
-      !window.confirm(
+      !await konfirmasi(
         "Reset laporan aktivasi?\n\nTeks input dan pratinjau akan dihapus. Data booking harian tetap tersimpan.",
       )
     )
@@ -156,7 +157,7 @@ export default function LaporanAktivasi({ bookings, revision, defaultUnit = "" }
     setCopied(false);
     localStorage.removeItem(DRAFT_KEY);
   }
-  function share() {
+  async function share() {
     if (!generated || !preview.trim())
       return alert("Generate laporan aktivasi terlebih dahulu.");
     const w = window.open(
@@ -169,9 +170,13 @@ export default function LaporanAktivasi({ bookings, revision, defaultUnit = "" }
         "WhatsApp tidak terbuka. Izinkan pop-up browser, lalu coba lagi.",
       );
     if (
-      window.confirm(
-        "WhatsApp sudah dibuka.\n\nSetelah menekan Kirim di WhatsApp, pilih OK untuk mengosongkan laporan. Pilih Batal jika pesan belum dikirim.",
-      )
+      await konfirmasi({
+        judul: "Pesan sudah terkirim?",
+        pesan: "WhatsApp sudah dibuka. Kalau pesan sudah Anda kirim, laporan bisa dikosongkan.",
+        tombol: "Sudah, kosongkan",
+        batal: "Belum dikirim",
+        bahaya: false,
+      })
     ) {
       setSource("");
       setPreview("");

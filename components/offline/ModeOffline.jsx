@@ -8,6 +8,7 @@ import { hitung, semua } from "@/lib/offline/db";
 import { PERISTIWA } from "@/lib/offline/fetch";
 import { buang, cobaLagi, kirimAntrean } from "@/lib/offline/sinkron";
 import { bottomMenus, mainMenus, menuSections } from "@/components/Sidebar";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 export const BUKA_OFFLINE = "josjis:buka-offline";
 
@@ -292,7 +293,7 @@ function PanelOffline({ online, sinkron, onClose, onKabar, perbarui }) {
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!window.confirm("Buang perubahan ini? Isinya tidak akan dikirim.")) return;
+                          if (!await konfirmasi("Buang perubahan ini? Isinya tidak akan dikirim.")) return;
                           await buang(g);
                           muat();
                         }}

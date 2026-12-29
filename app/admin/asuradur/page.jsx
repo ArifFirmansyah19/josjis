@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const JENIS_ASURANSI = [
   { value: "ASURANSI_KEBAKARAN", label: "Asuransi Kebakaran" },
@@ -181,7 +182,7 @@ export default function AsuradurPage() {
   }
 
   async function handleDelete(record) {
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Hapus asuradur "${record.nama_asuradur}"?`,
     );
 

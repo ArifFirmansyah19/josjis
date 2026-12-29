@@ -12,6 +12,7 @@ import {
   updateNotaris,
   deleteNotaris,
 } from "../notaris/services/notarisSupabase";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 export default function DataNotarisPage() {
   const [records, setRecords] = useState([]);
@@ -147,7 +148,7 @@ export default function DataNotarisPage() {
 
   async function handleDelete(record) {
     setMenuId(null);
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Hapus data Notaris/PPAT "${record.nama_notaris}"?`,
     );
 

@@ -30,6 +30,7 @@ import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
 import { LapisKembali } from "@/lib/kembali";
 import PickerAgunanLunas from "./PickerAgunanLunas";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /* ============================================================
  * PENGANTAR ROYA
@@ -1334,7 +1335,7 @@ export default function PengantarRoyaPage() {
                         {agunan.length > 1 && (
                           <button
                             type="button"
-                            onClick={() => hapusAgunan(item.id)}
+                            onClick={async (klik) => { if (!(await konfirmasiHapus("agunan ini"))) return; (() => hapusAgunan(item.id))(klik); }}
                             className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-200 px-2.5 text-xs font-medium text-red-600 hover:bg-red-50"
                           >
                             <Trash2 size={14} />

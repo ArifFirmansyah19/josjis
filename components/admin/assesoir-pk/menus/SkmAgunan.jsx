@@ -28,6 +28,7 @@ import { UNIT_UUID } from "@/app/admin/pk/constants/pkConstants";
 
 import PkPickerModal from "./PkPickerModal";
 import { cariUnit, namaPendekUnit } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 const DOCUMENTS = [
   {
@@ -1982,7 +1983,7 @@ export default function SkmAgunan({ onBack, mksId = null }) {
                     {(form.agunanList || []).length > 1 && (
                       <button
                         type="button"
-                        onClick={() => removeAgunanItem(index)}
+                        onClick={async (klik) => { if (!(await konfirmasiHapus("agunan ini"))) return; (() => removeAgunanItem(index))(klik); }}
                         className="text-xs font-medium text-red-600 hover:text-red-700"
                       >
                         Hapus agunan

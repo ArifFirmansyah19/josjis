@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, X } from "lucide-react";
 import { LapisKembali } from "@/lib/kembali";
 import { JENIS_ADVIS, dataAdvis, simpanTitipanAdvis } from "@/lib/advis-titipan";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const rp = (n) => `Rp ${Math.round(n || 0).toLocaleString("id-ID")}`;
 
@@ -57,7 +58,7 @@ export default function ProsesTerpilih({
           </div>
           <button
             type="button"
-            onClick={() => window.confirm(`Hapus ceklis ${items.length} debitur? ${teksHapus}`) && onKosongkan()}
+            onClick={async () => (await konfirmasi(`Hapus ceklis ${items.length} debitur? ${teksHapus}`)) && onKosongkan()}
             className="h-11 shrink-0 rounded-lg px-2.5 text-sm font-semibold text-emerald-50 hover:bg-emerald-800"
           >
             {aksiLain ? (

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Camera, Loader2, Trash2 } from "lucide-react";
 import FotoAkun from "./FotoAkun";
 import { hapusFoto, namaPeran, unggahFoto, useAkun } from "@/lib/akun";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 /** Foto profil, nama, dan peran akun yang login. children: data tambahan di bawahnya. */
 export default function KartuAkun({ children }) {
@@ -46,7 +47,7 @@ export default function KartuAkun({ children }) {
         {akun?.foto ? (
           <button
             type="button"
-            onClick={() => jalankan(hapusFoto)}
+            onClick={async (klik) => { if (!(await konfirmasiHapus("foto profil Anda"))) return; (() => jalankan(hapusFoto))(klik); }}
             disabled={sibuk}
             className="inline-flex h-11 items-center gap-2 rounded-lg border border-zinc-300 px-4 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 sm:h-10"
           >

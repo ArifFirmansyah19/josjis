@@ -35,6 +35,7 @@ import {
   namaFileLaporan,
 } from "@/components/pending-notaris/laporanPendingNotaris";
 import { unitDariTeks } from "@/lib/unit";
+import { konfirmasiHapus } from "@/lib/konfirmasi";
 
 // pustaka Excel baru dimuat saat ekspor/impor dipakai
 let XLSX;
@@ -2111,12 +2112,11 @@ export default function PendingNotarisPage() {
                         {form.agunan.length > 1 && (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={async (klik) => { if (!(await konfirmasiHapus("baris agunan ini"))) return; (() =>
                               setForm((p) => ({
                                 ...p,
                                 agunan: p.agunan.filter((_, idx) => idx !== i),
-                              }))
-                            }
+                              })))(klik); }}
                             className="text-xs font-semibold text-rose-600"
                           >
                             Hapus

@@ -10,6 +10,7 @@ import FileRaport from "../components/FileRaport";
 import { useRaport } from "../components/RaportProvider";
 import { easyCallHariIni, simpanHasil } from "../components/simpanHasil";
 import { gabungLabelUnit } from "@/lib/unit";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 const Isi = dynamic(() => import("../components/EasyCallModal"));
 
@@ -54,7 +55,7 @@ export default function Page() {
     setSimpan({ jalan: true, pesan: "", gagal: false });
     try {
       const lama = (await easyCallHariIni()).find((nama) => nama !== file.name);
-      if (lama && !window.confirm(`Easy Call hari ini sudah tersimpan dari file:\n${lama}\n\nGanti dengan data dari file ini?`)) {
+      if (lama && !await konfirmasi(`Easy Call hari ini sudah tersimpan dari file:\n${lama}\n\nGanti dengan data dari file ini?`)) {
         setSimpan({ jalan: false, pesan: "Belum disimpan ke Laporan Upgrade.", gagal: true });
         return;
       }

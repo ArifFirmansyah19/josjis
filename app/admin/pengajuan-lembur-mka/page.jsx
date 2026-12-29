@@ -21,6 +21,7 @@ import {
 } from "@/components/lembur-mka/utils/lemburHelpers";
 import { useUnit } from "@/components/UnitContext";
 import { supabase } from "@/lib/supabase";
+import { konfirmasi } from "@/lib/konfirmasi";
 
 export default function PengajuanLemburMkaPage() {
   const { activeUnit } = useUnit();
@@ -261,7 +262,7 @@ export default function PengajuanLemburMkaPage() {
   const handleDelete = async (recordId) => {
     const target = overtime.find((item) => item.id === recordId);
     if (!target) return;
-    const confirmed = window.confirm(
+    const confirmed = await konfirmasi(
       `Hapus data lembur tanggal ${formatDateLong(target.tanggal)}?`,
     );
     if (!confirmed) return;
