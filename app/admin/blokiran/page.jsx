@@ -605,7 +605,8 @@ function hitungAgf(r, isian, saldoRaport) {
   const saldo = isi.saldo !== undefined && isi.saldo !== "" ? keAngka(isi.saldo) : saldoRaport[rekPinjaman(r)];
   const daftarSetor = bagianSetor(isi.setor);
   const setor = daftarSetor.reduce((n, x) => n + x, 0);
-  const kekurangan = saldo === undefined ? null : Math.max(0, blokiranSekarang(r) - saldo - setor);
+  // saldo AGF saat ini sudah termasuk setoran, jadi kekurangan = blokiran − saldo AGF
+  const kekurangan = saldo === undefined ? null : Math.max(0, blokiranSekarang(r) - saldo);
   // dianggap sudah bayar bila ditandai bayar ATAU ada jumlah setor bulan ini
   const status =
     !r.sudah_bayar && !setor
@@ -750,7 +751,7 @@ function KirimFoto({ baris, unitNama, onClose }) {
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr>
-                  {["No", "Nama", "Rek. Pinjaman", "Rek. Tabungan", "Blokiran Saat Ini", "Saldo AGF Saat Ini", "Jumlah Setor Bulan Ini", "Kekurangan untuk Menutup AGF", "MKS", "Bayar", "Catatan"].map((h) => (
+                  {["No", "Nama", "Rek. Pinjaman", "Rek. Tabungan", "Blokiran Saat Ini", "Saldo AGF Saat Ini", "Jumlah Setor Bulan Ini", "Kekurangan untuk Menutup Blokiran", "MKS", "Bayar", "Catatan"].map((h) => (
                     <th key={h} className={th}>
                       {h}
                     </th>
@@ -783,7 +784,7 @@ function KirimFoto({ baris, unitNama, onClose }) {
         </div>
         <div className="space-y-2 border-t border-zinc-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <p className="text-xs text-zinc-500">
-            Saldo AGF, jumlah setor, dan catatan diisi di detail debitur (ketuk nama debitur di daftar). Kekurangan = blokiran − saldo AGF − jumlah setor.
+            Saldo AGF, jumlah setor, dan catatan diisi di detail debitur (ketuk nama debitur di daftar). Kekurangan = blokiran saat ini − saldo AGF saat ini.
           </p>
           {galat ? (
             <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -883,7 +884,7 @@ function IsianAgf({ row }) {
       </div>
 
       <div className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2.5 text-sm ring-1 ring-zinc-200">
-        <span className="text-zinc-600">Kekurangan untuk menutup AGF</span>
+        <span className="text-zinc-600">Kekurangan untuk menutup blokiran</span>
         <b className={`shrink-0 whitespace-nowrap tabular-nums ${h.kekurangan ? "text-red-700" : "text-emerald-700"}`}>
           {h.kekurangan === null ? "-" : h.kekurangan ? rp(h.kekurangan) : "Cukup"}
         </b>
