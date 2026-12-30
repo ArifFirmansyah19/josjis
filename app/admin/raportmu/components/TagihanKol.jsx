@@ -9,6 +9,8 @@ import { useUnit } from "@/components/UnitContext";
 import { KOL_LEBIH_1, prosesKol } from "@/lib/raportmu-lokal";
 import { kirimGambarWa, namaFileSgp, TANPA_GAMBAR } from "./kirimGambar";
 import { cariUnit, labelUnit } from "@/lib/unit";
+import { supabase } from "@/lib/supabase";
+import { CATEGORY_LABEL } from "@/lib/upgrade-kategori";
 
 const DISPLAY_COLUMNS = [
   { excel: "F", index: 5, label: "acctno" },
@@ -152,11 +154,49 @@ export default function TagihanKol({ file }) {
   const [selectedSgp, setSelectedSgp] = useState("");
   const [kol, setKol] = useState("");
   const [capturing, setCapturing] = useState(false);
+  // "" semua, "SUDAH" data sudah update (punya status di Laporan Upgrade), "BELUM" belum update
+  const [update, setUpdate] = useState("");
+  const [statusRek, setStatusRek] = useState({}); // rekening -> label status upgrade
+
+  // status upgrade per rekening, diambil dari data Kol > 1 yang tersimpan + Laporan Upgrade
+  useEffect(() => {
+    let batal = false;
+    const muat = async () => {
+      const { data: rekaman } = await supabase.from("raportmu_hasil").select("id,data").eq("jenis_data", "DUA_A");
+      const ids = (rekaman || []).map((r) => r.id);
+      if (!ids.length) {
+        if (!batal) setStatusRek({});
+        return;
+      }
+      const { data: pilihan } = await supabase
+        .from("laporan_upgrade_pilihan")
+        .select("record_id,row_index,kategori,perlu_diperiksa")
+        .in("record_id", ids);
+      const baris = new Map((rekaman || []).map((r) => [r.id, Array.isArray(r.data) ? r.data : []]));
+      const peta = {};
+      (pilihan || []).forEach((p) => {
+        if (p.perlu_diperiksa || !p.kategori) return;
+        const rek = String(baris.get(p.record_id)?.[p.row_index]?.[5] ?? "").trim();
+        if (rek) peta[rek] = CATEGORY_LABEL[p.kategori] || p.kategori;
+      });
+      if (!batal) setStatusRek(peta);
+    };
+    muat();
+    window.addEventListener("raportmu-data-updated", muat);
+    return () => {
+      batal = true;
+      window.removeEventListener("raportmu-data-updated", muat);
+    };
+  }, []);
+  const statusDari = (row) => statusRek[String(row?.[5] ?? "").trim()] || "";
   const [error, setError] = useState("");
 
   const dataRows = useMemo(
-    () => prosesKol(file, getUnitName(unit)).data.filter((row) => !kol || String(row[11]).trim().toUpperCase() === kol),
-    [file, unit, kol],
+    () =>
+      prosesKol(file, getUnitName(unit))
+        .data.filter((row) => !kol || String(row[11]).trim().toUpperCase() === kol)
+        .filter((row) => !update || (update === "SUDAH") === Boolean(statusRek[String(row?.[5] ?? "").trim()])),
+    [file, unit, kol, update, statusRek],
   );
   const sgpOptions = useMemo(() => getUniqueSgp(prosesKol(file, getUnitName(unit)).data), [file, unit]);
 
@@ -174,7 +214,8 @@ export default function TagihanKol({ file }) {
   // Nama yang tampil di gambar & WA: "KOL 2A mas @NAMA MKS" atau "KOL 2A All MKS"
   const namaKol = `KOL ${kol || "> 1"}`;
   const untukSiapa = selectedSgp === "ALL" ? "All MKS" : `mas @${selectedSgp}`;
-  const judulKol = `${namaKol} ${untukSiapa}`;
+  const keteranganUpdate = update === "SUDAH" ? "(data sudah update)" : update === "BELUM" ? "(data belum update)" : "";
+  const judulKol = [namaKol, untukSiapa, keteranganUpdate].filter(Boolean).join(" ");
 
   /**
    * Gambar tabel dikirim lewat WhatsApp.
@@ -194,11 +235,11 @@ export default function TagihanKol({ file }) {
     setError("");
 
     try {
-      const message = [`*${namaKol}* ${untukSiapa}`, "", `*Jumlah Data:* ${filteredRows.length} debitur`].join("\n");
+      const message = [[`*${namaKol}* ${untukSiapa}`, keteranganUpdate].filter(Boolean).join(" "), "", `*Jumlah Data:* ${filteredRows.length} debitur`].join("\n");
 
       const terkirim = await kirimGambarWa({
         elemen: captureRef.current,
-        namaFile: `Kol-${kol || "lebih-1"}-${selectedSgp === "ALL" ? "All-MKS" : namaFileSgp(selectedSgp)}.png`,
+        namaFile: `Kol-${kol || "lebih-1"}-${selectedSgp === "ALL" ? "All-MKS" : namaFileSgp(selectedSgp)}${update ? `-${update === "SUDAH" ? "sudah" : "belum"}-update` : ""}.png`,
         judul: judulKol,
         teks: judulKol,
         pesan: message,
@@ -224,18 +265,19 @@ export default function TagihanKol({ file }) {
     <div>
       <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
         <div className="space-y-3 border-b border-zinc-200 p-3 sm:px-5 sm:py-4">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[9rem_9rem_minmax(0,16rem)_auto] sm:justify-start">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[9rem_9rem_minmax(0,16rem)_11rem_auto] sm:justify-start">
             {[
               ["Unit", unit, setUnit, units.map((u) => [u.label, u.label])],
               ["Kol", kol, setKol, [["", "Semua kol"], ...KOL_LEBIH_1.map((k) => [k, `Kol ${k}`])]],
               ["SGP/MKS", selectedSgp, setSelectedSgp, [["ALL", "All MKS (satu tabel)"], ...sgpOptions.map((n) => [n, n])]],
+              ["Status data", update, setUpdate, [["", "Semua data"], ["SUDAH", "Data sudah update"], ["BELUM", "Data belum update"]]],
             ].map(([label, nilai, ubah, opsi]) => (
               <select
                 key={label}
                 aria-label={label}
                 value={nilai}
                 onChange={(event) => ubah(event.target.value)}
-                className={`h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-2.5 text-base outline-none focus:border-emerald-600 sm:text-sm ${label === "SGP/MKS" ? "col-span-2 sm:col-span-1" : ""}`}
+                className={`h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-2.5 text-base outline-none focus:border-emerald-600 sm:text-sm ${label === "SGP/MKS" || label === "Status data" ? "col-span-2 sm:col-span-1" : ""}`}
               >
                 {opsi.map(([v, teks]) => (
                   <option key={v} value={v}>
@@ -265,7 +307,11 @@ export default function TagihanKol({ file }) {
         <div className="min-h-0 flex-1 overflow-auto bg-white p-4 sm:p-5">
           {filteredRows.length === 0 ? (
             <div className="flex min-h-[300px] items-center justify-center text-sm text-zinc-500">
-              Tidak ada debitur untuk pilihan ini.
+              {update === "BELUM"
+                ? "Semua debitur pilihan ini sudah update."
+                : update === "SUDAH"
+                  ? "Belum ada debitur yang sudah update untuk pilihan ini."
+                  : "Tidak ada debitur untuk pilihan ini."}
             </div>
           ) : (
             <div
@@ -285,6 +331,9 @@ export default function TagihanKol({ file }) {
               <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="bg-zinc-100">
+                    {update !== "BELUM" ? (
+                      <th className="whitespace-nowrap border border-zinc-300 px-3 py-2 text-left font-semibold text-zinc-700">status update</th>
+                    ) : null}
                     {DISPLAY_COLUMNS.map((column) => (
                       <th
                         key={column.excel}
@@ -306,6 +355,11 @@ export default function TagihanKol({ file }) {
                         className="bg-white"
                         data-easy={easy ? "true" : "false"}
                       >
+                        {update !== "BELUM" ? (
+                          <td className="whitespace-nowrap border border-zinc-200 px-3 py-2 font-semibold text-zinc-800">
+                            {statusDari(row) || "Belum update"}
+                          </td>
+                        ) : null}
                         {DISPLAY_COLUMNS.map((column) => (
                           <td
                             key={column.excel}
