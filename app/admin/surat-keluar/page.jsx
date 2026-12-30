@@ -596,7 +596,7 @@ const SuratCard = memo(function SuratCard({
   return (
     <li className="px-4 py-4">
       <div className="flex items-start justify-between gap-3">
-        <span className="rounded-md bg-[#EEF4F1] px-2.5 py-1 text-base font-bold tabular-nums text-[#174C40]">
+        <span className="shrink-0 rounded-md bg-[#EEF4F1] px-2.5 py-1 text-base font-bold tabular-nums text-[#174C40]">
           {item.nomor_urut}
           {showYear ? (
             <span className="text-xs font-normal text-[#174C40]/60">
@@ -604,8 +604,8 @@ const SuratCard = memo(function SuratCard({
             </span>
           ) : null}
         </span>
-        <p className="flex items-center gap-1.5 pt-1 text-xs text-zinc-500">
-          <CalendarDays className="h-3.5 w-3.5" />
+        <p className="flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 pt-1 text-right text-xs text-zinc-500">
+          <CalendarDays className="h-3.5 w-3.5 shrink-0" />
           {item.hari}, {formatTanggal(item.tanggal)}
         </p>
       </div>
