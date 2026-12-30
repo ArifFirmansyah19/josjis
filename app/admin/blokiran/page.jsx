@@ -773,9 +773,16 @@ function KirimFoto({ baris, unitNama, onClose }) {
                     </td>
                     <td className={td}>{r.nama_mks || "-"}</td>
                     <td className={td}>
-                      <span className={`font-semibold ${agf(r).status.warna}`}>{agf(r).status.teks}</span>
+                      <span className={`block font-semibold ${agf(r).status.warna}`} style={{ whiteSpace: "normal", width: "11rem" }}>
+                        {agf(r).status.teks}
+                      </span>
                     </td>
-                    <td className={`${td} min-w-[10rem] max-w-[16rem] whitespace-normal`}>{agf(r).catatan}</td>
+                    <td className={td}>
+                      {/* catatan panjang turun ke baris berikutnya */}
+                      <span className="block break-words leading-snug" style={{ whiteSpace: "pre-wrap", width: "15rem" }}>
+                        {agf(r).catatan}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -34,8 +34,19 @@ export async function kirimGambarWa({ elemen, namaFile, judul, teks, pesan }) {
       allowTaint: false,
       logging: false,
       imageTimeout: 15000,
+      // ukuran gambar mengikuti salinan tabel (setelah pembungkusnya dibuka di onclone),
+      // jadi tabel yang lebih lebar dari layar tetap terpotret utuh
+      onclone: (clonedDocument, salinan) => {
+        // pembungkus yang bisa digeser jangan memotong tabel
+        for (let el = salinan?.parentElement; el && el !== clonedDocument.body; el = el.parentElement) {
+          el.style.overflow = "visible";
+          el.style.maxWidth = "none";
+          el.style.maxHeight = "none";
+          el.scrollLeft = 0;
+        }
+        // ruang di atas judul supaya huruf tidak terpotong saat dipotret
+        if (salinan) salinan.style.paddingTop = "20px";
 
-      onclone: (clonedDocument) => {
         const style = clonedDocument.createElement("style");
 
         style.textContent = `
@@ -48,6 +59,12 @@ export async function kirimGambarWa({ elemen, namaFile, judul, teks, pesan }) {
             text-shadow: none !important;
             filter: none !important;
             outline: none !important;
+          }
+
+          /* jarak baris longgar: html2canvas suka memotong bagian atas huruf */
+          body * {
+            line-height: 1.5 !important;
+            overflow: visible !important;
           }
 
           html,
