@@ -59,7 +59,8 @@ const COLUMNS = [
 
 // rekening tampil di bawah nama, saldo di bawah rekening AGF; sisanya ada di detail
 const DESKTOP_COLUMNS = COLUMNS.filter((column) => ![5, 26, 28, 30, 36].includes(column.index));
-const LEBAR = { 6: "w-[18%]", 25: "w-[14%]", 24: "w-[12%]", 19: "w-[10%]", 11: "w-14", 14: "w-16" };
+// lebar kolom tetap supaya tidak ada kolom yang terjepit jadi huruf per baris
+const LEBAR = { 6: "w-[16%]", 7: "w-16", 8: "w-20", 25: "w-[13%]", 24: "w-[11%]", 19: "w-[9%]", 11: "w-12", 14: "w-16", 27: "w-28" };
 
 const MKS_PRIORITY = ["syech", "aris", "andri", "fadil"];
 
@@ -780,7 +781,7 @@ export default function DataKol() {
             {/* LAPTOP: TABEL */}
             <div className="hidden bg-zinc-50 p-4 xl:block">
               <div className="max-h-[650px] overflow-auto rounded-xl border border-zinc-200 bg-white shadow-sm">
-                <table className="w-full table-fixed border-separate border-spacing-0 text-xs">
+                <table className="w-full min-w-[78rem] table-fixed border-separate border-spacing-0 text-xs">
                   <thead className="sticky top-0 z-20 bg-zinc-100">
                     {/* HEADER DESKTOP */}
                     <tr>
@@ -797,7 +798,7 @@ export default function DataKol() {
                         </th>
                       ))}
 
-                      <th className="w-80 border-b border-zinc-200 bg-zinc-100 px-3 py-3 text-center font-bold text-zinc-700">
+                      <th className="w-72 border-b border-zinc-200 bg-zinc-100 px-3 py-3 text-center font-bold text-zinc-700">
                         Aksi
                       </th>
                     </tr>
